@@ -1,0 +1,171 @@
+"""``pacific documents``: upload with policy metadata, follow the jobs, list what you can read."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import click
+from rich.console import Console
+from rich.table import Table
+
+from pacific_cli.auth.runtime import PacificCliRuntime
+from pacific_cli.auth.types import PacificCliError
+from pacific_cli.documents.config import PacificCliDocumentSettings
+from pacific_cli.documents.service import PacificCliDocumentService
+from pacific_cli.documents.types import PacificCliJobId
+
+
+@click.group("documents")
+def documents_group() -> None:
+    """Upload documents with the labels and attributes access policies match."""
+
+
+@documents_group.command("upload")
+@click.argument(
+    "files",
+    nargs=-1,
+    required=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+)
+@click.option(
+    "--label",
+    "-l",
+    "labels",
+    multiple=True,
+    help="A label (repeatable); policies match it as resource.metadata.labels, lower-cased",
+)
+@click.option(
+    "--attr",
+    "-a",
+    "attributes",
+    multiple=True,
+    metavar="KEY=VALUE",
+    help="An attribute (repeatable; a key given twice keeps both values); "
+    "policies match it as resource.metadata.<KEY>",
+)
+@click.option(
+    "--wait",
+    is_flag=True,
+    help="Wait until each document is searchable, and print its id",
+)
+@click.option("--json", "as_json", is_flag=True, help="Print JSON")
+@click.pass_obj
+def documents_upload(
+    runtime: PacificCliRuntime,
+    files: tuple[Path, ...],
+    labels: tuple[str, ...],
+    attributes: tuple[str, ...],
+    wait: bool,
+    as_json: bool,
+) -> None:
+    """Upload FILES, each carrying the same labels and attributes.
+
+    \b
+    pacific documents upload deck.pdf -l board -l refcode:r100 -a deal_stage=diligence --wait
+    """
+    service = PacificCliDocumentService(
+        runtime.client(), settings=PacificCliDocumentSettings()
+    )
+    metadata = service.metadata(labels=labels, attributes=attributes)
+    started = service.upload(list(files), metadata=metadata)
+    if not wait:
+        if as_json:
+            click.echo(
+                json.dumps([item.model_dump(mode="json") for item in started], indent=2)
+            )
+            return
+        table = Table("file", "job", box=None)
+        for item in started:
+            table.add_row(item.file_name, item.job_id)
+        Console().print(table)
+        click.echo("Follow one with: pacific documents job JOB_ID")
+        return
+    jobs = service.wait_until_searchable([item.job_id for item in started])
+    if as_json:
+        click.echo(json.dumps([job.model_dump(mode="json") for job in jobs], indent=2))
+    else:
+        table = Table("file", "document", "status", "stage", "error", box=None)
+        for item, job in zip(started, jobs, strict=True):
+            table.add_row(
+                item.file_name,
+                str(job.resource_id) if job.resource_id is not None else "-",
+                job.status.value,
+                job.stage.value if job.stage is not None else "-",
+                job.error or "",
+            )
+        Console().print(table)
+    # Every result is printed first; then a script must not carry on as though
+    # these documents were searchable.
+    stopped = [
+        item.file_name
+        for item, job in zip(started, jobs, strict=True)
+        if job.status.stopped_short
+    ]
+    if stopped:
+        raise PacificCliError(
+            f"{len(stopped)} of {len(jobs)} upload(s) failed or were cancelled: "
+            f"{', '.join(stopped)}"
+        )
+
+
+@documents_group.command("job")
+@click.argument("job_id")
+@click.pass_obj
+def documents_job(runtime: PacificCliRuntime, job_id: str) -> None:
+    """Where one ingest job is."""
+    service = PacificCliDocumentService(
+        runtime.client(), settings=PacificCliDocumentSettings()
+    )
+    click.echo(service.job(PacificCliJobId(job_id)).model_dump_json(indent=2))
+
+
+@documents_group.command("list")
+@click.option(
+    "--limit",
+    type=click.IntRange(min=1),
+    help="At most this many (default 50, or $PACIFIC_CLI_DOCUMENTS_LIST_LIMIT)",
+)
+@click.option(
+    "--all", "every", is_flag=True, help="Every one, printed a page at a time"
+)
+@click.option("--json", "as_json", is_flag=True, help="Print JSON")
+@click.pass_obj
+def documents_list(
+    runtime: PacificCliRuntime, limit: int | None, every: bool, as_json: bool
+) -> None:
+    """The documents you can read, newest first, with the labels policies match on them."""
+    if every and limit is not None:
+        raise click.UsageError("Pass --limit or --all, not both")
+    settings = PacificCliDocumentSettings()
+    service = PacificCliDocumentService(runtime.client(), settings=settings)
+    shown = settings.documents_list_limit if limit is None else limit
+    pages = service.document_pages(limit=None if every else shown)
+    more = False
+    separator = "["
+    for index, page in enumerate(pages):
+        more = page.has_more
+        if as_json:
+            # One valid array, written as the pages arrive.
+            for document in page.data:
+                click.echo(separator + document.model_dump_json(indent=2))
+                separator = ","
+            continue
+        table = Table(
+            "id", "file", "source", "labels", box=None, show_header=index == 0
+        )
+        for document in page.data:
+            table.add_row(
+                str(document.document_id),
+                document.file_name or "",
+                document.source,
+                ", ".join(document.metadata.labels),
+            )
+        Console().print(table)
+    if as_json:
+        click.echo("[]" if separator == "[" else "]")
+    if more and not every:
+        click.echo(
+            f"Showing the newest {shown}; more exist. Pass --limit N or --all.",
+            err=True,
+        )

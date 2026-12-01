@@ -1,0 +1,109 @@
+"""Write the part of Pacific's public API spec this CLI calls.
+
+The contract tests hold the CLI's models to the server's published OpenAPI
+document. This repository keeps only the routes the CLI calls and the schemas
+they reach, so refresh it from the server's full document when the API changes:
+
+    python scripts/trim_openapi.py path/to/public_api_openapi.json
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "openapi" / "public_api_openapi.json"
+REF_PREFIX = "#/components/schemas/"
+#: Prose the contract tests never read; dropped so only the shapes are kept.
+PROSE_KEYS = frozenset({"description", "summary"})
+#: Every route the CLI calls.
+PATHS = (
+    "/public/v1/documents",
+    "/public/v1/ingest",
+    "/public/v1/ingest/bulk",
+    "/public/v1/jobs/{job_id}",
+    "/public/v1/keys",
+    "/public/v1/keys/{key_id}",
+    "/public/v1/policy/principals/me",
+    "/public/v1/policy/principals/{principal_kind}",
+    "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies",
+    "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies/{policy_name}",
+    "/public/v1/policy/{kind}",
+    "/public/v1/policy/{kind}/{name}",
+    "/public/v1/test-read",
+)
+
+
+def _refs(node: object) -> set[str]:
+    """The schema names ``node`` refers to, at any depth."""
+    if isinstance(node, dict):
+        found = {
+            ref.removeprefix(REF_PREFIX)
+            for key, ref in node.items()
+            if key == "$ref" and isinstance(ref, str) and ref.startswith(REF_PREFIX)
+        }
+        for value in node.values():
+            found |= _refs(value)
+        return found
+    if isinstance(node, list):
+        found: set[str] = set()
+        for value in node:
+            found |= _refs(value)
+        return found
+    return set()
+
+
+def _shape(node: object, *, naming_fields: bool = False) -> object:
+    """``node`` without its prose.
+
+    Under ``properties`` the keys are field names, and a field may be called
+    ``description``; only prose (a string under a prose key) is dropped.
+    """
+    if isinstance(node, dict):
+        return {
+            key: _shape(value, naming_fields=key == "properties")
+            for key, value in node.items()
+            if naming_fields or key not in PROSE_KEYS or not isinstance(value, str)
+        }
+    if isinstance(node, list):
+        return [_shape(value) for value in node]
+    return node
+
+
+def trim(spec: dict) -> dict:
+    missing = [path for path in PATHS if path not in spec["paths"]]
+    if missing:
+        raise SystemExit(f"The server's document has no {', '.join(missing)}")
+    paths = {path: spec["paths"][path] for path in PATHS}
+    schemas = spec.get("components", {}).get("schemas", {})
+    wanted: set[str] = set()
+    pending = _refs(paths)
+    while pending:
+        name = pending.pop()
+        if name in wanted:
+            continue
+        wanted.add(name)
+        pending |= _refs(schemas[name]) - wanted
+    return {
+        "openapi": spec["openapi"],
+        "info": {"title": spec["info"]["title"], "version": spec["info"]["version"]},
+        "paths": _shape(paths),
+        "components": {
+            "schemas": {name: _shape(schemas[name]) for name in sorted(wanted)}
+        },
+    }
+
+
+def main() -> None:
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    spec = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    OUTPUT.parent.mkdir(exist_ok=True)
+    OUTPUT.write_text(json.dumps(trim(spec), indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {OUTPUT.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

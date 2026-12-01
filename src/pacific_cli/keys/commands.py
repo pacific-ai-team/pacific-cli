@@ -1,0 +1,117 @@
+"""``pacific keys``: create, list and revoke your API keys."""
+
+from __future__ import annotations
+
+import webbrowser
+
+import click
+from rich.console import Console
+from rich.table import Table
+
+from pacific_cli.auth.runtime import PacificCliRuntime
+from pacific_cli.keys.service import PacificCliKeyService
+from pacific_cli.keys.types import PacificCliKeyId, PacificCliKeyLifetime
+
+_LIFETIMES = click.Choice([lifetime.value for lifetime in PacificCliKeyLifetime])
+
+
+def _service(runtime: PacificCliRuntime) -> PacificCliKeyService:
+    def show(*, url: str) -> None:
+        click.echo(f"Sign in at:\n\n  {url}\n", err=True)
+        if not webbrowser.open(url):
+            click.echo("Could not open a browser; open the link above.", err=True)
+
+    return PacificCliKeyService(
+        runtime, open_browser=show, notify=lambda message: click.echo(message, err=True)
+    )
+
+
+def _expiry(value: object) -> str:
+    return "never" if value is None else str(value)
+
+
+@click.group("keys")
+def keys_group() -> None:
+    """Your own API keys: create them for scripts and CI, list and revoke them.
+
+    Keys are managed from a browser sign-in that asked for keys:manage (never
+    with a key). If this profile's sign-in did not ask, or is too old to create
+    a key, the command signs you in once more and revokes that sign-in after.
+    """
+
+
+@keys_group.command("list")
+@click.option("--json", "as_json", is_flag=True, help="Print JSON")
+@click.pass_obj
+def keys_list(runtime: PacificCliRuntime, as_json: bool) -> None:
+    """Your keys, without their values."""
+    keys = _service(runtime).list_keys()
+    if as_json:
+        click.echo(keys.model_dump_json(indent=2))
+        return
+    table = Table("id", "name", "prefix", "scopes", "expires", box=None)
+    for key in keys.data:
+        table.add_row(
+            key.key_id,
+            key.name or "",
+            key.token_prefix,
+            ", ".join(key.scopes),
+            _expiry(key.expires_at),
+        )
+    Console().print(table)
+
+
+@keys_group.command("create")
+@click.option(
+    "--scope",
+    "-s",
+    "scopes",
+    multiple=True,
+    required=True,
+    metavar="SCOPE",
+    help="What the key may do, such as documents:write (repeatable)",
+)
+@click.option("--name", help="A label, shown in the list")
+@click.option(
+    "--expires",
+    type=_LIFETIMES,
+    default=PacificCliKeyLifetime.THIRTY_DAYS.value,
+    show_default=True,
+    help="How long the key lasts",
+)
+@click.option("--json", "as_json", is_flag=True, help="Print JSON")
+@click.pass_obj
+def keys_create(
+    runtime: PacificCliRuntime,
+    scopes: tuple[str, ...],
+    name: str | None,
+    expires: str,
+    as_json: bool,
+) -> None:
+    """Create a key for yourself; its value is printed once.
+
+    \b
+    pacific keys create -s documents:write -s tools:read --name "CI deploy" --expires 90d
+    """
+    key = _service(runtime).create_key(
+        scopes=scopes, name=name, lifetime=PacificCliKeyLifetime(expires)
+    )
+    if as_json:
+        click.echo(key.model_dump_json(indent=2))
+        return
+    click.echo(key.token)
+    click.echo(
+        f"\nKey {key.key_id} ({', '.join(key.scopes)}), expires {_expiry(key.expires_at)}. "
+        "This is the only time its value is shown. To use it from a profile:\n"
+        "  pacific profile add NAME --base-url URL && pacific -p NAME auth set-key --stdin",
+        err=True,
+    )
+
+
+@keys_group.command("revoke")
+@click.argument("key_id")
+@click.pass_obj
+def keys_revoke(runtime: PacificCliRuntime, key_id: str) -> None:
+    """Revoke one of your keys. Calls already using it may succeed for up to a minute."""
+    _service(runtime).revoke_key(PacificCliKeyId(key_id))
+    click.echo(f"Revoked {key_id}")

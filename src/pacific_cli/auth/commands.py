@@ -1,0 +1,247 @@
+"""``pacific profile`` and ``pacific auth``: which server, as whom, and signing in."""
+
+from __future__ import annotations
+
+import sys
+import webbrowser
+from datetime import UTC, datetime
+from http import HTTPMethod
+
+import click
+import httpx
+from pydantic import SecretStr
+from rich.console import Console
+from rich.table import Table
+
+from pacific_cli.auth.runtime import PacificCliRuntime
+from pacific_cli.auth.types import (
+    PacificCliApiError,
+    PacificCliApiKeyCredential,
+    PacificCliCredential,
+    PacificCliError,
+    PacificCliOAuthCredential,
+    PacificCliProbeEnvelope,
+)
+from pacific_cli.config import PACIFIC_CLI_PROBE_PATH
+
+
+def _describe(
+    credential: PacificCliCredential | None, *, from_environment: bool
+) -> str:
+    """One line on how a profile authenticates; never the secret."""
+    match credential:
+        case None:
+            return "signed out"
+        case PacificCliApiKeyCredential():
+            return "API key (PACIFIC_API_KEY)" if from_environment else "API key"
+        case PacificCliOAuthCredential(expires_at=expires_at):
+            state = "expired" if expires_at <= datetime.now(UTC) else "valid"
+            return f"browser session (access token {state} until {expires_at:%Y-%m-%d %H:%M} UTC; refreshes itself)"
+
+
+@click.group("profile")
+def profile_group() -> None:
+    """Servers and identities: one profile per server and person."""
+
+
+@profile_group.command("add")
+@click.argument("name")
+@click.option(
+    "--base-url",
+    required=True,
+    help="The server's origin, such as https://api.pacific.app or http://localhost:5001",
+)
+@click.option("--use", "make_current", is_flag=True, help="Make it the current profile")
+@click.pass_obj
+def profile_add(
+    runtime: PacificCliRuntime, name: str, base_url: str, make_current: bool
+) -> None:
+    """Add a profile, or point an existing one at another server (which signs it out)."""
+    profile = runtime.profiles.add(name, base_url=base_url, make_current=make_current)
+    click.echo(f"Profile {name} -> {profile.base_url}")
+    click.echo(f"Sign in: pacific -p {name} auth login   (or: auth set-key)")
+
+
+@profile_group.command("list")
+@click.pass_obj
+def profile_list(runtime: PacificCliRuntime) -> None:
+    """Every profile, the current one marked."""
+    config = runtime.profiles.config()
+    credentials = runtime.profiles.credentials().profiles
+    table = Table("", "profile", "server", "credential", box=None)
+    for name, profile in sorted(config.profiles.items()):
+        table.add_row(
+            "*" if name == config.current_profile else "",
+            name,
+            profile.base_url,
+            _describe(credentials.get(name), from_environment=False),
+        )
+    Console().print(table)
+    click.echo(f"\nStored in {runtime.profiles.directory}")
+
+
+@profile_group.command("use")
+@click.argument("name")
+@click.pass_obj
+def profile_use(runtime: PacificCliRuntime, name: str) -> None:
+    """Make NAME the profile commands use when none is named."""
+    runtime.profiles.use(name)
+    click.echo(f"Now using {name}")
+
+
+@profile_group.command("remove")
+@click.argument("name")
+@click.pass_obj
+def profile_remove(runtime: PacificCliRuntime, name: str) -> None:
+    """Sign NAME out (revoking a browser session) and forget it."""
+    click.echo(runtime.sign_out(name))
+    runtime.profiles.remove(name)
+    click.echo(f"Removed {name}")
+
+
+@profile_group.command("show")
+@click.pass_obj
+def profile_show(runtime: PacificCliRuntime) -> None:
+    """The profile this command would run as, and why."""
+    profile = runtime.resolved()
+    click.echo(
+        f"profile:    {profile.name or '(none)'}  [chosen by {profile.source.value}]"
+    )
+    click.echo(f"server:     {profile.base_url}")
+    click.echo(
+        "credential: "
+        + _describe(
+            profile.credential, from_environment=profile.credential_from_environment
+        )
+    )
+
+
+@click.group("auth")
+def auth_group() -> None:
+    """Sign in, see who you are, and get a token for scripts."""
+
+
+@auth_group.command("login")
+@click.option(
+    "--scope",
+    "-s",
+    "scopes",
+    multiple=True,
+    metavar="SCOPE",
+    help="An API scope the session may use, such as documents:write or "
+    "tools:read (repeatable). None: your full access",
+)
+@click.option(
+    "--no-browser",
+    is_flag=True,
+    help="Print the sign-in link instead of opening a browser (for a remote shell, forward the port it names)",
+)
+@click.pass_obj
+def auth_login(
+    runtime: PacificCliRuntime, scopes: tuple[str, ...], no_browser: bool
+) -> None:
+    """Sign in in the browser, as you do in the Pacific app.
+
+    The session is bound to the public API and acts as you, limited to the
+    --scope values given (your full access when none is). It refreshes itself,
+    and lasts until you sign out or stop using it for the server's refresh
+    lifetime.
+    """
+    profile = runtime.stored_profile()
+
+    def show(*, url: str) -> None:
+        click.echo(f"Sign in at:\n\n  {url}\n", err=True)
+        if not no_browser and not webbrowser.open(url):
+            click.echo("Could not open a browser; open the link above.", err=True)
+
+    if profile.credential_from_environment:
+        click.echo(
+            "Note: PACIFIC_API_KEY is set and is used instead of this session.",
+            err=True,
+        )
+    signed_in = runtime.oauth.login(profile.base_url, scopes=scopes, open_browser=show)
+    runtime.profiles.save_credential(profile.name, credential=signed_in.credential)
+    granted = ", ".join(scopes) if scopes else "your full access"
+    if signed_in.probe is None:
+        click.echo(
+            f"Signed in to {profile.base_url} (profile {profile.name}) with {granted}."
+        )
+        return
+    click.echo(
+        f"Signed in to {profile.base_url} as user {signed_in.probe.user_id} "
+        f"(profile {profile.name}) with {granted}."
+    )
+
+
+@auth_group.command("set-key")
+@click.option(
+    "--stdin",
+    "from_stdin",
+    is_flag=True,
+    help="Read the key from standard input instead of a prompt",
+)
+@click.pass_obj
+def auth_set_key(runtime: PacificCliRuntime, from_stdin: bool) -> None:
+    """Store an API key (minted in the Pacific app under API keys) on the profile."""
+    profile = runtime.stored_profile()
+    key = (
+        sys.stdin.read().strip()
+        if from_stdin
+        else click.prompt("API key", hide_input=True).strip()
+    )
+    if not key:
+        raise PacificCliError("No key given")
+    if any(character.isspace() for character in key):
+        # A key is one token; spaces or lines mean something else was pasted
+        # (pbpaste of a copied command), and storing it breaks every command.
+        raise PacificCliError(
+            "That is not an API key: it has spaces or several lines. Copy the key "
+            "itself and try again; nothing was stored."
+        )
+    runtime.profiles.save_credential(
+        profile.name, credential=PacificCliApiKeyCredential(api_key=SecretStr(key))
+    )
+    click.echo(f"Stored an API key on profile {profile.name}.")
+
+
+@auth_group.command("status")
+@click.pass_obj
+def auth_status(runtime: PacificCliRuntime) -> None:
+    """Ask the server who this profile is and which scopes it holds."""
+    client = runtime.client()
+    profile = client.profile
+    click.echo(f"profile: {profile.name or '(PACIFIC_BASE_URL)'} -> {profile.base_url}")
+    try:
+        probe = client.parsed(
+            PacificCliProbeEnvelope, method=HTTPMethod.GET, path=PACIFIC_CLI_PROBE_PATH
+        ).data
+    except PacificCliApiError as exc:
+        if exc.status_code != httpx.codes.FORBIDDEN:
+            raise
+        click.echo(
+            "The server accepts this credential, but it does not hold "
+            "documents:read, the scope this check asks for, so the server did "
+            "not say who it is."
+        )
+        return
+    click.echo(f"user:    {probe.user_id}")
+    click.echo(f"auth:    {probe.auth_type}")
+    click.echo(f"scopes:  {', '.join(probe.scopes)}")
+
+
+@auth_group.command("token")
+@click.pass_obj
+def auth_token(runtime: PacificCliRuntime) -> None:
+    """Print a bearer token for scripts, refreshed if it was about to expire.
+
+    curl -H "Authorization: Bearer $(pacific auth token)" "$URL/public/v1/documents"
+    """
+    click.echo(runtime.client().bearer())
+
+
+@auth_group.command("logout")
+@click.pass_obj
+def auth_logout(runtime: PacificCliRuntime) -> None:
+    """Revoke the profile's browser session and forget its credential."""
+    profile = runtime.stored_profile()
+    click.echo(runtime.sign_out(profile.name))

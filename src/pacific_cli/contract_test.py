@@ -1,0 +1,386 @@
+"""The CLI's wire models against the server's published OpenAPI document.
+
+The CLI imports nothing from the server, so nothing else would notice the two
+drifting apart: a renamed field, a member added to an enum, or a response
+wrapped in an envelope (``/test-read`` answers ``{id, data}``, which an earlier
+fake here got wrong). Each route the CLI calls is pinned to the model it parses
+the answer with, and that model is held to the route's response schema:
+every field it reads exists, every field it requires the server requires, and
+every enum agrees member for member. ``openapi/public_api_openapi.json`` is the
+part of the server's published document the CLI calls; refresh it with
+``scripts/trim_openapi.py`` and a server change that breaks the CLI fails here.
+"""
+
+from __future__ import annotations
+
+import json
+import types
+from enum import StrEnum
+from functools import cache
+from pathlib import Path
+from typing import Union, get_args, get_origin
+
+import pytest
+from pydantic import BaseModel, JsonValue
+
+from pacific_cli.auth.types import PacificCliProbeEnvelope
+from pacific_cli.documents.config import (
+    PACIFIC_CLI_BULK_INGEST_FILES_FIELD,
+    PACIFIC_CLI_INGEST_FILE_FIELD,
+    PACIFIC_CLI_INGEST_METADATA_FIELD,
+    PacificCliDocumentSettings,
+)
+from pacific_cli.documents.types import (
+    PacificCliBulkIngestReceipt,
+    PacificCliDocumentsPage,
+    PacificCliIngestReceipt,
+    PacificCliIngestStage,
+    PacificCliJob,
+    PacificCliJobStatus,
+)
+from pacific_cli.keys.types import (
+    PacificCliApiKeyList,
+    PacificCliApiKeyRequest,
+    PacificCliCreatedApiKey,
+    PacificCliKeyLifetime,
+    PacificCliKeyRefusal,
+    PacificCliKeyRefusalResponse,
+    PacificCliRevoked,
+)
+from pacific_cli.policy.config import PACIFIC_CLI_POLICY_PAGE_SIZE
+from pacific_cli.policy.types import (
+    PacificCliAttachment,
+    PacificCliAttachmentList,
+    PacificCliDeleted,
+    PacificCliDetached,
+    PacificCliPolicyErrorBody,
+    PacificCliPolicyKind,
+    PacificCliPolicyMe,
+    PacificCliPolicyObject,
+    PacificCliPolicyPage,
+    PacificCliPrincipalKind,
+    PacificCliPrincipalPage,
+)
+
+#: The part of the server's public API document this CLI calls; refreshed by
+#: ``scripts/trim_openapi.py``.
+SPEC_PATH = Path(__file__).resolve().parents[2] / "openapi" / "public_api_openapi.json"
+REF_PREFIX = "#/components/schemas/"
+POLICY_OBJECT = "/public/v1/policy/{kind}/{name}"
+ATTACHMENT = "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies/{policy_name}"
+KEYS = "/public/v1/keys"
+KEY = "/public/v1/keys/{key_id}"
+#: Every key route, each of which refuses a caller that may not manage keys.
+KEY_ROUTES = [
+    ("get", KEYS),
+    ("post", KEYS),
+    ("delete", KEY),
+]
+
+#: (method, path, status) -> the model the CLI parses that answer with.
+RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
+    ("post", "/public/v1/ingest", "202", PacificCliIngestReceipt),
+    ("post", "/public/v1/ingest/bulk", "202", PacificCliBulkIngestReceipt),
+    ("get", "/public/v1/jobs/{job_id}", "200", PacificCliJob),
+    ("get", "/public/v1/documents", "200", PacificCliDocumentsPage),
+    ("get", "/public/v1/test-read", "200", PacificCliProbeEnvelope),
+    ("get", "/public/v1/policy/principals/me", "200", PacificCliPolicyMe),
+    ("get", "/public/v1/policy/{kind}", "200", PacificCliPolicyPage),
+    ("get", POLICY_OBJECT, "200", PacificCliPolicyObject),
+    ("delete", POLICY_OBJECT, "200", PacificCliDeleted),
+    ("put", POLICY_OBJECT, "409", PacificCliPolicyErrorBody),
+    ("put", POLICY_OBJECT, "422", PacificCliPolicyErrorBody),
+    (
+        "get",
+        "/public/v1/policy/principals/{principal_kind}",
+        "200",
+        PacificCliPrincipalPage,
+    ),
+    (
+        "get",
+        "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies",
+        "200",
+        PacificCliAttachmentList,
+    ),
+    ("put", ATTACHMENT, "200", PacificCliAttachment),
+    ("delete", ATTACHMENT, "200", PacificCliDetached),
+    ("get", KEYS, "200", PacificCliApiKeyList),
+    ("post", KEYS, "201", PacificCliCreatedApiKey),
+    ("delete", KEY, "200", PacificCliRevoked),
+    # The CLI reads a refusal to decide whether to sign in once more.
+    *[
+        (method, path, status, PacificCliKeyRefusalResponse)
+        for method, path in KEY_ROUTES
+        for status in ("401", "403")
+    ],
+]
+
+#: (method, path) -> the model the CLI sends as that route's JSON body.
+REQUESTS: list[tuple[str, str, type[BaseModel]]] = [
+    ("post", KEYS, PacificCliApiKeyRequest),
+]
+
+#: Fields the server always sends but its document does not list as required,
+#: each with why the CLI may still require it. Shrink-only: delete an entry once
+#: the server's document says required.
+UNDER_DECLARED: dict[tuple[str, str], str] = {
+    ("PolicyEnvelope-Output", "metadata"): (
+        "PolicyEnvelopeBase declares metadata required, but the field shadows "
+        "SQLModel's class-level `metadata` and the generated schema drops it from "
+        "`required`; every served object has a name"
+    ),
+}
+
+#: The server's enum schemas the CLI restates, member for member.
+ENUMS: list[tuple[type[StrEnum], str]] = [
+    (PacificCliJobStatus, "PublicJobStatus"),
+    (PacificCliIngestStage, "DocumentIngestStage"),
+    (PacificCliPolicyKind, "PolicyKindSegment"),
+    (PacificCliPrincipalKind, "PolicyPrincipalKind"),
+    (PacificCliKeyLifetime, "ApiKeyLifetime"),
+    (PacificCliKeyRefusal, "ApiKeyManagementRefusal"),
+]
+
+
+@cache
+def _spec() -> JsonValue:
+    return json.loads(SPEC_PATH.read_text(encoding="utf-8"))
+
+
+def _schemas() -> dict[str, dict[str, JsonValue]]:
+    spec = _spec()
+    assert isinstance(spec, dict)
+    components = spec["components"]
+    assert isinstance(components, dict)
+    schemas = components["schemas"]
+    assert isinstance(schemas, dict)
+    return schemas  # type: ignore[return-value] -- each schema is an object
+
+
+def _operation(method: str, path: str) -> dict[str, JsonValue]:
+    spec = _spec()
+    assert isinstance(spec, dict)
+    paths = spec["paths"]
+    assert isinstance(paths, dict), "the document has no paths"
+    route = paths.get(path)
+    assert isinstance(route, dict), f"{path} is not in the public API any more"
+    operation = route.get(method)
+    assert isinstance(operation, dict), (
+        f"{method.upper()} {path} is not served any more"
+    )
+    return operation
+
+
+def _refs(node: JsonValue) -> list[str]:
+    """Every schema name a property points at, through anyOf, allOf and array items."""
+    if isinstance(node, dict):
+        found = []
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith(REF_PREFIX):
+            found.append(ref.removeprefix(REF_PREFIX))
+        for value in node.values():
+            found.extend(_refs(value))
+        return found
+    if isinstance(node, list):
+        return [name for item in node for name in _refs(item)]
+    return []
+
+
+def _inner_types(annotation: object) -> list[object]:
+    """The classes inside ``X | None``, ``list[X]`` and ``Annotated[X, ...]``."""
+    origin = get_origin(annotation)
+    if origin is None:
+        return [annotation]
+    if origin in (Union, types.UnionType, list):
+        return [inner for arg in get_args(annotation) for inner in _inner_types(arg)]
+    return _inner_types(get_args(annotation)[0])
+
+
+def _check_model(
+    model: type[BaseModel], schema_name: str, *, seen: set[tuple[str, str]]
+) -> list[str]:
+    """Each way ``model`` disagrees with the schema it parses, recursing into nested models."""
+    if (model.__name__, schema_name) in seen:
+        return []
+    seen.add((model.__name__, schema_name))
+    schema = _schemas()[schema_name]
+    properties = schema.get("properties")
+    assert isinstance(properties, dict), f"{schema_name} has no properties"
+    required = schema.get("required") or []
+    assert isinstance(required, list)
+    problems = []
+    for name, field in model.model_fields.items():
+        where = f"{model.__name__}.{name} ({schema_name})"
+        if name not in properties:
+            problems.append(f"{where}: the server sends no such field")
+            continue
+        if (
+            field.is_required()
+            and name not in required
+            and (schema_name, name) not in UNDER_DECLARED
+        ):
+            problems.append(f"{where}: the CLI requires it but the server may omit it")
+        nested = [t for t in _inner_types(field.annotation) if isinstance(t, type)]
+        targets = _refs(properties[name])
+        for inner in nested:
+            if issubclass(inner, BaseModel):
+                matching = [ref for ref in targets if "properties" in _schemas()[ref]]
+                if not matching:
+                    problems.append(f"{where}: the server's field is not an object")
+                for ref in matching:
+                    problems.extend(_check_model(inner, ref, seen=seen))
+            elif issubclass(inner, StrEnum):
+                enums = [ref for ref in targets if "enum" in _schemas()[ref]]
+                for ref in enums:
+                    problems.extend(_check_enum(inner, ref))
+    return problems
+
+
+def _check_enum(enum: type[StrEnum], schema_name: str) -> list[str]:
+    served = _schemas()[schema_name].get("enum")
+    assert isinstance(served, list)
+    mine = {member.value for member in enum}
+    theirs = {str(value) for value in served}
+    if mine == theirs:
+        return []
+    return [
+        f"{enum.__name__} ({schema_name}): server-only {sorted(theirs - mine)}, "
+        f"CLI-only {sorted(mine - theirs)}"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "status", "model"),
+    RESPONSES,
+    ids=[f"{method.upper()} {path} {status}" for method, path, status, _ in RESPONSES],
+)
+def test_each_answer_the_cli_parses_matches_its_route(
+    method: str, path: str, status: str, model: type[BaseModel]
+) -> None:
+    responses = _operation(method, path)["responses"]
+    assert isinstance(responses, dict)
+    answer = responses.get(status)
+    assert isinstance(answer, dict), (
+        f"{method.upper()} {path} no longer answers {status}"
+    )
+    refs = _refs(answer.get("content"))
+    assert refs, f"{method.upper()} {path} {status} names no schema"
+    candidates = [ref for ref in refs if "properties" in _schemas()[ref]]
+    problems = {ref: _check_model(model, ref, seen=set()) for ref in candidates}
+    assert any(not found for found in problems.values()), json.dumps(problems, indent=2)
+
+
+def test_each_under_declared_field_is_still_under_declared() -> None:
+    for (schema_name, field), _why in UNDER_DECLARED.items():
+        required = _schemas()[schema_name].get("required") or []
+        assert isinstance(required, list)
+        assert field not in required, (
+            f"{schema_name}.{field} is required now; delete its entry"
+        )
+
+
+@pytest.mark.parametrize(
+    ("enum", "schema_name"), ENUMS, ids=[name for _, name in ENUMS]
+)
+def test_each_enum_matches_the_servers(enum: type[StrEnum], schema_name: str) -> None:
+    assert _check_enum(enum, schema_name) == []
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "model"),
+    REQUESTS,
+    ids=[f"{method.upper()} {path}" for method, path, _ in REQUESTS],
+)
+def test_each_body_the_cli_sends_is_one_the_route_takes(
+    method: str, path: str, model: type[BaseModel]
+) -> None:
+    """The key routes forbid unknown fields, so a renamed one is a 422, not an ignored field."""
+    body = _operation(method, path)["requestBody"]
+    assert isinstance(body, dict)
+    refs = _refs(body["content"])
+    assert len(refs) == 1, f"{method.upper()} {path} takes {refs}"
+    schema = _schemas()[refs[0]]
+    properties = schema["properties"]
+    assert isinstance(properties, dict)
+    required = schema.get("required") or []
+    assert isinstance(required, list)
+    sent = set(model.model_fields)
+    assert sent <= set(properties), f"not taken: {sorted(sent - set(properties))}"
+    always_sent = {
+        name for name, field in model.model_fields.items() if field.is_required()
+    }
+    assert set(map(str, required)) <= always_sent, (
+        f"the route requires {sorted(set(map(str, required)) - always_sent)}"
+    )
+
+
+def test_upload_sends_the_fields_the_ingest_routes_read() -> None:
+    def form_fields(path: str) -> set[str]:
+        content = _operation("post", path)["requestBody"]
+        assert isinstance(content, dict)
+        schema = content["content"]["multipart/form-data"]["schema"]  # type: ignore[index] -- the documented form
+        return set(schema["properties"])  # type: ignore[index] -- an object schema
+
+    assert {
+        PACIFIC_CLI_INGEST_FILE_FIELD,
+        PACIFIC_CLI_INGEST_METADATA_FIELD,
+    } <= form_fields("/public/v1/ingest")
+    assert {
+        PACIFIC_CLI_BULK_INGEST_FILES_FIELD,
+        PACIFIC_CLI_INGEST_METADATA_FIELD,
+    } <= form_fields("/public/v1/ingest/bulk")
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "names", "page_size"),
+    [
+        (
+            "get",
+            "/public/v1/documents",
+            {"limit", "cursor"},
+            PacificCliDocumentSettings().documents_page_size,
+        ),
+        (
+            "get",
+            "/public/v1/policy/{kind}",
+            {"limit", "cursor"},
+            PACIFIC_CLI_POLICY_PAGE_SIZE,
+        ),
+        (
+            "get",
+            "/public/v1/policy/principals/{principal_kind}",
+            {"q", "limit", "cursor"},
+            PACIFIC_CLI_POLICY_PAGE_SIZE,
+        ),
+        ("put", POLICY_OBJECT, {"activate", "dry_run"}, None),
+    ],
+)
+def test_query_parameters_the_cli_sends_exist_and_pages_fit(
+    method: str, path: str, names: set[str], page_size: int | None
+) -> None:
+    parameters = _operation(method, path).get("parameters") or []
+    assert isinstance(parameters, list)
+    declared = {
+        str(parameter["name"]): parameter
+        for parameter in parameters
+        if isinstance(parameter, dict) and parameter.get("in") == "query"
+    }
+    assert names <= set(declared), f"not declared: {sorted(names - set(declared))}"
+    if page_size is not None:
+        maxima = [
+            option["maximum"]
+            for option in _limit_options(declared["limit"])
+            if "maximum" in option
+        ]
+        assert maxima and page_size <= min(maxima), (
+            f"page size {page_size} exceeds {maxima}"
+        )
+
+
+def _limit_options(parameter: JsonValue) -> list[dict[str, JsonValue]]:
+    assert isinstance(parameter, dict)
+    schema = parameter["schema"]
+    assert isinstance(schema, dict)
+    options = schema.get("anyOf", [schema])
+    assert isinstance(options, list)
+    return [option for option in options if isinstance(option, dict)]

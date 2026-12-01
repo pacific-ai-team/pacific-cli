@@ -1,0 +1,155 @@
+# pacific — the command line for Pacific
+
+Upload documents with the labels and attributes access policies match, and
+write, list and attach those policies, over a Pacific server's public API
+(`/public/v1`).
+
+```bash
+uv tool install pacific-cli    # or: pipx install pacific-cli
+pacific --help
+```
+
+The package is `pacific-cli`; the command it installs is `pacific`. It needs
+Python 3.12 or later (`uv tool` and `pipx` fetch one if you need it).
+
+## Profiles: which server, as whom
+
+```bash
+pacific profile add local --base-url http://localhost:5001 --use
+pacific profile add prod --base-url https://api.pacific.app
+pacific -p prod auth set-key            # paste an API key from the app
+pacific profile list                    # * marks the current profile
+pacific profile show                    # what this command would run as, and why
+```
+
+A command runs as `--profile`, then `$PACIFIC_PROFILE`, then the current
+profile. `$PACIFIC_API_KEY` replaces that profile's credential, and
+`$PACIFIC_BASE_URL` stands in for a profile when none is selected, so a CI job
+needs no config file. Profiles live in `$PACIFIC_CLI_CONFIG_DIR`, else
+`$XDG_CONFIG_HOME/pacific`, else `~/.config/pacific`: `config.json` holds the
+servers and `credentials.json` (mode 0600) the keys and sessions.
+
+## Signing in
+
+- **API key** — `pacific auth set-key` (or `--stdin`). A key carries the scopes
+  it was minted with (`documents:write` to upload, `tools:read`/`tools:write`
+  for policy), so it is how to give a profile less than your full access.
+- **Browser** — `pacific auth login` opens the server's sign-in page and waits
+  on a loopback port, as Claude Code does (RFC 8252: discovery, a client
+  registered for that one redirect, PKCE S256, the token bound to the public
+  API). The session refreshes itself. `--no-browser` prints the link instead.
+
+  `--scope` (repeatable) limits the session to those API scopes, as a key's
+  scopes limit it; with none it acts with your full access:
+
+  ```bash
+  pacific auth login --scope documents:write --scope tools:read
+  ```
+
+  The server refuses a scope it does not define before you sign in. A server
+  whose public API does not take browser sessions (its
+  `MCP_BROKER_PUBLIC_API_TOKENS_ENABLED` is off, or it predates broker tokens on
+  cloud) answers the CLI's check with a 401; `login` then revokes the session
+  and says to use a key.
+
+```bash
+pacific auth status                     # who the server says you are, your scopes
+                                        # (asks with documents:read)
+curl -H "Authorization: Bearer $(pacific auth token)" "$URL/public/v1/documents"
+pacific auth logout                     # revokes a browser session at the server
+```
+
+## Uploading with policy metadata
+
+```bash
+pacific documents upload deck.pdf memo.docx \
+  -l board -l refcode:r100 \
+  -a deal_stage=diligence -a region=emea -a region=us \
+  --wait                                # until each is searchable; prints its id
+pacific documents list                  # newest 50, with the labels policies match
+pacific documents list --limit 200      # or --all, printed a page at a time
+pacific documents job JOB_ID
+```
+
+Labels are matched lower-cased as `resource.metadata.labels`; each `--attr`
+key as `resource.metadata.<key>` (a key given twice keeps both values). One
+file goes to `/ingest`; more go to `/ingest/bulk` in batches of
+`$PACIFIC_CLI_UPLOAD_BATCH_SIZE` (100, the server's default cap).
+
+## Policies
+
+```bash
+pacific policy apply -f board-readers.yaml --dry-run   # the server's verdict, nothing written
+pacific policy apply -f board-readers.yaml             # create, or write the next version
+pacific policy list                                    # --kind agents|services|resource-sets
+pacific policy get board-readers > board-readers.json  # edit, then apply it back
+pacific policy principals user --query alice
+pacific policy attach board-readers user alice@acme.com
+pacific policy attach board-readers group "Investment Committee"
+pacific policy attached user alice@acme.com
+pacific policy detach board-readers user alice@acme.com
+pacific policy me
+```
+
+A policy file is sent as written; the server validates it. A write whose
+`metadata.version` is not the latest is refused with the latest version;
+`--overwrite` writes on top of it instead. Writing needs an organization
+administrator, `tools:write`, and the organization's Policy API switched on
+(`access_policy_api_enabled`). Document statements apply to reads only once the
+organization's documents mode is `enforce`; `attach` and `attached` say which
+surfaces apply now.
+
+## API keys
+
+```bash
+pacific keys create -s documents:write -s tools:read --name "CI deploy" --expires 90d
+pacific keys list                       # without their values
+pacific keys revoke api_key_...
+```
+
+`create` prints the key's value once, on stdout, so it can be piped straight
+into another profile (`... | pacific -p ci auth set-key --stdin`). A key's
+scopes must be within the session that creates it, and lifetimes are a fixed
+menu: `30m`, `7d`, `30d`, `90d`, `1y`, `never`.
+
+Keys are managed only from a browser sign-in that asked for `keys:manage`:
+never with a key (so a leaked key cannot mint its own replacements), never
+with a session that did not ask, and `create` and `rotate` only within the
+server's fresh-sign-in window (five minutes by default). Full access does not
+include `keys:manage`, but a sign-in asking for `keys:manage` alone has full
+access besides. Each command tries the
+profile's own browser session first; when the server refuses it for one of
+those reasons, or the profile holds an API key, the command signs you in once
+asking for `keys:manage` alone, makes the request, and revokes that sign-in.
+To keep a session that may list and revoke without signing in each time:
+
+```bash
+pacific auth login --scope keys:manage
+```
+
+## Developing
+
+```bash
+uv sync
+uv run pytest                           # tests sit beside the code as *_test.py
+uv run ruff format src && uv run ruff check src
+uv run pyrefly check
+```
+
+`src/pacific_cli/contract_test.py` holds every model the CLI parses a response
+with to that route's schema in `openapi/public_api_openapi.json`: the part of
+the server's published public API document this CLI calls. Refresh it from the
+full document with `python scripts/trim_openapi.py <public_api_openapi.json>`.
+A server change that renames a field, adds an enum member or wraps a response
+then fails it.
+
+## Releasing
+
+Bump `version` in `pyproject.toml`, merge, then push a tag that matches it:
+
+```bash
+git tag v0.1.1 && git push origin v0.1.1
+```
+
+The `release` workflow builds the package, checks the tag against the version,
+and publishes to PyPI.

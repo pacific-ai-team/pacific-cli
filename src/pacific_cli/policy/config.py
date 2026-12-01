@@ -1,0 +1,33 @@
+"""Constants for the Pacific CLI's policy commands."""
+
+from __future__ import annotations
+
+from pacific_cli.config import PACIFIC_CLI_PUBLIC_API_PREFIX
+
+PACIFIC_CLI_POLICY_PATH = f"{PACIFIC_CLI_PUBLIC_API_PREFIX}/policy"
+PACIFIC_CLI_POLICY_PRINCIPALS_PATH = f"{PACIFIC_CLI_POLICY_PATH}/principals"
+PACIFIC_CLI_POLICY_ME_PATH = f"{PACIFIC_CLI_POLICY_PRINCIPALS_PATH}/me"
+PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT = "policies"
+
+#: The largest page the policy list routes serve (``POLICY_PAGE_ITEMS_CEILING``).
+PACIFIC_CLI_POLICY_PAGE_SIZE = 200
+
+#: The ``error`` of a write sent with a stale ``metadata.version``.
+PACIFIC_CLI_POLICY_VERSION_CONFLICT = "version_conflict"
+
+#: A policy file read as YAML; any other suffix is read as JSON.
+PACIFIC_CLI_POLICY_YAML_SUFFIXES = frozenset({".yaml", ".yml"})
+
+#: What the server answers when an organization has not opted into the Policy
+#: API: the router answers a plain 404 rather than say the feature exists.
+#: The issue code the server answers when an Agent document would create an
+#: agent without the MCP terms being accepted.
+PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED = "mcp_tos_not_accepted"
+PACIFIC_CLI_POLICY_MCP_TOS_HINT = (
+    "Creating an agent accepts the Pacific MCP terms of service for you and on "
+    "the agent's behalf. Read them, then pass --accept-mcp-terms."
+)
+PACIFIC_CLI_POLICY_API_OFF_HINT = (
+    "If every policy command answers 404, the Policy API is off for your "
+    "organization: an administrator turns on access_policy_api_enabled."
+)

@@ -1,0 +1,162 @@
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from pydantic import SecretStr, ValidationError
+
+from pacific_cli.auth.config import (
+    PACIFIC_CLI_CONFIG_FILE_NAME,
+    PACIFIC_CLI_CREDENTIALS_FILE_NAME,
+    PacificCliEnvironment,
+    PacificCliSettings,
+)
+from pacific_cli.auth.profiles import PacificCliProfileService
+from pacific_cli.auth.types import (
+    PacificCliApiKeyCredential,
+    PacificCliError,
+    PacificCliOAuthClientId,
+    PacificCliOAuthCredential,
+    PacificCliProfileSource,
+)
+
+LOCAL = "http://localhost:5001"
+PROD = "https://api.pacific.app"
+
+
+def _service(
+    directory: Path,
+    *,
+    profile: str | None = None,
+    api_key: str | None = None,
+    base_url: str | None = None,
+) -> PacificCliProfileService:
+    return PacificCliProfileService(
+        PacificCliSettings(config_dir=directory),
+        environment=PacificCliEnvironment(
+            profile=profile,
+            api_key=SecretStr(api_key) if api_key is not None else None,
+            base_url=base_url,
+        ),
+    )
+
+
+def _session() -> PacificCliOAuthCredential:
+    return PacificCliOAuthCredential(
+        access_token=SecretStr("pacific_oat_access"),
+        refresh_token=SecretStr("refresh"),
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+        client_id=PacificCliOAuthClientId("client"),
+        issuer=LOCAL,
+        token_endpoint=f"{LOCAL}/v1/mcp/oauth/token",
+        revocation_endpoint=f"{LOCAL}/v1/mcp/oauth/revoke",
+        resource=f"{LOCAL}/public/v1",
+    )
+
+
+def test_the_first_profile_added_becomes_current(tmp_path: Path) -> None:
+    profiles = _service(tmp_path)
+    profiles.add("local", base_url=f"{LOCAL}/", make_current=False)
+    profiles.add("prod", base_url=PROD, make_current=False)
+
+    resolved = profiles.resolve(None)
+
+    assert resolved.name == "local"
+    assert resolved.source is PacificCliProfileSource.CURRENT
+    assert resolved.base_url == LOCAL, "the trailing slash is normalized away"
+    assert resolved.credential is None
+
+
+def test_flag_beats_environment_beats_current(tmp_path: Path) -> None:
+    _service(tmp_path).add("local", base_url=LOCAL, make_current=True)
+    _service(tmp_path).add("prod", base_url=PROD, make_current=False)
+
+    from_env = _service(tmp_path, profile="prod").resolve(None)
+    from_flag = _service(tmp_path, profile="prod").resolve("local")
+
+    assert (from_env.name, from_env.source) == (
+        "prod",
+        PacificCliProfileSource.ENVIRONMENT,
+    )
+    assert (from_flag.name, from_flag.source) == ("local", PacificCliProfileSource.FLAG)
+
+
+def test_credentials_are_owner_only_and_kept_out_of_the_config(tmp_path: Path) -> None:
+    profiles = _service(tmp_path)
+    profiles.add("local", base_url=LOCAL, make_current=True)
+    profiles.save_credential("local", credential=_session())
+
+    credentials_file = tmp_path / PACIFIC_CLI_CREDENTIALS_FILE_NAME
+    assert credentials_file.stat().st_mode & 0o777 == 0o600
+    assert "pacific_oat_access" in credentials_file.read_text(encoding="utf-8")
+    assert "pacific_oat_access" not in (
+        tmp_path / PACIFIC_CLI_CONFIG_FILE_NAME
+    ).read_text(encoding="utf-8")
+    resolved = profiles.resolve(None).credential
+    assert isinstance(resolved, PacificCliOAuthCredential)
+    assert resolved.access_token.get_secret_value() == "pacific_oat_access"
+
+
+def test_api_key_variable_replaces_the_stored_credential(tmp_path: Path) -> None:
+    _service(tmp_path).add("local", base_url=LOCAL, make_current=True)
+    _service(tmp_path).save_credential("local", credential=_session())
+
+    resolved = _service(tmp_path, api_key="sk_live_env").resolve(None)
+
+    assert resolved.credential_from_environment
+    assert isinstance(resolved.credential, PacificCliApiKeyCredential)
+    assert resolved.credential.api_key.get_secret_value() == "sk_live_env"
+
+
+def test_base_url_variable_stands_in_for_a_profile_when_none_exists(
+    tmp_path: Path,
+) -> None:
+    resolved = _service(tmp_path, api_key="sk_live_ci", base_url=PROD).resolve(None)
+
+    assert resolved.name is None
+    assert resolved.source is PacificCliProfileSource.ENVIRONMENT_ONLY
+    assert resolved.base_url == PROD
+    assert resolved.credential_from_environment
+
+
+def test_no_profile_and_no_base_url_says_how_to_add_one(tmp_path: Path) -> None:
+    with pytest.raises(PacificCliError, match="pacific profile add"):
+        _service(tmp_path).resolve(None)
+
+
+def test_an_unknown_profile_names_what_chose_it(tmp_path: Path) -> None:
+    with pytest.raises(PacificCliError, match="PACIFIC_PROFILE"):
+        _service(tmp_path, profile="staging").resolve(None)
+
+
+def test_repointing_a_profile_signs_it_out(tmp_path: Path) -> None:
+    profiles = _service(tmp_path)
+    profiles.add("work", base_url=LOCAL, make_current=True)
+    profiles.save_credential("work", credential=_session())
+
+    profiles.add("work", base_url=LOCAL, make_current=True)
+    assert profiles.resolve(None).credential is not None, (
+        "same server keeps the session"
+    )
+
+    profiles.add("work", base_url=PROD, make_current=True)
+    assert profiles.resolve(None).credential is None
+
+
+def test_removing_the_current_profile_clears_it_and_its_credential(
+    tmp_path: Path,
+) -> None:
+    profiles = _service(tmp_path)
+    profiles.add("local", base_url=LOCAL, make_current=True)
+    profiles.save_credential("local", credential=_session())
+
+    profiles.remove("local")
+
+    assert profiles.config().current_profile is None
+    assert profiles.credentials().profiles == {}
+
+
+def test_a_base_url_must_be_an_origin(tmp_path: Path) -> None:
+    with pytest.raises(ValidationError):
+        _service(tmp_path).add("bad", base_url="api.pacific.app", make_current=True)
+    with pytest.raises(ValidationError):
+        _service(tmp_path).add("bad", base_url=f"{PROD}?x=1", make_current=True)
