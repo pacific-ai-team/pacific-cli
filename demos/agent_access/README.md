@@ -42,10 +42,8 @@ output is the same every time.
   with no `tier` is denied too.
 
 Both files hold the placeholder `{{ADMIN}}` where the admin's Pacific user id
-goes; the server takes a user id there, not an email. Each path replaces it
-with the id `pacific auth status` prints, creates the agent with
-`pacific policy apply --accept-mcp-terms`, and later applies the restricted
-version with `--overwrite`.
+goes; the server takes a user id there, not an email. `demo.sh` replaces it
+with the id `pacific auth status` prints before it applies either file.
 
 ## Before you start
 
@@ -54,10 +52,34 @@ version with `--overwrite`.
   to reads, and the restriction changes nothing. `enforce` applies to everyone
   in the organization, so use one made for the demo.
 - You are an administrator of that organization.
-- The `pacific` CLI, with a profile for the organization's server.
+- The `pacific` CLI, with a profile for the organization's server and its MCP
+  endpoint, signed in to both:
 
-Uploads cannot be deleted through the public API, so each path skips a file
-that is already uploaded rather than uploading it twice.
+  ```bash
+  pacific profile add demo --base-url https://api.pacific.app --mcp-url https://mcp.pacific.app --use
+  pacific auth login          # uploads and policy: the API
+  pacific auth login --mcp    # acting as the agent: MCP
+  ```
+
+## The shared steps
+
+Every path sets up and switches the restriction with [`demo.sh`](demo.sh),
+which prints each `pacific` command before running it:
+
+```bash
+demos/agent_access/demo.sh check       # signed in to the API and to MCP?
+demos/agent_access/demo.sh setup       # upload the 8 PDFs, create demo_reader
+demos/agent_access/demo.sh restrict    # demo_reader finds only tier: general
+demos/agent_access/demo.sh unrestrict  # demo_reader finds everything again
+demos/agent_access/demo.sh teardown    # delete demo_reader (the PDFs stay)
+```
+
+`setup` uploads each tier with `--skip-existing`, because the public API
+deletes no documents: a rerun skips what is already there. `restrict` warns
+when the organization's documents mode is not `enforce`. The first time you
+act as `demo_reader` (and again after a day), Pacific asks you to approve it in
+the browser; approvals are kept per client, so the CLI and Claude Code each ask
+once.
 
 ## Path A — CLI only
 
