@@ -38,7 +38,13 @@ Issues = "https://github.com/pacific-ai-team/pacific-cli/issues"
 pacific = "pacific_cli.main:pacific_cli"
 
 [dependency-groups]
-dev = ["pytest>=8", "pyrefly>=0.40", "ruff>=0.12", "types-pyyaml>=6.0"]
+dev = [
+    "pytest>=8",
+    "pyrefly>=0.40",
+    "ruff>=0.12",
+    "types-pyyaml>=6.0",
+    "pypdf>=6",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -51,10 +57,10 @@ exclude = ["*_test.py"]
 
 [tool.hatch.build.targets.sdist]
 # The source archive carries what the tests need, and nothing else.
-include = ["src", "openapi", "scripts", "LICENSE", "README.md", "RELEASING.md", "pyproject.toml", "uv.lock"]
+include = ["src", "openapi", "scripts", "demos", "LICENSE", "README.md", "RELEASING.md", "pyproject.toml", "uv.lock"]
 
 [tool.pytest.ini_options]
-testpaths = ["src"]
+testpaths = ["src", "demos"]
 # Tests are named `*_test.py`, beside the module they test.
 python_files = ["*_test.py"]
 addopts = "--tb=short -ra"

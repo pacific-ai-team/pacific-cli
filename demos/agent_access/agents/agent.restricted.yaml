@@ -1,0 +1,49 @@
+# demo_reader after the restriction: the next version of agent.yaml, which
+# keeps everything it allowed and adds one deny. The agent now finds only the
+# documents tagged `tier: general`.
+#
+# The deny applies unless the document's `tier` attribute holds `general`, so
+# it fails closed: a document with no `tier`, or one from a source that
+# reports no attributes, is denied too. It takes effect on reads only while the
+# organization's documents mode is `enforce`.
+#
+# {{ADMIN}} is replaced as in agent.yaml. This file carries no
+# metadata.version, so a path script applies it with --overwrite, which writes
+# it on top of the agent's latest version.
+api_version: policy.pacific.app/v1alpha1
+kind: Agent
+metadata:
+  name: demo_reader
+  description: Agent access demo - searches the demo documents for the admin who runs it
+  change_note: Restrict demo_reader to documents tagged tier general
+spec:
+  credential_mode: delegated
+  acts_as: "prn:user:{{ADMIN}}"
+  trust:
+    statements:
+      - sid: DemoAdmin
+        description: The admin running the demo, once they approve it themselves, for a day
+        effect: allow
+        principals: ["prn:user:{{ADMIN}}"]
+        actions: ["agent:Assume"]
+        require:
+          step: self_approval
+          ttl_seconds: 86400
+  inline_policies:
+    - name: access
+      mode: allowlist
+      statements:
+        - sid: Everything
+          description: Search and read anything the admin can
+          effect: allow
+          actions: ["document:Search", "document:Read"]
+          resources: ["prn:document:*/*"]
+        - sid: GeneralOnly
+          description: Nothing that is not tagged tier general, untagged documents included
+          effect: deny
+          actions: ["document:Search", "document:Read"]
+          resources: ["prn:document:*/*"]
+          unless:
+            - attr: resource.metadata.tier
+              op: contains
+              value: general
