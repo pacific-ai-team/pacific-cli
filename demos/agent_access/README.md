@@ -91,8 +91,46 @@ _To be written._
 
 ## Path C — Claude Code
 
-_To be written._
+Your own Claude Code asks the questions, connected straight to Pacific's MCP
+server, and a project skill runs the whole demo:
+[`.claude/skills/agent-demo/SKILL.md`](../../.claude/skills/agent-demo/SKILL.md).
+
+```bash
+claude mcp add --transport http pacific https://mcp.pacific.app
+claude mcp login pacific          # or /mcp inside Claude Code, then sign in
+cd pacific-cli && claude          # start Claude Code in this repository
+```
+
+Then type `/agent-demo`. It checks you are signed in (`demo.sh check`), runs
+`demo.sh setup`, asks the eight questions as `demo_reader`, runs
+`demo.sh restrict`, asks them again, and prints a before-and-after table with a
+summary line. Expect 8 of 8 before; after, the 4 general questions answered and
+the 4 restricted ones withheld.
+
+The first search as `demo_reader` asks you to approve it. Depending on your
+Claude Code version, it shows a dialog offering to open the link, or prints the
+link and waits. Approve it yourself in the browser. Approvals are kept per
+client, so Claude Code asks even if you approved `demo_reader` in the CLI.
+
+In this path, the agent's identity rides on the model passing
+`pacific__acting_as` on every call; a call without it runs as you, with your
+full access. The skill requires it on every search, and the table's last column
+shows the value sent. To check the transcript, open each `search_content` call
+(`Ctrl+O` opens the transcript viewer, which expands MCP calls) and look for
+`"pacific__acting_as": "demo_reader"` among its arguments. Path B pins the
+identity in code instead.
 
 ## Path D — other MCP clients
 
-_To be written._
+Claude Desktop, claude.ai or any MCP client that signs in with OAuth: add
+Pacific's MCP server (`https://mcp.pacific.app`; on claude.ai and Claude
+Desktop, as a custom connector) and sign in. Run `demo.sh setup` in a terminal,
+paste [`path_d/prompt.md`](path_d/prompt.md) into a new conversation, then run
+`demo.sh restrict` and paste it again into a fresh one. The prompt asks the
+eight questions as `demo_reader` and ends with a table that names the
+`pacific__acting_as` value each call sent. Compare the two tables with the
+manifest's expected answers.
+
+Every client keeps its own approval, so expect one approval link per client.
+As in Path C, the identity rides on the model passing `pacific__acting_as` on
+each call; check the tool-call details in the conversation for it.
