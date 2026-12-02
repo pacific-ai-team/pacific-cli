@@ -83,7 +83,44 @@ once.
 
 ## Path A — CLI only
 
-_To be written._
+The whole demo with the `pacific` CLI alone, narrated one step at a time, so
+you can see each command and what it proves. No LLM is involved: each search
+looks for the one fact a PDF holds, and the walkthrough checks whether that
+PDF came back.
+
+```bash
+demos/agent_access/path_a/walkthrough.sh
+```
+
+It pauses before each step (`--no-pause` runs straight through) and runs:
+
+1. `demo.sh check`, then `demo.sh setup`: uploads the PDFs and creates
+   `demo_reader`.
+2. Eight searches as you, then the same eight as `demo_reader`
+   (`pacific search "<probe>" --as-agent demo_reader --json`). The first one
+   as the agent stops for your approval: a browser tab opens, you approve
+   acting as `demo_reader` (for a day), and the searches carry on. The link
+   is printed too, for a shell with no browser.
+3. `demo.sh restrict`: one deny, on anything not tagged `tier: general`. If it
+   warns that the documents mode is not `enforce`, the rest will show no
+   change.
+4. The eight searches again, as the agent and as you, then a table:
+
+   ```text
+   tier        file                          agent before  agent after   you after
+   general     office-relocation.pdf         found         found         found
+   restricted  board-minutes.pdf             found         not found     found
+   ...
+   After the restriction the agent finds 4 of 4 general documents and 0 of 4 restricted ones; you still find 8 of 8.
+   PASS: the restriction holds for the agent, and only for the agent.
+   ```
+
+It exits non-zero unless exactly that holds (the agent found all 8 before,
+4 of 4 general and 0 of 4 restricted after, and you still find all 8), and
+says which part failed, so `--no-pause` doubles as a check of a deployment.
+At the end it offers `demo.sh unrestrict`; with `--no-pause` the agent stays
+restricted until you run it. A search that fails stops the walkthrough with
+the CLI's own message above it.
 
 ## Path B — reference script
 
