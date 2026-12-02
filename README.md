@@ -33,7 +33,8 @@ servers and `credentials.json` (mode 0600) the keys and sessions.
 
 - **API key** — `pacific auth set-key` (or `--stdin`). A key carries the scopes
   it was minted with (`documents:write` to upload, `tools:read`/`tools:write`
-  for policy), so it is how to give a profile less than your full access.
+  for policy, `admin:read`/`admin:write` for dummy users), so it is how to give
+  a profile less than your full access.
 - **Browser** — `pacific auth login` opens the server's sign-in page and waits
   on a loopback port, as Claude Code does (RFC 8252: discovery, a client
   registered for that one redirect, PKCE S256, the token bound to the public
@@ -98,6 +99,38 @@ administrator, `tools:write`, and the organization's Policy API switched on
 (`access_policy_api_enabled`). Document statements apply to reads only once the
 organization's documents mode is `enforce`; `attach` and `attached` say which
 surfaces apply now.
+
+## Dummy users
+
+Test members to try policies on, for an organization administrator: create
+one, attach policies to it or grant it what a real member would get, test
+through an agent that acts as it, then remove it.
+
+```bash
+pacific admin dummy-users create "Test Analyst"          # test-analyst-<suffix>@your-domain
+pacific admin dummy-users create "Test Banker" --email banker --json
+pacific admin dummy-users list
+pacific policy attach board-readers user "Test Analyst"
+pacific admin dummy-users remove "Test Analyst"          # an id, email or name
+pacific admin dummy-users remove --all
+```
+
+A dummy user is a member with no access of its own and no way to sign in,
+listed only to administrators. Its address is the `--email` local part (by
+default the name, lower-cased with dashes), a random suffix and your
+organization's domain. Creating one again with the same name and local part
+returns the same dummy user, so a setup script can rerun; an organization holds
+at most 50.
+
+The server checks that you are a current administrator on every call and
+refuses agent keys. Listing needs `admin:read`, and creating and removing
+`admin:write` (which includes `admin:read`). A full-access browser sign-in
+holds both; a key or a scoped sign-in holds them only if it named them:
+
+```bash
+pacific auth login --scope admin:write --scope tools:write
+pacific keys create -s admin:write -s tools:write --name "policy tests" --expires 7d
+```
 
 ## API keys
 

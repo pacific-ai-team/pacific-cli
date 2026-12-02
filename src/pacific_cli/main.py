@@ -7,6 +7,7 @@ from typing import override
 import click
 import httpx
 
+from pacific_cli.admin.commands import admin_group
 from pacific_cli.auth.commands import auth_group, profile_group
 from pacific_cli.auth.config import (
     PACIFIC_CLI_HELP,
@@ -56,3 +57,4 @@ pacific_cli.add_command(auth_group)
 pacific_cli.add_command(documents_group)
 pacific_cli.add_command(policy_group)
 pacific_cli.add_command(keys_group)
+pacific_cli.add_command(admin_group)
