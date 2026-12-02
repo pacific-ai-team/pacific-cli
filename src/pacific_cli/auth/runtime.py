@@ -13,8 +13,11 @@ from pacific_cli.auth.types import (
     PacificCliOAuthCredential,
     PacificCliProfileName,
     PacificCliResolvedProfile,
+    PacificCliSessionSlot,
     PacificCliStoredProfile,
 )
+from pacific_cli.config import PACIFIC_CLI_VERSION
+from pacific_cli.mcp.client import PacificCliMcpClient
 
 
 class PacificCliRuntime:
@@ -60,6 +63,47 @@ class PacificCliRuntime:
             oauth=self.oauth,
             settings=self.settings,
         )
+
+    def mcp_client(self) -> PacificCliMcpClient:
+        """The profile's MCP endpoint, called as its MCP sign-in."""
+        profile = self.resolved()
+        label = profile.name or "PACIFIC_BASE_URL"
+        if profile.mcp_url is None:
+            raise PacificCliError(
+                f"{label} names no MCP endpoint; add one with `pacific profile add "
+                f"{profile.name or 'NAME'} --base-url {profile.base_url} --mcp-url URL` "
+                "(https://mcp.pacific.app for Pacific's cloud)"
+            )
+        if profile.name is None or profile.mcp_session is None:
+            raise PacificCliError(
+                f"{label} is not signed in to {profile.mcp_url}; run "
+                "`pacific auth login --mcp`"
+            )
+        return PacificCliMcpClient(
+            profile.mcp_url,
+            profile_name=profile.name,
+            session=profile.mcp_session,
+            http=self.http,
+            profiles=self.profiles,
+            oauth=self.oauth,
+            settings=self.settings,
+            client_version=PACIFIC_CLI_VERSION,
+        )
+
+    def sign_out_mcp(self, name: PacificCliProfileName) -> str | None:
+        """Forget a profile's MCP sign-in, revoking it first; None when it had none."""
+        stored = self.profiles.session(name, slot=PacificCliSessionSlot.MCP)
+        if stored is None:
+            return None
+        try:
+            revoked = self.oauth.revoke(stored)
+        except (PacificCliError, httpx.TransportError) as exc:
+            self.profiles.clear_session(name, slot=PacificCliSessionSlot.MCP)
+            return f"Signed out of MCP locally, but the server did not confirm revoking it: {exc}"
+        self.profiles.clear_session(name, slot=PacificCliSessionSlot.MCP)
+        if not revoked:
+            return "Signed out of MCP locally; it lasts until it expires."
+        return "Signed out of MCP and revoked it."
 
     def sign_out(self, name: PacificCliProfileName) -> str:
         """Forget a profile's credential, revoking a browser session at the server first.

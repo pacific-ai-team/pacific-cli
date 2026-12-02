@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+from importlib.metadata import version
+
+#: This installation's version, as MCP's ``clientInfo`` reports it.
+PACIFIC_CLI_VERSION = version("pacific-cli")
+
 #: Where the customer public API is mounted on a Pacific server.
 PACIFIC_CLI_PUBLIC_API_PREFIX = "/public/v1"
 

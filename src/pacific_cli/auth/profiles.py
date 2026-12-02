@@ -32,10 +32,12 @@ from pacific_cli.auth.types import (
     PacificCliCredential,
     PacificCliCredentials,
     PacificCliError,
+    PacificCliOAuthCredential,
     PacificCliProfile,
     PacificCliProfileName,
     PacificCliProfileSource,
     PacificCliResolvedProfile,
+    PacificCliSessionSlot,
 )
 
 
@@ -81,14 +83,24 @@ class PacificCliProfileService:
         name: PacificCliProfileName,
         *,
         base_url: str,
+        mcp_url: str | None = None,
         make_current: bool,
     ) -> PacificCliProfile:
-        """Create or repoint a profile. Repointing signs it out: its credential was for the old server."""
+        """Create or repoint a profile. Repointing signs it out: its credential was for the old server.
+
+        Re-adding a profile with the same server keeps its sign-in, so this is
+        also how an MCP endpoint is added to an existing profile; leaving
+        ``mcp_url`` out keeps the one it had.
+        """
         config = self.config()
-        profile = PacificCliProfile(base_url=base_url)
         previous = config.profiles.get(name)
+        if mcp_url is None and previous is not None:
+            mcp_url = previous.mcp_url
+        profile = PacificCliProfile(base_url=base_url, mcp_url=mcp_url)
         if previous is not None and previous.base_url != profile.base_url:
             self.clear_credential(name)
+        if previous is not None and previous.mcp_url != profile.mcp_url:
+            self.clear_session(name, slot=PacificCliSessionSlot.MCP)
         current = (
             name
             if make_current or config.current_profile is None
@@ -106,6 +118,7 @@ class PacificCliProfileService:
         if name not in config.profiles:
             raise PacificCliError(f"No profile named {name!r}")
         self.clear_credential(name)
+        self.clear_session(name, slot=PacificCliSessionSlot.MCP)
         remaining = {
             key: value for key, value in config.profiles.items() if key != name
         }
@@ -152,7 +165,9 @@ class PacificCliProfileService:
         with self.credentials_locked():
             stored = self.credentials()
             self._write_credentials(
-                PacificCliCredentials(profiles={**stored.profiles, name: credential})
+                stored.model_copy(
+                    update={"profiles": {**stored.profiles, name: credential}}
+                )
             )
 
     def clear_credential(
@@ -165,15 +180,83 @@ class PacificCliProfileService:
             if credential is None:
                 return None
             self._write_credentials(
-                PacificCliCredentials(
-                    profiles={
-                        key: value
-                        for key, value in stored.profiles.items()
-                        if key != name
+                stored.model_copy(
+                    update={
+                        "profiles": {
+                            key: value
+                            for key, value in stored.profiles.items()
+                            if key != name
+                        }
                     }
                 )
             )
             return credential
+
+    def session(
+        self, name: PacificCliProfileName, *, slot: PacificCliSessionSlot
+    ) -> PacificCliOAuthCredential | None:
+        """A profile's browser session for ``slot``, as stored now."""
+        stored = self.credentials()
+        match slot:
+            case PacificCliSessionSlot.API:
+                credential = stored.profiles.get(name)
+                return (
+                    credential
+                    if isinstance(credential, PacificCliOAuthCredential)
+                    else None
+                )
+            case PacificCliSessionSlot.MCP:
+                return stored.mcp_sessions.get(name)
+
+    def save_session(
+        self,
+        name: PacificCliProfileName,
+        *,
+        slot: PacificCliSessionSlot,
+        session: PacificCliOAuthCredential,
+    ) -> None:
+        match slot:
+            case PacificCliSessionSlot.API:
+                self.save_credential(name, credential=session)
+            case PacificCliSessionSlot.MCP:
+                with self.credentials_locked():
+                    stored = self.credentials()
+                    self._write_credentials(
+                        stored.model_copy(
+                            update={
+                                "mcp_sessions": {**stored.mcp_sessions, name: session}
+                            }
+                        )
+                    )
+
+    def clear_session(
+        self, name: PacificCliProfileName, *, slot: PacificCliSessionSlot
+    ) -> PacificCliOAuthCredential | None:
+        """Forget a profile's session for ``slot``; returns it so a caller can revoke it."""
+        match slot:
+            case PacificCliSessionSlot.API:
+                cleared = self.clear_credential(name)
+                return (
+                    cleared if isinstance(cleared, PacificCliOAuthCredential) else None
+                )
+            case PacificCliSessionSlot.MCP:
+                with self.credentials_locked():
+                    stored = self.credentials()
+                    session = stored.mcp_sessions.get(name)
+                    if session is None:
+                        return None
+                    self._write_credentials(
+                        stored.model_copy(
+                            update={
+                                "mcp_sessions": {
+                                    key: value
+                                    for key, value in stored.mcp_sessions.items()
+                                    if key != name
+                                }
+                            }
+                        )
+                    )
+                    return session
 
     def resolve(
         self, requested: PacificCliProfileName | None
@@ -210,6 +293,7 @@ class PacificCliProfileService:
                 base_url=environment.base_url,
                 credential=env_credential,
                 credential_from_environment=env_credential is not None,
+                mcp_url=environment.mcp_url,
             )
         profile = config.profiles.get(name)
         if profile is None:
@@ -217,6 +301,7 @@ class PacificCliProfileService:
                 f"No profile named {name!r} (chosen by {source.value}); "
                 f"add it with `pacific profile add {name} --base-url URL`"
             )
+        stored = self.credentials()
         return PacificCliResolvedProfile(
             name=name,
             source=source,
@@ -224,9 +309,11 @@ class PacificCliProfileService:
             credential=(
                 env_credential
                 if env_credential is not None
-                else self.credentials().profiles.get(name)
+                else stored.profiles.get(name)
             ),
             credential_from_environment=env_credential is not None,
+            mcp_url=profile.mcp_url or environment.mcp_url,
+            mcp_session=stored.mcp_sessions.get(name),
         )
 
     def _write_config(self, config: PacificCliConfig) -> None:

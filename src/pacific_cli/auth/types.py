@@ -145,6 +145,11 @@ class PacificCliProfile(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     base_url: PacificCliBaseUrl = Field(..., description="The server's origin")
+    mcp_url: PacificCliBaseUrl | None = Field(
+        None,
+        description="The server's MCP endpoint, such as https://mcp.pacific.app; "
+        "what acting as an agent goes through",
+    )
 
 
 class PacificCliConfig(BaseModel):
@@ -168,6 +173,17 @@ class PacificCliCredentials(BaseModel):
     profiles: dict[PacificCliProfileName, PacificCliCredential] = Field(
         default_factory=dict, description="Each profile's credential"
     )
+    mcp_sessions: dict[PacificCliProfileName, PacificCliOAuthCredential] = Field(
+        default_factory=dict,
+        description="Each profile's sign-in to its MCP endpoint, a resource of its own",
+    )
+
+
+class PacificCliSessionSlot(StrEnum):
+    """Which of a profile's browser sessions: the public API's, or the MCP endpoint's."""
+
+    API = "api"
+    MCP = "mcp"
 
 
 class PacificCliProfileSource(StrEnum):
@@ -197,6 +213,12 @@ class PacificCliResolvedProfile(BaseModel):
     credential_from_environment: bool = Field(
         ..., description="Whether PACIFIC_API_KEY supplied the credential"
     )
+    mcp_url: PacificCliBaseUrl | None = Field(
+        None, description="The MCP endpoint; None when the profile names none"
+    )
+    mcp_session: PacificCliOAuthCredential | None = Field(
+        None, description="The MCP sign-in; None when signed out of it"
+    )
 
 
 class PacificCliStoredProfile(BaseModel):
@@ -208,6 +230,19 @@ class PacificCliStoredProfile(BaseModel):
     base_url: PacificCliBaseUrl = Field(..., description="The server's origin")
     credential_from_environment: bool = Field(
         ..., description="Whether PACIFIC_API_KEY overrides what is stored"
+    )
+
+
+class PacificCliProtectedResource(BaseModel):
+    """An RFC 9728 protected resource document: the resource's own name, and who signs in for it."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    resource: str = Field(
+        ..., description="The resource identifier tokens are bound to"
+    )
+    authorization_servers: list[str] = Field(
+        default_factory=list, description="The authorization servers that issue them"
     )
 
 

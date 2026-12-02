@@ -78,6 +78,7 @@ from pacific_cli.policy.types import (
     PacificCliPrincipalKind,
     PacificCliPrincipalPage,
 )
+from pacific_cli.search.types import PacificCliSearchRequest, PacificCliSearchResponse
 
 #: The part of the server's public API document this CLI calls; refreshed by
 #: ``scripts/trim_openapi.py``.
@@ -139,6 +140,8 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
         for method, path in KEY_ROUTES
         for status in ("401", "403")
     ],
+    # Also what the MCP tool search_content answers: it is this route.
+    ("post", "/public/v1/search/content", "200", PacificCliSearchResponse),
     # 201 when the call made it, 200 when it already existed.
     ("post", DUMMY_USERS, "201", PacificCliDummyUser),
     ("post", DUMMY_USERS, "200", PacificCliDummyUser),
@@ -161,6 +164,7 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
 REQUESTS: list[tuple[str, str, type[BaseModel]]] = [
     ("post", KEYS, PacificCliApiKeyRequest),
     ("post", DUMMY_USERS, PacificCliDummyUserRequest),
+    ("post", "/public/v1/search/content", PacificCliSearchRequest),
 ]
 
 #: Fields the server always sends but its document does not list as required,

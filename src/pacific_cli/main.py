@@ -8,6 +8,7 @@ import click
 import httpx
 
 from pacific_cli.admin.commands import admin_group
+from pacific_cli.agents.commands import agents_group
 from pacific_cli.auth.commands import auth_group, profile_group
 from pacific_cli.auth.config import (
     PACIFIC_CLI_HELP,
@@ -19,6 +20,7 @@ from pacific_cli.auth.types import PacificCliError
 from pacific_cli.documents.commands import documents_group
 from pacific_cli.keys.commands import keys_group
 from pacific_cli.policy.commands import policy_group
+from pacific_cli.search.commands import search_command
 
 
 class PacificCliGroup(click.Group):
@@ -58,3 +60,5 @@ pacific_cli.add_command(documents_group)
 pacific_cli.add_command(policy_group)
 pacific_cli.add_command(keys_group)
 pacific_cli.add_command(admin_group)
+pacific_cli.add_command(search_command)
+pacific_cli.add_command(agents_group)

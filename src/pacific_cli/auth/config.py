@@ -29,6 +29,8 @@ PACIFIC_CLI_CALLBACK_PATH = "/callback"
 PACIFIC_CLI_OAUTH_CLIENT_NAME = "Pacific CLI"
 #: RFC 8414 discovery at the server root, where Pacific serves its broker's document.
 PACIFIC_CLI_OAUTH_DISCOVERY_PATH = "/.well-known/oauth-authorization-server"
+#: RFC 9728: where a protected resource (the MCP endpoint) names its authorization server.
+PACIFIC_CLI_PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource"
 PACIFIC_CLI_OAUTH_GRANT_TYPES: tuple[str, ...] = ("authorization_code", "refresh_token")
 PACIFIC_CLI_OAUTH_RESPONSE_TYPE = "code"
 #: What the broker grants a request that names no scope. Sent beside the API
@@ -58,6 +60,7 @@ pacific policy apply -f board-readers.yaml
 pacific policy attach board-readers user alice@acme.com
 pacific keys create -s documents:write --name "CI deploy" --expires 90d
 pacific admin dummy-users create "Test Analyst"
+pacific search "board deck budget" --as-agent demo_reader
 """
 
 PACIFIC_CLI_LOGIN_SUCCESS_PAGE = (
@@ -98,6 +101,10 @@ class PacificCliSettings(BaseSettings):
         timedelta(minutes=1),
         description="Refresh an access token this long before it expires",
     )
+    agent_approval_timeout: timedelta = Field(
+        timedelta(minutes=10),
+        description="How long to wait for you to approve acting as an agent",
+    )
     credentials_lock_timeout: timedelta = Field(
         timedelta(seconds=30),
         description="How long to wait for another pacific command to finish "
@@ -131,4 +138,7 @@ class PacificCliEnvironment(BaseSettings):
     api_key: SecretStr | None = Field(None, description="An API key to send")
     base_url: PacificCliBaseUrl | None = Field(
         None, description="The server, when no profile is selected"
+    )
+    mcp_url: PacificCliBaseUrl | None = Field(
+        None, description="The MCP endpoint, when no profile is selected"
     )

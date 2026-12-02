@@ -24,6 +24,8 @@ BASE = "http://pacific.test"
 BROKER = f"{BASE}/v1/mcp/oauth"
 RESOURCE = f"{BASE}/public/v1"
 USER_ID = "0190a1b2-0000-7000-8000-000000000001"
+#: The MCP endpoint, on a host of its own as in production; its tokens name it.
+MCP = "http://mcp.pacific.test"
 
 
 class FakeGrant(BaseModel):
@@ -48,9 +50,21 @@ class FakeBroker:
         #: A server whose public API takes only API keys and its own OAuth
         #: apps' tokens refuses a broker session.
         self.public_api_takes_sessions = True
+        #: What the MCP endpoint's RFC 9728 document answers; None is a 404.
+        self.mcp_document: dict[str, object] | None = {
+            "resource": f"{MCP}/",
+            "authorization_servers": [BASE],
+            "scopes_supported": ["openid", "profile", "email"],
+        }
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        if request.url.host == urlsplit(MCP).hostname:
+            if path != "/.well-known/oauth-protected-resource":
+                return httpx.Response(404)
+            if self.mcp_document is None:
+                return httpx.Response(404)
+            return httpx.Response(200, json=self.mcp_document)
         if path == "/public/v1/test-read":
             bearer = request.headers["Authorization"].removeprefix("Bearer ")
             if not self.public_api_takes_sessions or bearer not in self.live_access:
@@ -378,4 +392,63 @@ def test_expires_within_counts_the_refresh_window() -> None:
     )
     assert credential.expires_within(
         window, now=datetime(2026, 1, 1, 11, 59, tzinfo=UTC)
+    )
+
+
+def test_mcp_login_binds_the_session_to_the_endpoint_its_document_names(
+    oauth: PacificCliOAuthService, broker: FakeBroker
+) -> None:
+    browser = FakeBrowser(broker)
+
+    session = oauth.login_mcp(MCP, open_browser=browser)
+
+    assert session.resource == f"{MCP}/", "the resource as the endpoint spells it"
+    assert session.issuer == BASE
+    (opened,) = browser.opened
+    query = parse_qs(urlsplit(opened).query)
+    assert query["resource"] == [f"{MCP}/"]
+    assert "scope" not in query, "an MCP sign-in asks for no API scope"
+    assert broker.live_access[session.access_token.get_secret_value()] is None
+
+
+def test_mcp_login_refuses_a_document_that_describes_another_resource(
+    oauth: PacificCliOAuthService, broker: FakeBroker
+) -> None:
+    broker.mcp_document = {
+        "resource": "https://elsewhere.test/",
+        "authorization_servers": [BASE],
+    }
+    browser = FakeBrowser(broker)
+
+    with pytest.raises(PacificCliError, match="describes https://elsewhere.test/"):
+        oauth.login_mcp(MCP, open_browser=browser)
+
+    assert browser.opened == [], "nothing was signed in to"
+
+
+def test_mcp_login_at_a_url_that_is_not_an_mcp_endpoint_names_the_setting(
+    oauth: PacificCliOAuthService, broker: FakeBroker
+) -> None:
+    broker.mcp_document = None
+
+    with pytest.raises(PacificCliError, match="check the profile's --mcp-url"):
+        oauth.login_mcp(MCP, open_browser=FakeBrowser(broker))
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        (BASE, f"{BASE}/.well-known/oauth-protected-resource"),
+        (f"{MCP}/", f"{MCP}/.well-known/oauth-protected-resource"),
+        (f"{MCP}/mcp", f"{MCP}/.well-known/oauth-protected-resource/mcp"),
+    ],
+)
+def test_well_known_documents_sit_after_the_host_before_any_path(
+    url: str, expected: str
+) -> None:
+    assert (
+        PacificCliOAuthService._well_known(
+            url, path="/.well-known/oauth-protected-resource"
+        )
+        == expected
     )

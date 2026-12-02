@@ -14,6 +14,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 from pacific_cli.auth.config import PacificCliSettings
 from pacific_cli.auth.oauth import PacificCliOAuthService
 from pacific_cli.auth.profiles import PacificCliProfileService
+from pacific_cli.auth.sessions import PacificCliSessionRenewer
 from pacific_cli.auth.types import (
     PacificCliApiError,
     PacificCliApiKeyCredential,
@@ -23,7 +24,7 @@ from pacific_cli.auth.types import (
     PacificCliOAuthCredential,
     PacificCliProfileSource,
     PacificCliResolvedProfile,
-    PacificCliSessionEndedError,
+    PacificCliSessionSlot,
     PacificCliUploadPart,
 )
 
@@ -54,6 +55,9 @@ class PacificCliApiClient:
         self._profiles = profiles
         self._oauth = oauth
         self._settings = settings
+        self._renewer = PacificCliSessionRenewer(
+            profiles=profiles, oauth=oauth, settings=settings
+        )
 
     @property
     def profile(self) -> PacificCliResolvedProfile:
@@ -167,39 +171,16 @@ class PacificCliApiClient:
             )
 
     def _refresh(self, session: PacificCliOAuthCredential) -> PacificCliOAuthCredential:
-        """The profile's session renewed, by this command or by one that got there first.
-
-        The refresh token rotates and the broker revokes the whole session when a
-        spent one is presented again, so two commands must never renew the same
-        session. The stored copy is reread under the credentials lock: when
-        another command has already rotated it, that rotation is used as it is
-        (or renewed in turn if it too is about to expire).
-        """
+        """The profile's session renewed, by this command or by one that got there first."""
         name = self._profile.name
         if name is None:
             # Only a stored profile holds a browser session; PACIFIC_API_KEY is a key.
             raise ValueError("a browser session must belong to a named profile")
-        with self._profiles.credentials_locked():
-            stored = self._profiles.credentials().profiles.get(name)
-            if not isinstance(stored, PacificCliOAuthCredential):
-                raise PacificCliSessionEndedError(
-                    f"{name} was signed out or given an API key while this command "
-                    "ran; run it again"
-                )
-            if (
-                stored.refresh_token.get_secret_value()
-                != session.refresh_token.get_secret_value()
-            ):
-                self._credential = stored
-                if not stored.expires_within(
-                    self._settings.token_refresh_window, now=datetime.now(UTC)
-                ):
-                    return stored
-                session = stored
-            renewed = self._oauth.refresh(session)
-            self._credential = renewed
-            self._profiles.save_credential(name, credential=renewed)
-            return renewed
+        renewed = self._renewer.renew(
+            session, name=name, slot=PacificCliSessionSlot.API
+        )
+        self._credential = renewed
+        return renewed
 
     @staticmethod
     def _refusal(response: httpx.Response) -> str:

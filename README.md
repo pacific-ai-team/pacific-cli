@@ -16,7 +16,7 @@ Python 3.12 or later (`uv tool` and `pipx` fetch one if you need it).
 
 ```bash
 pacific profile add local --base-url http://localhost:5001 --use
-pacific profile add prod --base-url https://api.pacific.app
+pacific profile add prod --base-url https://api.pacific.app --mcp-url https://mcp.pacific.app
 pacific -p prod auth set-key            # paste an API key from the app
 pacific profile list                    # * marks the current profile
 pacific profile show                    # what this command would run as, and why
@@ -57,7 +57,7 @@ servers and `credentials.json` (mode 0600) the keys and sessions.
 pacific auth status                     # who the server says you are, your scopes
                                         # (asks with documents:read)
 curl -H "Authorization: Bearer $(pacific auth token)" "$URL/public/v1/documents"
-pacific auth logout                     # revokes a browser session at the server
+pacific auth logout                     # revokes the browser sessions (API and MCP)
 ```
 
 ## Uploading with policy metadata
@@ -99,6 +99,34 @@ administrator, `tools:write`, and the organization's Policy API switched on
 (`access_policy_api_enabled`). Document statements apply to reads only once the
 organization's documents mode is `enforce`; `attach` and `attached` say which
 surfaces apply now.
+
+## Searching, and acting as an agent
+
+```bash
+pacific search "board deck budget"                       # as you
+pacific auth login --mcp                                 # once: sign in to the MCP endpoint
+pacific agents list                                      # who you may act as
+pacific search "board deck budget" --as-agent demo_reader
+pacific search "board deck budget" --as-agent demo_reader --json   # files, best first
+```
+
+As you, `search` calls the public API's `/search/content` with the profile's
+key or browser session. As an agent, it calls the same search as the MCP tool
+`search_content`, through a separate sign-in to the profile's MCP endpoint
+(`--mcp-url`; `https://mcp.pacific.app` for Pacific's cloud), and the agent's
+rules decide what it finds. Approving that sign-in accepts the server's MCP
+terms of service, as connecting any MCP client does.
+
+A person's session acts as an agent one call at a time: each call names the
+agent in `pacific__acting_as`, and a call that names none runs as you. The CLI
+adds it to every call it makes with `--as-agent`, so none can leave it out.
+The first search as an agent (and the first after an approval lapses) prints
+an approval link and opens it; the CLI waits until you approve, up to
+`$PACIFIC_CLI_AGENT_APPROVAL_TIMEOUT` (ten minutes), then runs the search.
+Approvals are kept per MCP client: approving an agent for the CLI does not
+approve it for Claude Code. An agent is created with `pacific policy apply` on
+an `Agent` file; `--json` from `search` names the files that answered, best
+match first, which is what a script checks.
 
 ## Dummy users
 

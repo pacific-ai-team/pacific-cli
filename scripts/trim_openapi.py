@@ -34,6 +34,7 @@ PATHS = (
     "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies/{policy_name}",
     "/public/v1/policy/{kind}",
     "/public/v1/policy/{kind}/{name}",
+    "/public/v1/search/content",
     "/public/v1/test-read",
 )
 
