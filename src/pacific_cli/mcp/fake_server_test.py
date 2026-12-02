@@ -138,6 +138,14 @@ class FakeMcpServer:
             }
         if name != "search_content":
             raise AssertionError(f"unexpected tool {name}")
+        stated = arguments.get("pacific__original_user_query")
+        if not isinstance(stated, str) or not stated:
+            # As prod answers a Pacific API tool called without it.
+            return self._failure(
+                "invalid_input",
+                "search_content was called with input it cannot use. "
+                "/pacific__original_user_query: String should have at least 1 character",
+            )
         if isinstance(agent, str):
             if agent not in self.agent_files:
                 return self._failure(

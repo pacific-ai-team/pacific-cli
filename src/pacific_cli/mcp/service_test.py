@@ -11,6 +11,7 @@ from pacific_cli.mcp.service import PacificCliAgentService
 from pacific_cli.mcp.types import PacificCliAgentId
 
 AGENT = PacificCliAgentId("demo_reader")
+ASKED = "What budget did the board approve?"
 
 
 class Recorder:
@@ -51,12 +52,23 @@ def test_a_call_as_an_agent_carries_the_argument_and_one_as_you_does_not(
     server.approved.add(AGENT)
     agents = _service(tmp_path, server, Recorder())
 
-    agents.call("search_content", arguments={"query": "budget"}, as_agent=AGENT)
-    agents.call("search_content", arguments={"query": "budget"}, as_agent=None)
+    agents.call(
+        "search_content",
+        arguments={"query": "budget"},
+        as_agent=AGENT,
+        user_query=ASKED,
+    )
+    agents.call(
+        "search_content", arguments={"query": "budget"}, as_agent=None, user_query=ASKED
+    )
 
     (_, as_agent), (_, as_you) = server.calls
-    assert as_agent == {"query": "budget", "pacific__acting_as": "demo_reader"}
-    assert as_you == {"query": "budget"}
+    assert as_agent == {
+        "query": "budget",
+        "pacific__acting_as": "demo_reader",
+        "pacific__original_user_query": ASKED,
+    }
+    assert as_you == {"query": "budget", "pacific__original_user_query": ASKED}
 
 
 def test_the_first_call_as_an_agent_shows_the_link_waits_and_runs_again_as_the_agent(
@@ -66,7 +78,10 @@ def test_the_first_call_as_an_agent_shows_the_link_waits_and_runs_again_as_the_a
     recorder = Recorder()
 
     result = _service(tmp_path, server, recorder).call(
-        "search_content", arguments={"query": "budget"}, as_agent=AGENT
+        "search_content",
+        arguments={"query": "budget"},
+        as_agent=AGENT,
+        user_query=ASKED,
     )
 
     assert not result.is_error
@@ -82,7 +97,10 @@ def test_the_first_call_as_an_agent_shows_the_link_waits_and_runs_again_as_the_a
         "search_content",
     ]
     assert server.calls[-1][1]["pacific__acting_as"] == "demo_reader"
-    assert server.calls[1][1] == {"approval_id": "0190a1b2-0000-7000-8000-00000000a001"}
+    assert server.calls[1][1] == {
+        "approval_id": "0190a1b2-0000-7000-8000-00000000a001",
+        "pacific__original_user_query": ASKED,
+    }
 
 
 def test_a_denied_approval_stops_without_running_the_call(
@@ -92,7 +110,10 @@ def test_a_denied_approval_stops_without_running_the_call(
 
     with pytest.raises(PacificCliError, match="The approval is denied"):
         _service(tmp_path, server, Recorder()).call(
-            "search_content", arguments={"query": "budget"}, as_agent=AGENT
+            "search_content",
+            arguments={"query": "budget"},
+            as_agent=AGENT,
+            user_query=ASKED,
         )
 
     assert [name for name, _ in server.calls].count("search_content") == 1
@@ -105,7 +126,10 @@ def test_waiting_gives_up_at_the_cli_s_limit(
 
     with pytest.raises(PacificCliError, match="Still waiting for approval"):
         _service(tmp_path, server, Recorder(), timeout_seconds=0).call(
-            "search_content", arguments={"query": "budget"}, as_agent=AGENT
+            "search_content",
+            arguments={"query": "budget"},
+            as_agent=AGENT,
+            user_query=ASKED,
         )
 
 
@@ -119,6 +143,7 @@ def test_an_agent_you_cannot_act_as_is_refused_in_the_server_s_words(
             "search_content",
             arguments={"query": "budget"},
             as_agent=PacificCliAgentId("ghost"),
+            user_query=ASKED,
         )
 
 
@@ -136,7 +161,10 @@ def test_the_approval_prompt_is_the_cli_s_words_not_the_model_s(
     recorder = Recorder()
 
     _service(tmp_path, server, recorder).call(
-        "search_content", arguments={"query": "budget"}, as_agent=AGENT
+        "search_content",
+        arguments={"query": "budget"},
+        as_agent=AGENT,
+        user_query=ASKED,
     )
 
     assert not any("wait_for_agent_approval" in line for line in recorder.said)

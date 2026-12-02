@@ -60,6 +60,10 @@ def test_as_an_agent_it_asks_for_approval_once_and_finds_only_what_the_agent_may
     assert "Approve it at" not in again.output, "the approval holds"
     assert json.loads(again.output)["files"] == ["memo.pdf", "faq.pdf"]
     assert json.loads(again.output)["as_agent"] == "demo_reader"
+    searches = [args for name, args in server.calls if name == "search_content"]
+    assert {args["pacific__original_user_query"] for args in searches} == {
+        "board budget"
+    }, "typed at the command line, the query is the request the audit log records"
 
 
 def test_searching_as_an_agent_without_an_mcp_sign_in_says_how_to_get_one(

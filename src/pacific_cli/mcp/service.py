@@ -25,6 +25,7 @@ from pacific_cli.mcp.config import (
     PACIFIC_CLI_MCP_ACTING_AS_ARGUMENT,
     PACIFIC_CLI_MCP_APPROVAL_APPROVED,
     PACIFIC_CLI_MCP_APPROVAL_PENDING,
+    PACIFIC_CLI_MCP_LIST_AGENTS_QUERY,
     PACIFIC_CLI_MCP_LIST_AGENTS_TOOL,
     PACIFIC_CLI_MCP_NEEDS_APPROVAL,
     PACIFIC_CLI_MCP_WAIT_FOR_APPROVAL_TOOL,
@@ -58,7 +59,11 @@ class PacificCliAgentService:
 
     def agents(self) -> list[PacificCliAssumableAgent]:
         """The agents you may act as, your own self agent among them."""
-        result = self._client.call_tool(PACIFIC_CLI_MCP_LIST_AGENTS_TOOL, arguments={})
+        result = self._client.call_tool(
+            PACIFIC_CLI_MCP_LIST_AGENTS_TOOL,
+            arguments={},
+            user_query=PACIFIC_CLI_MCP_LIST_AGENTS_QUERY,
+        )
         self._raise_if_failed(result)
         body = result.body()
         if isinstance(body, dict) and "result" in body:
@@ -77,15 +82,18 @@ class PacificCliAgentService:
         *,
         arguments: Mapping[str, JsonValue],
         as_agent: PacificCliAgentId | None,
+        user_query: str,
     ) -> PacificCliMcpToolResult:
         """Run ``tool`` as ``as_agent`` (or as you), approving the agent first if it asks.
 
-        A refusal other than a pending approval raises, with the server's words.
+        ``user_query`` is the person's request in their own words, recorded with
+        the call (and with the approval it may need). A refusal other than a
+        pending approval raises, with the server's words.
         """
         sent = dict(arguments)
         if as_agent is not None:
             sent[PACIFIC_CLI_MCP_ACTING_AS_ARGUMENT] = as_agent
-        result = self._client.call_tool(tool, arguments=sent)
+        result = self._client.call_tool(tool, arguments=sent, user_query=user_query)
         failure = PacificCliMcpToolFailure.of(result)
         if (
             failure is not None
@@ -93,9 +101,12 @@ class PacificCliAgentService:
             and failure.links.approval_id is not None
         ):
             self._approve(
-                failure, approval_id=failure.links.approval_id, as_agent=as_agent
+                failure,
+                approval_id=failure.links.approval_id,
+                as_agent=as_agent,
+                user_query=user_query,
             )
-            result = self._client.call_tool(tool, arguments=sent)
+            result = self._client.call_tool(tool, arguments=sent, user_query=user_query)
         self._raise_if_failed(result)
         return result
 
@@ -105,6 +116,7 @@ class PacificCliAgentService:
         *,
         approval_id: str,
         as_agent: PacificCliAgentId | None,
+        user_query: str,
     ) -> None:
         """Show the approval link, then wait until it is decided or the CLI's patience runs out.
 
@@ -127,6 +139,7 @@ class PacificCliAgentService:
             result = self._client.call_tool(
                 PACIFIC_CLI_MCP_WAIT_FOR_APPROVAL_TOOL,
                 arguments={"approval_id": approval_id},
+                user_query=user_query,
             )
             self._raise_if_failed(result)
             wait = self._wait_status(result)

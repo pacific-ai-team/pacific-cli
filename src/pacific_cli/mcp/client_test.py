@@ -20,8 +20,12 @@ def test_a_tool_call_initializes_once_and_reads_the_answer_in_either_framing(
     server.json_answers = json_answers
     client = fake_runtime(tmp_path, server).mcp_client()
 
-    first = client.call_tool("search_content", arguments={"query": "budget"})
-    client.call_tool("search_content", arguments={"query": "budget"})
+    first = client.call_tool(
+        "search_content", arguments={"query": "budget"}, user_query="budget"
+    )
+    client.call_tool(
+        "search_content", arguments={"query": "budget"}, user_query="budget"
+    )
 
     assert server.methods == [
         "initialize",
@@ -41,7 +45,9 @@ def test_a_refused_bearer_renews_the_mcp_sign_in_and_only_it(
     assert stale is not None
     server.live_tokens.discard(stale.access_token.get_secret_value())
 
-    runtime.mcp_client().call_tool("search_content", arguments={"query": "budget"})
+    runtime.mcp_client().call_tool(
+        "search_content", arguments={"query": "budget"}, user_query="budget"
+    )
 
     renewed = runtime.profiles.session("prod", slot=PacificCliSessionSlot.MCP)
     assert renewed is not None
@@ -58,7 +64,7 @@ def test_an_endpoint_on_a_revision_the_cli_does_not_speak_says_to_upgrade(
 
     with pytest.raises(PacificCliError, match="Upgrade pacific-cli"):
         fake_runtime(tmp_path, server).mcp_client().call_tool(
-            "search_content", arguments={"query": "budget"}
+            "search_content", arguments={"query": "budget"}, user_query="budget"
         )
 
     assert "tools/call" not in server.methods

@@ -39,8 +39,19 @@ class PacificCliSearchService:
         self._agents = agents
 
     def search(
-        self, query: str, *, top: int, as_agent: PacificCliAgentId | None
+        self,
+        query: str,
+        *,
+        top: int,
+        as_agent: PacificCliAgentId | None,
+        user_query: str | None = None,
     ) -> PacificCliSearchOutcome:
+        """Search for ``query``.
+
+        ``user_query`` is the person's request, which an agent's search records
+        in the audit log; a script asking on someone's behalf passes their
+        question. Typed at the command line, the query is the request.
+        """
         request = PacificCliSearchRequest(query=query, top_n_results=top)
         body = request.model_dump(mode="json", exclude_none=True)
         if as_agent is None:
@@ -56,7 +67,10 @@ class PacificCliSearchService:
             if self._agents is None:
                 raise ValueError("searching as an agent needs the MCP agent service")
             result = self._agents.call(
-                PACIFIC_CLI_MCP_SEARCH_TOOL, arguments=body, as_agent=as_agent
+                PACIFIC_CLI_MCP_SEARCH_TOOL,
+                arguments=body,
+                as_agent=as_agent,
+                user_query=user_query or query,
             )
             try:
                 response = PacificCliSearchResponse.model_validate(result.body())

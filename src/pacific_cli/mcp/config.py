@@ -22,10 +22,16 @@ PACIFIC_CLI_MCP_PROTOCOL_HEADER = "MCP-Protocol-Version"
 
 #: The argument that runs one call as an agent instead of as the signed-in person.
 PACIFIC_CLI_MCP_ACTING_AS_ARGUMENT = "pacific__acting_as"
+#: The person's request, in their own words, for the workspace's audit log.
+#: Every tool advertises it as required; Pacific's API tools (search_content
+#: among them) refuse a call without it.
+PACIFIC_CLI_MCP_USER_QUERY_ARGUMENT = "pacific__original_user_query"
 #: Searches the organization's documents: the public API's /search/content as a tool.
 PACIFIC_CLI_MCP_SEARCH_TOOL = "search_content"
 #: The agents the signed-in person may act as.
 PACIFIC_CLI_MCP_LIST_AGENTS_TOOL = "list_agent_identities"
+#: The request ``pacific agents list`` stands for, in the audit log.
+PACIFIC_CLI_MCP_LIST_AGENTS_QUERY = "List the agents I can act as"
 #: Waits (about 45 seconds a call) for an approval a refused call asked for.
 PACIFIC_CLI_MCP_WAIT_FOR_APPROVAL_TOOL = "wait_for_agent_approval"
 
