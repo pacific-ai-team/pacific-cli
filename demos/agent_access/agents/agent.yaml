@@ -1,0 +1,36 @@
+# demo_reader before the restriction: it searches and reads everything the
+# admin running the demo can.
+#
+# {{ADMIN}} stands for that admin's Pacific user id (a UUID), which the server
+# requires here: `prn:user:<email>` is refused as unresolved. A path script
+# replaces every {{ADMIN}} with the id `pacific auth status` prints as `user`
+# before it applies this file with `pacific policy apply`. Creating an agent
+# accepts the Pacific MCP terms, so the first apply passes --accept-mcp-terms.
+api_version: policy.pacific.app/v1alpha1
+kind: Agent
+metadata:
+  name: demo_reader
+  description: Agent access demo - searches the demo documents for the admin who runs it
+  change_note: Create demo_reader, able to search and read everything its admin can
+spec:
+  credential_mode: delegated
+  acts_as: "prn:user:{{ADMIN}}"
+  trust:
+    statements:
+      - sid: DemoAdmin
+        description: The admin running the demo, once they approve it themselves, for a day
+        effect: allow
+        principals: ["prn:user:{{ADMIN}}"]
+        actions: ["agent:Assume"]
+        require:
+          step: self_approval
+          ttl_seconds: 86400
+  inline_policies:
+    - name: access
+      mode: allowlist
+      statements:
+        - sid: Everything
+          description: Search and read anything the admin can
+          effect: allow
+          actions: ["document:Search", "document:Read"]
+          resources: ["prn:document:*/*"]
