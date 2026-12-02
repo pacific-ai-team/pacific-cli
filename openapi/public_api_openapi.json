@@ -1366,6 +1366,97 @@
         }
       }
     },
+    "/public/v1/policy/simulate": {
+      "post": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "policy_simulate_documents",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicySimulateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicySimulateResponse"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Policy Simulate Documents"
+                }
+              }
+            }
+          },
+          "429": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "tools:read"
+            ]
+          }
+        ]
+      }
+    },
     "/public/v1/policy/{kind}": {
       "get": {
         "tags": [
@@ -3301,6 +3392,19 @@
         ],
         "title": "PolicyDiffEntry"
       },
+      "PolicyDocumentAction": {
+        "type": "string",
+        "enum": [
+          "document:Search",
+          "document:Read",
+          "document:Extract",
+          "document:Export",
+          "document:Ingest",
+          "document:Share",
+          "document:Write"
+        ],
+        "title": "PolicyDocumentAction"
+      },
       "PolicyDryRunResponse": {
         "properties": {
           "valid": {
@@ -3861,6 +3965,192 @@
           "name"
         ],
         "title": "PolicyPrincipalView"
+      },
+      "PolicySimulateMode": {
+        "type": "string",
+        "enum": [
+          "document"
+        ],
+        "title": "PolicySimulateMode"
+      },
+      "PolicySimulateRequest": {
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/PolicySimulateMode"
+          },
+          "as_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As User Id"
+          },
+          "action": {
+            "$ref": "#/components/schemas/PolicyDocumentAction",
+            "default": "document:Read"
+          },
+          "document_prns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Prns"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "candidate_policies": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PolicyEnvelope-Input"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Policies"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "PolicySimulateRequest"
+      },
+      "PolicySimulateResponse": {
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/PolicySimulateMode"
+          },
+          "as_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "As User Id"
+          },
+          "action": {
+            "$ref": "#/components/schemas/PolicyDocumentAction"
+          },
+          "policy_revision": {
+            "type": "integer",
+            "title": "Policy Revision"
+          },
+          "evaluated": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Evaluated"
+          },
+          "allowed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Allowed"
+          },
+          "denied": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Denied"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/PolicySimulatedDocument"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "skipped_prns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skipped Prns"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode",
+          "as_user_id",
+          "action",
+          "policy_revision",
+          "evaluated",
+          "allowed",
+          "denied",
+          "documents",
+          "skipped_prns"
+        ],
+        "title": "PolicySimulateResponse"
+      },
+      "PolicySimulatedDocument": {
+        "properties": {
+          "prn": {
+            "type": "string",
+            "title": "Prn"
+          },
+          "active": {
+            "$ref": "#/components/schemas/PolicySimulatedVerdict"
+          },
+          "with_candidates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicySimulatedVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "prn",
+          "active"
+        ],
+        "title": "PolicySimulatedDocument"
+      },
+      "PolicySimulatedVerdict": {
+        "properties": {
+          "allowed": {
+            "type": "boolean",
+            "title": "Allowed"
+          },
+          "statements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Statements"
+          }
+        },
+        "type": "object",
+        "required": [
+          "allowed",
+          "statements"
+        ],
+        "title": "PolicySimulatedVerdict"
       },
       "PolicyStatementEnforcement": {
         "properties": {

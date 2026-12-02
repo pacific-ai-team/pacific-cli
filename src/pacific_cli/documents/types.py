@@ -2,12 +2,13 @@
 
 Each model names only the members the CLI uses and ignores the rest, so the
 server can add fields freely; ``contract_test.py`` holds each one to the schema
-of the same name in ``docs/api/public_api_openapi.json``.
+of the same name in ``openapi/public_api_openapi.json``.
 """
 
 from __future__ import annotations
 
 from enum import StrEnum
+from pathlib import Path
 from typing import Annotated, NewType
 
 from pydantic import (
@@ -174,3 +175,23 @@ class PacificCliUploadStarted(BaseModel):
 
     file_name: str = Field(..., description="The file as sent")
     job_id: PacificCliJobId = Field(..., description="Its ingestion job")
+
+
+class PacificCliSkippedUpload(BaseModel):
+    """A file ``--skip-existing`` did not send: a document with its name and labels exists."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    file_name: str = Field(..., description="The file as named")
+    document_id: int = Field(..., description="The document already uploaded")
+
+
+class PacificCliUploadPlan(BaseModel):
+    """What ``--skip-existing`` decided: the files to send, and the ones already there."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    to_upload: list[Path] = Field(..., description="Files with no such document yet")
+    skipped: list[PacificCliSkippedUpload] = Field(
+        ..., description="Files already uploaded with the same labels"
+    )

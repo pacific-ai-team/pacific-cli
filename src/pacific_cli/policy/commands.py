@@ -7,16 +7,19 @@ from pathlib import Path
 
 import click
 from rich.console import Console
-from rich.table import Table
+from rich.table import Column, Table
 
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.policy.service import PacificCliPolicyService
 from pacific_cli.policy.types import (
     PacificCliAttachmentList,
+    PacificCliDocumentAction,
     PacificCliEnforcementScope,
     PacificCliPolicyKind,
     PacificCliPolicyName,
     PacificCliPrincipalKind,
+    PacificCliSimulatedVerdict,
+    PacificCliSimulation,
 )
 
 _KIND = click.option(
@@ -61,6 +64,52 @@ def _print_attachments(attachments: PacificCliAttachmentList) -> None:
 @click.group("policy")
 def policy_group() -> None:
     """Access policies: write them, list them, attach them to people, groups, agents and services."""
+
+
+def _verdict(verdict: PacificCliSimulatedVerdict) -> str:
+    return "allowed" if verdict.allowed else "denied"
+
+
+def _print_simulation(simulation: PacificCliSimulation) -> None:
+    """Each judged document, what decided it, and the count."""
+    with_candidates = any(
+        document.with_candidates is not None for document in simulation.documents
+    )
+    click.echo(
+        f"as {simulation.as_user_id}  {simulation.action.value}  "
+        f"policy revision {simulation.policy_revision}"
+    )
+    # A PRN is what a policy names a document by: wrapped, never cut short.
+    columns: list[Column | str] = [Column("document", overflow="fold"), "active"]
+    if with_candidates:
+        columns.append("with candidates")
+    columns.append(Column("decided by", overflow="fold"))
+    table = Table(*columns, box=None)
+    for document in simulation.documents:
+        deciding = document.with_candidates or document.active
+        row = [document.prn, _verdict(document.active)]
+        if with_candidates:
+            row.append(
+                "-"
+                if document.with_candidates is None
+                else _verdict(document.with_candidates)
+            )
+        row.append(", ".join(deciding.statements) or "-")
+        table.add_row(*row)
+    Console().print(table)
+    if with_candidates:
+        click.echo(
+            f"{simulation.allowed} of {simulation.evaluated} allowed with the "
+            f"candidate policies ({simulation.allowed_under_active} under the "
+            "active policies alone)"
+        )
+    else:
+        click.echo(f"{simulation.allowed} of {simulation.evaluated} allowed")
+    if simulation.skipped_prns:
+        click.echo(
+            "Not judged (not stored, not readable by you, or not yet named): "
+            + ", ".join(simulation.skipped_prns)
+        )
 
 
 @policy_group.command("me")
@@ -162,6 +211,75 @@ def policy_apply(
         accepts_mcp_tos=accepts_mcp_tos,
     )
     click.echo(json.dumps(result, indent=2))
+
+
+@policy_group.command("simulate")
+@click.option(
+    "--as",
+    "as_user",
+    metavar="ID_OR_EMAIL_OR_NAME",
+    help="The person to judge as (default: yourself)",
+)
+@click.option(
+    "--action",
+    type=click.Choice([action.value for action in PacificCliDocumentAction]),
+    default=PacificCliDocumentAction.SEARCH.value,
+    show_default=True,
+    help="The document action to judge",
+)
+@click.option(
+    "--candidate",
+    "candidates",
+    multiple=True,
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    help="An unsaved PermissionPolicy file (JSON, or YAML by suffix) judged with "
+    "the active policies (repeatable)",
+)
+@click.option(
+    "--document",
+    "documents",
+    multiple=True,
+    metavar="PRN",
+    help="A document to judge, as prn:document:<store>/<id> (repeatable; "
+    "default: a sample of what you can read)",
+)
+@click.option(
+    "--limit",
+    type=click.IntRange(min=1),
+    help="How many documents to sample when none is named (default: the server's cap)",
+)
+@click.option("--json", "as_json", is_flag=True, help="Print JSON")
+@click.pass_obj
+def policy_simulate(
+    runtime: PacificCliRuntime,
+    as_user: str | None,
+    action: str,
+    candidates: tuple[Path, ...],
+    documents: tuple[str, ...],
+    limit: int | None,
+    as_json: bool,
+) -> None:
+    """Which documents a person could reach, without writing anything (as an administrator).
+
+    Each document is judged under the active policies and, with --candidate,
+    under those plus policies you have not saved yet: a dry run of a change.
+
+    \b
+    pacific policy simulate --as alice@acme.com
+    pacific policy simulate --as alice@acme.com --candidate restrict.yaml
+    """
+    service = PacificCliPolicyService(runtime.client())
+    simulation = service.simulate(
+        as_user=as_user,
+        action=PacificCliDocumentAction(action),
+        candidates=[service.read_document(path) for path in candidates],
+        document_prns=documents,
+        limit=limit,
+    )
+    if as_json:
+        click.echo(simulation.model_dump_json(indent=2))
+        return
+    _print_simulation(simulation)
 
 
 @policy_group.command("delete")
