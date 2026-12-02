@@ -5,6 +5,321 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/public/v1/admin/dummy-users": {
+      "get": {
+        "tags": [
+          "public-api"
+        ],
+        "operationId": "listDummyUsers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DummyUserList"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Listdummyusers"
+                }
+              }
+            }
+          },
+          "429": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin:read"
+            ]
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "public-api"
+        ],
+        "operationId": "createDummyUser",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DummyUserCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DummyUser"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Createdummyuser"
+                }
+              }
+            }
+          },
+          "429": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DummyUser"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin:write"
+            ]
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "public-api"
+        ],
+        "operationId": "removeAllDummyUsers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DummyUserRemoveResponse"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Removealldummyusers"
+                }
+              }
+            }
+          },
+          "429": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin:write"
+            ]
+          }
+        ]
+      }
+    },
+    "/public/v1/admin/dummy-users/{user_id}": {
+      "delete": {
+        "tags": [
+          "public-api"
+        ],
+        "operationId": "removeDummyUser",
+        "security": [
+          {
+            "bearer": [
+              "admin:write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DummyUserRemoveResponse"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Removedummyuser"
+                }
+              }
+            }
+          },
+          "429": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/public/v1/documents": {
       "get": {
         "tags": [
@@ -1369,7 +1684,7 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyEnvelope-Output"
+                      "$ref": "#/components/schemas/PolicyWrittenEnvelope"
                     },
                     {
                       "$ref": "#/components/schemas/PolicyDryRunResponse"
@@ -1384,7 +1699,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PolicyEnvelope-Output"
+                  "$ref": "#/components/schemas/PolicyWrittenEnvelope"
                 }
               }
             }
@@ -1894,6 +2209,94 @@
           "not_linked"
         ],
         "title": "DocumentUploadEmailLink"
+      },
+      "DummyUser": {
+        "properties": {
+          "user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "User Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "user_id",
+          "name",
+          "email",
+          "created_at"
+        ],
+        "title": "DummyUser"
+      },
+      "DummyUserCreateRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "email_local_part": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,56}$",
+            "title": "Email Local Part"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "email_local_part"
+        ],
+        "title": "DummyUserCreateRequest"
+      },
+      "DummyUserList": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DummyUser"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "data"
+        ],
+        "title": "DummyUserList"
+      },
+      "DummyUserRemoveResponse": {
+        "properties": {
+          "removed": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Removed"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "removed"
+        ],
+        "title": "DummyUserRemoveResponse"
       },
       "EntityUpsertBatchResult": {
         "properties": {
@@ -2663,7 +3066,9 @@
           "tools:destructive",
           "extract:run",
           "gateway:read",
-          "gateway:write"
+          "gateway:write",
+          "admin:read",
+          "admin:write"
         ],
         "title": "PatScope"
       },
@@ -2793,6 +3198,36 @@
           "attached_at"
         ],
         "title": "PolicyAttachmentView"
+      },
+      "PolicyConflictStatementRef": {
+        "properties": {
+          "policy": {
+            "type": "string",
+            "title": "Policy"
+          },
+          "sid": {
+            "type": "string",
+            "title": "Sid"
+          },
+          "inline_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inline Of"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "policy",
+          "sid"
+        ],
+        "title": "PolicyConflictStatementRef"
       },
       "PolicyDeleteResponse": {
         "properties": {
@@ -3226,7 +3661,9 @@
           "in_use",
           "importer_owned",
           "enforced",
-          "open_metadata_key_limit"
+          "open_metadata_key_limit",
+          "policy_conflict",
+          "dummy_user_limit"
         ],
         "title": "PolicyErrorCode"
       },
@@ -3497,7 +3934,15 @@
           "document_indexes_missing",
           "kind_mismatch",
           "name_mismatch",
-          "mcp_tos_not_accepted"
+          "mcp_tos_not_accepted",
+          "access_changed",
+          "document_access_changed",
+          "statement_overridden",
+          "statement_partly_overridden",
+          "statement_no_effect",
+          "overrides_statement",
+          "source_rule_overridden",
+          "conflict_check_incomplete"
         ],
         "title": "PolicyValidationCode"
       },
@@ -3520,6 +3965,13 @@
             },
             "type": "array",
             "title": "Suggestions"
+          },
+          "other_statements": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyConflictStatementRef"
+            },
+            "type": "array",
+            "title": "Other Statements"
           }
         },
         "type": "object",
@@ -3537,6 +3989,67 @@
           "widening"
         ],
         "title": "PolicyWideningLabel"
+      },
+      "PolicyWrittenEnvelope": {
+        "properties": {
+          "metadata": {
+            "$ref": "#/components/schemas/PolicyEnvelopeMetadata"
+          },
+          "api_version": {
+            "type": "string",
+            "title": "Api Version"
+          },
+          "spec": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Spec"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PolicyObjectKind"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyObjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyValidationIssue"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "enforcement_scope": {
+            "$ref": "#/components/schemas/PolicyEnforcementScope",
+            "readOnly": true
+          },
+          "statement_enforcement": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyStatementEnforcement"
+            },
+            "type": "array",
+            "title": "Statement Enforcement",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "api_version",
+          "spec",
+          "kind",
+          "warnings",
+          "enforcement_scope",
+          "statement_enforcement"
+        ],
+        "title": "PolicyWrittenEnvelope"
       },
       "ProbeResponse": {
         "properties": {

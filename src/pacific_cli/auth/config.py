@@ -57,6 +57,7 @@ pacific documents upload deck.pdf -l board -a deal_stage=diligence --wait
 pacific policy apply -f board-readers.yaml
 pacific policy attach board-readers user alice@acme.com
 pacific keys create -s documents:write --name "CI deploy" --expires 90d
+pacific admin dummy-users create "Test Analyst"
 """
 
 PACIFIC_CLI_LOGIN_SUCCESS_PAGE = (

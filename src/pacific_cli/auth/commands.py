@@ -128,8 +128,8 @@ def auth_group() -> None:
     "scopes",
     multiple=True,
     metavar="SCOPE",
-    help="An API scope the session may use, such as documents:write or "
-    "tools:read (repeatable). None: your full access",
+    help="An API scope the session may use, such as documents:write, "
+    "tools:read or admin:write (repeatable). None: your full access",
 )
 @click.option(
     "--no-browser",

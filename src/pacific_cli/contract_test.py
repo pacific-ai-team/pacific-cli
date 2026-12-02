@@ -23,6 +23,19 @@ from typing import Union, get_args, get_origin
 import pytest
 from pydantic import BaseModel, JsonValue
 
+from pacific_cli.admin.config import (
+    PACIFIC_CLI_ADMIN_READ_SCOPE,
+    PACIFIC_CLI_ADMIN_WRITE_SCOPE,
+    PACIFIC_CLI_DUMMY_USER_LIMIT,
+    PACIFIC_CLI_INSUFFICIENT_SCOPE,
+)
+from pacific_cli.admin.types import (
+    PacificCliDummyUser,
+    PacificCliDummyUserList,
+    PacificCliDummyUserRequest,
+    PacificCliDummyUsersRemoved,
+    PacificCliToolRefusalResponse,
+)
 from pacific_cli.auth.types import PacificCliProbeEnvelope
 from pacific_cli.documents.config import (
     PACIFIC_CLI_BULK_INGEST_FILES_FIELD,
@@ -47,7 +60,11 @@ from pacific_cli.keys.types import (
     PacificCliKeyRefusalResponse,
     PacificCliRevoked,
 )
-from pacific_cli.policy.config import PACIFIC_CLI_POLICY_PAGE_SIZE
+from pacific_cli.policy.config import (
+    PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED,
+    PACIFIC_CLI_POLICY_PAGE_SIZE,
+    PACIFIC_CLI_POLICY_VERSION_CONFLICT,
+)
 from pacific_cli.policy.types import (
     PacificCliAttachment,
     PacificCliAttachmentList,
@@ -75,6 +92,15 @@ KEY_ROUTES = [
     ("get", KEYS),
     ("post", KEYS),
     ("delete", KEY),
+]
+DUMMY_USERS = "/public/v1/admin/dummy-users"
+DUMMY_USER = "/public/v1/admin/dummy-users/{user_id}"
+#: Every dummy-user route, each of which answers a refusal in the policy error body.
+DUMMY_USER_ROUTES = [
+    ("get", DUMMY_USERS),
+    ("post", DUMMY_USERS),
+    ("delete", DUMMY_USERS),
+    ("delete", DUMMY_USER),
 ]
 
 #: (method, path, status) -> the model the CLI parses that answer with.
@@ -113,11 +139,28 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
         for method, path in KEY_ROUTES
         for status in ("401", "403")
     ],
+    # 201 when the call made it, 200 when it already existed.
+    ("post", DUMMY_USERS, "201", PacificCliDummyUser),
+    ("post", DUMMY_USERS, "200", PacificCliDummyUser),
+    ("get", DUMMY_USERS, "200", PacificCliDummyUserList),
+    ("delete", DUMMY_USERS, "200", PacificCliDummyUsersRemoved),
+    ("delete", DUMMY_USER, "200", PacificCliDummyUsersRemoved),
+    # A 403 is the admin check's error body or the scope gate's refusal.
+    *[
+        (method, path, status, PacificCliPolicyErrorBody)
+        for method, path in DUMMY_USER_ROUTES
+        for status in ("403", "404", "409", "422")
+    ],
+    *[
+        (method, path, "403", PacificCliToolRefusalResponse)
+        for method, path in DUMMY_USER_ROUTES
+    ],
 ]
 
 #: (method, path) -> the model the CLI sends as that route's JSON body.
 REQUESTS: list[tuple[str, str, type[BaseModel]]] = [
     ("post", KEYS, PacificCliApiKeyRequest),
+    ("post", DUMMY_USERS, PacificCliDummyUserRequest),
 ]
 
 #: Fields the server always sends but its document does not list as required,
@@ -139,6 +182,18 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
     (PacificCliPrincipalKind, "PolicyPrincipalKind"),
     (PacificCliKeyLifetime, "ApiKeyLifetime"),
     (PacificCliKeyRefusal, "ApiKeyManagementRefusal"),
+]
+
+#: Single values the CLI names or branches on, each with the server enum that
+#: must still hold it. The CLI keeps these as strings, so a server that adds a
+#: member breaks nothing, but one that renames or drops one would.
+MEMBERS: list[tuple[str, str]] = [
+    (PACIFIC_CLI_ADMIN_READ_SCOPE, "PatScope"),
+    (PACIFIC_CLI_ADMIN_WRITE_SCOPE, "PatScope"),
+    (PACIFIC_CLI_INSUFFICIENT_SCOPE, "ToolCallRefusalReason"),
+    (PACIFIC_CLI_DUMMY_USER_LIMIT, "PolicyErrorCode"),
+    (PACIFIC_CLI_POLICY_VERSION_CONFLICT, "PolicyErrorCode"),
+    (PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED, "PolicyValidationCode"),
 ]
 
 
@@ -284,6 +339,15 @@ def test_each_under_declared_field_is_still_under_declared() -> None:
 )
 def test_each_enum_matches_the_servers(enum: type[StrEnum], schema_name: str) -> None:
     assert _check_enum(enum, schema_name) == []
+
+
+@pytest.mark.parametrize(("value", "schema_name"), MEMBERS, ids=[v for v, _ in MEMBERS])
+def test_each_value_the_cli_names_is_one_the_server_defines(
+    value: str, schema_name: str
+) -> None:
+    served = _schemas()[schema_name].get("enum")
+    assert isinstance(served, list)
+    assert value in served, f"{schema_name} no longer has {value!r}: {served}"
 
 
 @pytest.mark.parametrize(
