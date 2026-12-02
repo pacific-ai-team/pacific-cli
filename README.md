@@ -67,10 +67,17 @@ pacific documents upload deck.pdf memo.docx \
   -l board -l refcode:r100 \
   -a deal_stage=diligence -a region=emea -a region=us \
   --wait                                # until each is searchable; prints its id
+pacific documents upload *.pdf -l demo --skip-existing --wait   # safe to rerun
 pacific documents list                  # newest 50, with the labels policies match
 pacific documents list --limit 200      # or --all, printed a page at a time
 pacific documents job JOB_ID
 ```
+
+`--skip-existing` reads the documents you can read once, skips a file already
+uploaded with the same name and labels, and stops before sending anything when
+a file's name is there with other labels (uploading would make a second copy).
+Attributes are not compared: the documents list does not return them. Skipped
+files are reported on stderr, so `--json` stays the jobs this run started.
 
 Labels are matched lower-cased as `resource.metadata.labels`; each `--attr`
 key as `resource.metadata.<key>` (a key given twice keeps both values). One
@@ -90,7 +97,18 @@ pacific policy attach board-readers group "Investment Committee"
 pacific policy attached user alice@acme.com
 pacific policy detach board-readers user alice@acme.com
 pacific policy me
+pacific policy simulate --as alice@acme.com                          # what she can search now
+pacific policy simulate --as alice@acme.com --candidate restrict.yaml # and after a change
 ```
+
+`simulate` judges documents for a person without writing anything: a sample of
+what you can read (or the ones named with `--document PRN`), each allowed or
+denied under the active policies and, with `--candidate`, under those plus
+PermissionPolicy files you have not applied yet, with the statements that
+decided it. `--action` picks the action judged (`document:Search` by default).
+It needs an organization administrator and `tools:read`, and refuses agent keys.
+Documents are shown by PRN: the documents list does not carry one, so the CLI
+cannot put file names beside them.
 
 A policy file is sent as written; the server validates it. A write whose
 `metadata.version` is not the latest is refused with the latest version;

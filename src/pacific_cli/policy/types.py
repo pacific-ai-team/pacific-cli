@@ -3,13 +3,14 @@
 The server is the only validator of a policy object: a file is sent as written,
 and the CLI reads just its kind, name and version, so a field the CLI has never
 heard of still reaches the server. ``contract_test.py`` holds each response
-model to the schema of the same name in ``docs/api/public_api_openapi.json``.
+model to the schema of the same name in ``openapi/public_api_openapi.json``.
 """
 
 from __future__ import annotations
 
 from enum import StrEnum
 from typing import NewType
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -233,3 +234,91 @@ class PacificCliPolicyErrorBody(BaseModel):
         None, description="The latest version, on version_conflict"
     )
     references: list[str] | None = Field(None, description="What still uses the object")
+
+
+class PacificCliDocumentAction(StrEnum):
+    """``PolicyDocumentAction``: what a person does to a document, as a policy names it."""
+
+    SEARCH = "document:Search"
+    READ = "document:Read"
+    EXTRACT = "document:Extract"
+    EXPORT = "document:Export"
+    INGEST = "document:Ingest"
+    SHARE = "document:Share"
+    WRITE = "document:Write"
+
+
+class PacificCliSimulateMode(StrEnum):
+    """``PolicySimulateMode``: what a simulation judges; documents only, today."""
+
+    DOCUMENT = "document"
+
+
+class PacificCliSimulateRequest(BaseModel):
+    """``PolicySimulateRequest``: the server forbids any other field."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    mode: PacificCliSimulateMode = Field(..., description="Always document")
+    as_user_id: UUID | None = Field(None, description="The person; None is yourself")
+    action: PacificCliDocumentAction = Field(..., description="The action judged")
+    document_prns: list[str] | None = Field(
+        None, description="Documents to judge; None samples what you can read"
+    )
+    limit: int | None = Field(None, ge=1, description="How many to sample")
+    candidate_policies: list[PacificCliPolicyObject] | None = Field(
+        None, description="Unsaved PermissionPolicy objects judged with the active ones"
+    )
+
+
+class PacificCliSimulatedVerdict(BaseModel):
+    """``PolicySimulatedVerdict``: one answer, and the statements that decided it."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    allowed: bool = Field(..., description="Whether it is allowed")
+    statements: list[str] = Field(
+        ..., description="policy/sid of the deciding statements"
+    )
+
+
+class PacificCliSimulatedDocument(BaseModel):
+    """``PolicySimulatedDocument``: one judged document."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    prn: str = Field(..., description="prn:document:<store>/<id>")
+    active: PacificCliSimulatedVerdict = Field(
+        ..., description="Under the active policies"
+    )
+    with_candidates: PacificCliSimulatedVerdict | None = Field(
+        None, description="With the candidate policies added; None without them"
+    )
+
+
+class PacificCliSimulation(BaseModel):
+    """``PolicySimulateResponse``: every judged document, and the counts."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    as_user_id: UUID = Field(..., description="The person judged")
+    action: PacificCliDocumentAction = Field(..., description="The action judged")
+    policy_revision: int = Field(..., description="The active policies' revision")
+    evaluated: int = Field(..., description="Documents judged")
+    allowed: int = Field(
+        ..., description="Allowed, with the candidates added when there are any"
+    )
+    denied: int = Field(
+        ..., description="Denied, with the candidates added when there are any"
+    )
+    documents: list[PacificCliSimulatedDocument] = Field(
+        ..., description="Each judged document, in id order"
+    )
+    skipped_prns: list[str] = Field(
+        ..., description="Named documents that were not judged"
+    )
+
+    @property
+    def allowed_under_active(self) -> int:
+        """How many the active policies alone allow."""
+        return sum(1 for document in self.documents if document.active.allowed)

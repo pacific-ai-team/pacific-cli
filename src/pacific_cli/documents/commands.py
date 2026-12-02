@@ -49,6 +49,13 @@ def documents_group() -> None:
     is_flag=True,
     help="Wait until each document is searchable, and print its id",
 )
+@click.option(
+    "--skip-existing",
+    is_flag=True,
+    help="Skip a file already uploaded with the same name and labels, and stop "
+    "before sending anything if one was uploaded with other labels (attributes "
+    "are not compared: the documents list does not return them)",
+)
 @click.option("--json", "as_json", is_flag=True, help="Print JSON")
 @click.pass_obj
 def documents_upload(
@@ -57,18 +64,41 @@ def documents_upload(
     labels: tuple[str, ...],
     attributes: tuple[str, ...],
     wait: bool,
+    skip_existing: bool,
     as_json: bool,
 ) -> None:
     """Upload FILES, each carrying the same labels and attributes.
 
     \b
     pacific documents upload deck.pdf -l board -l refcode:r100 -a deal_stage=diligence --wait
+    pacific documents upload *.pdf -l demo --skip-existing --wait   # safe to rerun
     """
     service = PacificCliDocumentService(
         runtime.client(), settings=PacificCliDocumentSettings()
     )
     metadata = service.metadata(labels=labels, attributes=attributes)
-    started = service.upload(list(files), metadata=metadata)
+    to_upload = list(files)
+    if skip_existing:
+        plan = service.skip_existing(to_upload, metadata=metadata)
+        # On stderr, so --json stays the jobs this run started.
+        for item in plan.skipped:
+            click.echo(
+                f"Skipped {item.file_name}: already uploaded as document "
+                f"{item.document_id}",
+                err=True,
+            )
+        if plan.skipped and metadata.attributes.root:
+            click.echo(
+                "Attributes were not compared: the documents list does not return them.",
+                err=True,
+            )
+        to_upload = plan.to_upload
+        if not to_upload:
+            click.echo("Nothing to upload.", err=True)
+            if as_json:
+                click.echo("[]")
+            return
+    started = service.upload(to_upload, metadata=metadata)
     if not wait:
         if as_json:
             click.echo(

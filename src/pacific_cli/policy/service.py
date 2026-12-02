@@ -8,7 +8,7 @@ without writing.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from http import HTTPMethod
 from pathlib import Path
 from urllib.parse import quote
@@ -28,6 +28,7 @@ from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_PAGE_SIZE,
     PACIFIC_CLI_POLICY_PATH,
     PACIFIC_CLI_POLICY_PRINCIPALS_PATH,
+    PACIFIC_CLI_POLICY_SIMULATE_PATH,
     PACIFIC_CLI_POLICY_VERSION_CONFLICT,
     PACIFIC_CLI_POLICY_YAML_SUFFIXES,
 )
@@ -36,6 +37,7 @@ from pacific_cli.policy.types import (
     PacificCliAttachmentList,
     PacificCliDeleted,
     PacificCliDetached,
+    PacificCliDocumentAction,
     PacificCliPolicyErrorBody,
     PacificCliPolicyKind,
     PacificCliPolicyMe,
@@ -46,6 +48,9 @@ from pacific_cli.policy.types import (
     PacificCliPrincipalId,
     PacificCliPrincipalKind,
     PacificCliPrincipalPage,
+    PacificCliSimulateMode,
+    PacificCliSimulateRequest,
+    PacificCliSimulation,
 )
 
 _JSON = TypeAdapter(JsonValue)
@@ -240,6 +245,46 @@ class PacificCliPolicyService:
             method=HTTPMethod.DELETE,
             path=self._attachment_path(kind, principal_id=principal_id, policy=policy),
         )
+
+    def simulate(
+        self,
+        *,
+        as_user: str | None,
+        action: PacificCliDocumentAction,
+        candidates: Sequence[PacificCliPolicyObject],
+        document_prns: Sequence[str],
+        limit: int | None,
+    ) -> PacificCliSimulation:
+        """Judge documents for a person, under the active policies and any unsaved ``candidates``.
+
+        Writes nothing. ``as_user`` is an id, an email or a name, resolved as
+        ``attach`` resolves one; None judges as yourself. With no
+        ``document_prns`` the server samples documents you can read.
+        """
+        as_user_id = (
+            None
+            if as_user is None
+            else UUID(
+                self.principal_id(PacificCliPrincipalKind.USER, reference=as_user)
+            )
+        )
+        request = PacificCliSimulateRequest(
+            mode=PacificCliSimulateMode.DOCUMENT,
+            as_user_id=as_user_id,
+            action=action,
+            document_prns=list(document_prns) or None,
+            limit=limit,
+            candidate_policies=list(candidates) or None,
+        )
+        try:
+            response = self._client.request(
+                HTTPMethod.POST,
+                path=PACIFIC_CLI_POLICY_SIMULATE_PATH,
+                json_body=request.model_dump(mode="json", exclude_none=True),
+            )
+        except PacificCliApiError as exc:
+            raise self._refusal(exc) from exc
+        return PacificCliSimulation.model_validate_json(response.content)
 
     def _existing(
         self, kind: PacificCliPolicyKind, *, name: PacificCliPolicyName

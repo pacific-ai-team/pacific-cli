@@ -31,14 +31,17 @@ from pacific_cli.documents.config import (
 )
 from pacific_cli.documents.types import (
     PacificCliBulkIngestReceipt,
+    PacificCliDocument,
     PacificCliDocumentsPage,
     PacificCliIngestReceipt,
     PacificCliIngestStage,
     PacificCliJob,
     PacificCliJobId,
     PacificCliJobStatus,
+    PacificCliSkippedUpload,
     PacificCliUploadAttributes,
     PacificCliUploadMetadata,
+    PacificCliUploadPlan,
     PacificCliUploadStarted,
 )
 
@@ -145,6 +148,54 @@ class PacificCliDocumentService:
                 ).data
             )
         return started
+
+    def skip_existing(
+        self, paths: Sequence[Path], *, metadata: PacificCliUploadMetadata
+    ) -> PacificCliUploadPlan:
+        """Which of ``paths`` are already uploaded, from one pass over every document the caller can read.
+
+        A document with the file's name and the same labels counts as the file,
+        so it is skipped. One with the name and other labels is refused before
+        anything is sent: uploading would make a second copy, and skipping would
+        leave the file carrying labels nobody asked for. Attributes are not
+        compared, because the documents list does not return them.
+        """
+        wanted = {path.name for path in paths}
+        by_name: dict[str, list[PacificCliDocument]] = {}
+        for page in self.document_pages(limit=None):
+            for document in page.data:
+                if document.file_name in wanted:
+                    by_name.setdefault(document.file_name, []).append(document)
+        labels = sorted(set(metadata.labels))
+        to_upload: list[Path] = []
+        skipped: list[PacificCliSkippedUpload] = []
+        conflicts: list[str] = []
+        for path in paths:
+            found = by_name.get(path.name, [])
+            same = next(
+                (doc for doc in found if sorted(set(doc.metadata.labels)) == labels),
+                None,
+            )
+            if same is not None:
+                skipped.append(
+                    PacificCliSkippedUpload(
+                        file_name=path.name, document_id=same.document_id
+                    )
+                )
+            elif found:
+                conflicts.append(
+                    f"{path.name}: document {found[0].document_id} has labels "
+                    f"{sorted(found[0].metadata.labels)}, not {labels}"
+                )
+            else:
+                to_upload.append(path)
+        if conflicts:
+            raise PacificCliError(
+                "Nothing was uploaded: these files are already uploaded with other "
+                "labels, so uploading would make a second copy\n  "
+                + "\n  ".join(conflicts)
+            )
+        return PacificCliUploadPlan(to_upload=to_upload, skipped=skipped)
 
     def job(self, job_id: PacificCliJobId) -> PacificCliJob:
         return self._client.parsed(

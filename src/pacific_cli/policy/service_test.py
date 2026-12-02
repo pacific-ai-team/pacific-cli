@@ -20,6 +20,7 @@ from pacific_cli.auth.types import (
 )
 from pacific_cli.policy.service import PacificCliPolicyService
 from pacific_cli.policy.types import (
+    PacificCliDocumentAction,
     PacificCliPolicyKind,
     PacificCliPolicyName,
     PacificCliPolicyObject,
@@ -71,6 +72,7 @@ def _principal(number: int, name: str, email: str) -> dict[str, JsonValue]:
     }
 
 
+ME = "0190a1b2-0000-7000-8000-000000000009"
 ALICE = _principal(1, "Alice", "alice@acme.com")
 ALICIA = _principal(2, "Alicia", "alicia@acme.com")
 
@@ -82,11 +84,15 @@ class FakePolicyApi:
         self.versions: dict[str, int] = {}
         self.writes: list[httpx.Request] = []
         self.policy_api_on = True
+        self.simulations: list[dict[str, JsonValue]] = []
+        self.caller_is_admin = True
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if not self.policy_api_on:
             return httpx.Response(404, json={"detail": "Not Found"})
         path = request.url.path.removeprefix("/public/v1/policy")
+        if path == "/simulate" and request.method == "POST":
+            return self._simulate(json.loads(request.content))
         if path == "/principals/user" and request.method == "GET":
             query = request.url.params.get("q", "").lower()
             items = [
@@ -174,6 +180,54 @@ class FakePolicyApi:
             )
         self.versions[name] = (latest or 0) + 1
         return httpx.Response(201 if latest is None else 200, json=self._stored(name))
+
+    def _simulate(self, body: dict[str, JsonValue]) -> httpx.Response:
+        """Four uploads, all allowed by the active policy; a candidate denies the last two."""
+        self.simulations.append(body)
+        if not self.caller_is_admin:
+            return httpx.Response(
+                403,
+                json={
+                    "error": "forbidden",
+                    "message": "This needs a current organization administrator",
+                },
+            )
+        stored = [f"prn:document:uploads/d{number}" for number in range(1, 5)]
+        named = body.get("document_prns")
+        asked = named if isinstance(named, list) else stored
+        candidates = isinstance(body.get("candidate_policies"), list)
+        active = {"allowed": True, "statements": ["board-readers/BoardDecks"]}
+        denied = {"allowed": False, "statements": ["restrict/NoRestricted"]}
+        documents: list[JsonValue] = []
+        allowed = 0
+        for prn in stored:
+            if prn not in asked:
+                continue
+            restricted = candidates and prn in stored[2:]
+            allowed += 0 if restricted else 1
+            documents.append(
+                {
+                    "prn": prn,
+                    "active": active,
+                    "with_candidates": (denied if restricted else active)
+                    if candidates
+                    else None,
+                }
+            )
+        return httpx.Response(
+            200,
+            json={
+                "mode": "document",
+                "as_user_id": body.get("as_user_id") or ME,
+                "action": body.get("action", "document:Read"),
+                "policy_revision": 12,
+                "evaluated": len(documents),
+                "allowed": allowed,
+                "denied": len(documents) - allowed,
+                "documents": documents,
+                "skipped_prns": [prn for prn in asked if prn not in stored],
+            },
+        )
 
     def _stored(self, name: str) -> dict[str, JsonValue]:
         metadata = {
@@ -434,3 +488,118 @@ def test_a_bare_404_says_the_policy_api_may_be_off(
 
     with pytest.raises(PacificCliApiError, match="access_policy_api_enabled"):
         list(policies.objects(PacificCliPolicyKind.PERMISSION_POLICIES))
+
+
+RESTRICT: dict[str, JsonValue] = {
+    **POLICY,
+    "metadata": {"name": "restrict"},
+    "spec": {
+        "role": "grant",
+        "mode": "allowlist",
+        "statements": [
+            {
+                "sid": "NoRestricted",
+                "effect": "deny",
+                "actions": ["document:Search"],
+                "resources": ["*"],
+            }
+        ],
+    },
+}
+
+
+def test_simulate_judges_as_a_person_named_by_email_with_an_unsaved_policy(
+    policies: PacificCliPolicyService, api: FakePolicyApi, tmp_path: Path
+) -> None:
+    (tmp_path / "restrict.yaml").write_text(yaml.safe_dump(RESTRICT), encoding="utf-8")
+
+    simulation = policies.simulate(
+        as_user="alice@acme.com",
+        action=PacificCliDocumentAction.SEARCH,
+        candidates=[policies.read_document(tmp_path / "restrict.yaml")],
+        document_prns=(),
+        limit=None,
+    )
+
+    (sent,) = api.simulations
+    assert sent == {
+        "mode": "document",
+        "as_user_id": ALICE["id"],
+        "action": "document:Search",
+        "candidate_policies": [RESTRICT],
+    }, "the candidate goes as written, and nothing unasked is sent"
+    assert (simulation.evaluated, simulation.allowed) == (4, 2)
+    assert simulation.allowed_under_active == 4
+    assert str(simulation.as_user_id) == ALICE["id"]
+
+
+def test_simulate_as_yourself_sends_only_the_mode_and_action(
+    policies: PacificCliPolicyService, api: FakePolicyApi
+) -> None:
+    simulation = policies.simulate(
+        as_user=None,
+        action=PacificCliDocumentAction.READ,
+        candidates=[],
+        document_prns=(),
+        limit=None,
+    )
+
+    assert api.simulations == [{"mode": "document", "action": "document:Read"}]
+    assert str(simulation.as_user_id) == ME
+    assert all(document.with_candidates is None for document in simulation.documents)
+
+
+def test_named_documents_the_server_did_not_judge_come_back_as_skipped(
+    policies: PacificCliPolicyService, api: FakePolicyApi
+) -> None:
+    simulation = policies.simulate(
+        as_user=None,
+        action=PacificCliDocumentAction.SEARCH,
+        candidates=[],
+        document_prns=["prn:document:uploads/d1", "prn:document:uploads/gone"],
+        limit=3,
+    )
+
+    assert api.simulations[0]["document_prns"] == [
+        "prn:document:uploads/d1",
+        "prn:document:uploads/gone",
+    ]
+    assert api.simulations[0]["limit"] == 3
+    assert [document.prn for document in simulation.documents] == [
+        "prn:document:uploads/d1"
+    ]
+    assert simulation.skipped_prns == ["prn:document:uploads/gone"]
+
+
+def test_simulating_as_someone_who_is_not_there_sends_nothing(
+    policies: PacificCliPolicyService, api: FakePolicyApi
+) -> None:
+    with pytest.raises(PacificCliError, match="no user matches 'bob@acme.com'"):
+        policies.simulate(
+            as_user="bob@acme.com",
+            action=PacificCliDocumentAction.SEARCH,
+            candidates=[],
+            document_prns=(),
+            limit=None,
+        )
+
+    assert api.simulations == []
+
+
+def test_a_member_is_refused_simulate_in_the_policy_apis_terms(
+    policies: PacificCliPolicyService, api: FakePolicyApi
+) -> None:
+    api.caller_is_admin = False
+
+    with pytest.raises(PacificCliApiError) as refused:
+        policies.simulate(
+            as_user=None,
+            action=PacificCliDocumentAction.SEARCH,
+            candidates=[],
+            document_prns=(),
+            limit=None,
+        )
+
+    assert refused.value.message == (
+        "403 forbidden: This needs a current organization administrator"
+    )
