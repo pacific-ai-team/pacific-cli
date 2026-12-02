@@ -44,7 +44,11 @@ dev = [
     "ruff>=0.12",
     "types-pyyaml>=6.0",
     "pypdf>=6",
+    { include-group = "demo" },
 ]
+# What the demo scripts under demos/ need beyond the CLI; never a dependency of
+# the published package. `uv run --group demo ...` installs it.
+demo = ["anthropic>=1.0"]
 
 [build-system]
 requires = ["hatchling"]

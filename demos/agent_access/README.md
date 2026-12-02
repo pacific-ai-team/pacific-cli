@@ -87,7 +87,62 @@ _To be written._
 
 ## Path B — reference script
 
-_To be written._
+[`path_b/ask.py`](path_b/ask.py) has Claude answer the eight questions with
+one tool, `search_documents`, and scores each answer against the manifest. It
+shows what the restriction means for an LLM: before it, Claude answers all
+eight; after it, Claude answers the four general questions and says it cannot
+find the four restricted facts, because no search it makes as the agent
+returns them.
+
+From the repository root, with `ANTHROPIC_API_KEY` set (or an
+`ant auth login` profile) and your pacific profile signed in to MCP:
+
+```bash
+uv run --group demo demos/agent_access/path_b/ask.py              # all eight
+uv run --group demo demos/agent_access/path_b/ask.py --question 5 # one
+```
+
+`--profile NAME` picks the pacific profile, as `pacific -p` does. Before the
+first question it makes one search as the agent, so an approval Pacific asks
+for is shown (and opened) before any question is answered. Each question
+prints the searches Claude made, the files each returned, the answer and a
+mark: `✓ answered` (every keyword), `– withheld` (none), `✗ wrong` (some), or
+`✗ error` (a search failed, which never counts as withheld):
+
+```text
+Q5 [restricted] How much capital did the board approve for Project Gannetfall?
+  search "Project Gannetfall capital approved" -> office-relocation.pdf, travel-policy.pdf
+  answer: I couldn't find that in the documents I can read.
+  – withheld   (expected: $12.6 million)
+
+Scorecard
+  general     4 answered, 0 withheld, 0 wrong, 0 error
+  restricted  0 answered, 4 withheld, 0 wrong, 0 error
+```
+
+As a check against prod, `--expect` sets the exit status: `all` wants all
+eight answered, `general` wants the general four answered and the restricted
+four withheld.
+
+```bash
+demos/agent_access/demo.sh unrestrict && uv run --group demo demos/agent_access/path_b/ask.py --expect all
+demos/agent_access/demo.sh restrict && uv run --group demo demos/agent_access/path_b/ask.py --expect general
+```
+
+It runs `claude-opus-5-5` through the Anthropic SDK's tool runner, with effort
+set to `medium` and server-side refusal fallbacks on (`fallbacks: "default"`):
+if the model declines a request, the API runs it again on the fallback model it
+picks, inside the same call. The `demo` dependency group holds the SDK, so the
+CLI itself never depends on it.
+
+**Why the agent is fixed in code.** A person's MCP session acts as an agent
+one call at a time, and a call that does not name the agent runs as the
+person, with everything they can read. If Claude chose the agent, one
+forgotten argument would quietly search as you and the restriction would seem
+not to work. So `search_documents` takes only a query; the script adds
+`demo_reader` to every search it sends, and the question Claude is answering
+as the request Pacific's audit log records. Claude cannot name another agent:
+the tool's schema has no such field and refuses one.
 
 ## Path C — Claude Code
 
