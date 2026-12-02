@@ -51,7 +51,7 @@ exclude = ["*_test.py"]
 
 [tool.hatch.build.targets.sdist]
 # The source archive carries what the tests need, and nothing else.
-include = ["src", "openapi", "scripts", "LICENSE", "README.md", "pyproject.toml", "uv.lock"]
+include = ["src", "openapi", "scripts", "LICENSE", "README.md", "RELEASING.md", "pyproject.toml", "uv.lock"]
 
 [tool.pytest.ini_options]
 testpaths = ["src"]

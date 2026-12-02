@@ -145,11 +145,5 @@ then fails it.
 
 ## Releasing
 
-Bump `version` in `pyproject.toml`, merge, then push a tag that matches it:
-
-```bash
-git tag v0.1.1 && git push origin v0.1.1
-```
-
-The `release` workflow builds the package, checks the tag against the version,
-and publishes to PyPI.
+Push a `vX.Y.Z` tag matching `pyproject.toml`'s version and the `release`
+workflow publishes it to PyPI. [RELEASING.md](RELEASING.md) has the steps.
