@@ -105,6 +105,7 @@ class FakeMcpServer:
                     "name": "Demo reader",
                     "acts_as": "admin@brindlecove.example",
                     "description": "Reads the demo documents",
+                    "scopes": ["documents:read", "tools:read"],
                 },
             ]
             return {
@@ -145,7 +146,9 @@ class FakeMcpServer:
             if agent not in self.approved:
                 return self._failure(
                     "needs_approval",
-                    f"Acting as {agent} needs your approval; open the link.",
+                    # As the server words it: instructions to a model.
+                    f"Approval needed before acting as {agent}. Next: show me "
+                    "the link, then call wait_for_agent_approval.",
                     links={
                         "approval_id": "0190a1b2-0000-7000-8000-00000000a001",
                         "approval_url": f"{BASE}/agent-assumptions/requests/tok",

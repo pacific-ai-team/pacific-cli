@@ -92,20 +92,34 @@ class PacificCliAgentService:
             and failure.category == PACIFIC_CLI_MCP_NEEDS_APPROVAL
             and failure.links.approval_id is not None
         ):
-            self._approve(failure, approval_id=failure.links.approval_id)
+            self._approve(
+                failure, approval_id=failure.links.approval_id, as_agent=as_agent
+            )
             result = self._client.call_tool(tool, arguments=sent)
         self._raise_if_failed(result)
         return result
 
-    def _approve(self, failure: PacificCliMcpToolFailure, *, approval_id: str) -> None:
-        """Show the approval link, then wait until it is decided or the CLI's patience runs out."""
+    def _approve(
+        self,
+        failure: PacificCliMcpToolFailure,
+        *,
+        approval_id: str,
+        as_agent: PacificCliAgentId | None,
+    ) -> None:
+        """Show the approval link, then wait until it is decided or the CLI's patience runs out.
+
+        The server's own message is written for a model driving the call (it
+        names the wait tool and what to tell the user), so the CLI says what a
+        person at a terminal needs instead.
+        """
+        subject = f"Acting as {as_agent}" if as_agent is not None else failure.tool
         if failure.links.approval_url is not None:
-            self._notify(failure.message or "This needs your approval.")
+            self._notify(f"{subject} needs your approval.")
             self._open_browser(url=failure.links.approval_url)
         else:
             # An approval someone else gives (an admin's): nothing for this
             # person to open, only a decision to wait for.
-            self._notify(failure.message or "This is waiting on someone's approval.")
+            self._notify(f"{subject} is waiting on an administrator's approval.")
         deadline = (
             time.monotonic() + self._settings.agent_approval_timeout.total_seconds()
         )

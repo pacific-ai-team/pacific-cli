@@ -71,9 +71,7 @@ def test_the_first_call_as_an_agent_shows_the_link_waits_and_runs_again_as_the_a
 
     assert not result.is_error
     assert recorder.opened == ["http://pacific.test/agent-assumptions/requests/tok"]
-    assert (
-        recorder.said[0] == "Acting as demo_reader needs your approval; open the link."
-    )
+    assert recorder.said[0] == "Acting as demo_reader needs your approval."
     assert recorder.said[-1] == "Approved."
     names = [name for name, _ in server.calls]
     assert names == [
@@ -130,3 +128,15 @@ def test_agents_lists_who_you_may_act_as(tmp_path: Path, server: FakeMcpServer) 
     assert [agent.agent_id for agent in agents] == ["self", "demo_reader"]
     assert agents[0].is_self_agent
     assert agents[1].acts_as == "admin@brindlecove.example"
+
+
+def test_the_approval_prompt_is_the_cli_s_words_not_the_model_s(
+    tmp_path: Path, server: FakeMcpServer
+) -> None:
+    recorder = Recorder()
+
+    _service(tmp_path, server, recorder).call(
+        "search_content", arguments={"query": "budget"}, as_agent=AGENT
+    )
+
+    assert not any("wait_for_agent_approval" in line for line in recorder.said)

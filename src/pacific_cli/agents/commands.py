@@ -33,13 +33,17 @@ def agents_list(runtime: PacificCliRuntime, as_json: bool) -> None:
         click.echo(_AGENTS.dump_json(agents, indent=2).decode())
         return
     table = Table(
-        Column("agent_id", overflow="fold"), "name", "acts as", "description", box=None
+        Column("agent_id", overflow="fold"),
+        "name",
+        "acts as",
+        Column("scopes", overflow="fold"),
+        box=None,
     )
     for agent in agents:
         table.add_row(
             agent.agent_id,
             agent.name + (" (you)" if agent.is_self_agent else ""),
             agent.acts_as or "",
-            agent.description or "",
+            ", ".join(agent.scopes) or "none",
         )
     Console().print(table)

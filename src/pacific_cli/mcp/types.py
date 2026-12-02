@@ -153,3 +153,6 @@ class PacificCliAssumableAgent(BaseModel):
     description: str | None = Field(None, description="What it is for")
     acts_as: str | None = Field(None, description="Whose access it runs under")
     is_self_agent: bool = Field(False, description="Whether it is your own self agent")
+    scopes: list[str] = Field(
+        default_factory=list, description="What it may do; search needs documents:read"
+    )
