@@ -99,6 +99,10 @@ pacific policy detach board-readers user alice@acme.com
 pacific policy me
 pacific policy simulate --as alice@acme.com                          # what she can search now
 pacific policy simulate --as alice@acme.com --candidate restrict.yaml # and after a change
+pacific policy access agent research_bot                # each connector's tools, and what the policies answer
+pacific policy access user alice@acme.com               # --json for the server's answer
+pacific policy calls --agent-id research_bot --outcome blocked   # call history, newest first
+pacific policy calls --user-id alice@acme.com --since 2026-11-25T10:00:00Z
 ```
 
 `simulate` judges documents for a person without writing anything: a sample of
@@ -117,6 +121,20 @@ administrator, `tools:write`, and the organization's Policy API switched on
 (`access_policy_api_enabled`). Document statements apply to reads only once the
 organization's documents mode is `enforce`; `attach` and `attached` say which
 surfaces apply now.
+
+`access` shows, for each connector, its tools by what they declare (read,
+write, destructive, undeclared), whether a call is allowed now, needs approval
+or is refused, and the statements that decided. A member asks about themselves
+and the agents they may act as; an administrator about anyone. When the
+organization does not enforce tool-call policies yet, it says so and each
+decision is what the policies would answer.
+
+`calls` prints the organization's recent tool calls and API calls, newest
+first, one per line: when, how it ended, who, what was called, and what decided
+it. Filter with `--agent-id`, `--user-id` (an id or an email), `--tool`,
+`--outcome` and `--since`; `--internal-tools hidden` leaves out the tools
+Pacific's own AI uses to run itself. A page with more after it prints the
+cursor to pass back with `--cursor`. `--json` prints the server's reply.
 
 ## Searching, and acting as an agent
 

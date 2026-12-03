@@ -14,6 +14,7 @@ part of the server's published document the CLI calls; refresh it with
 from __future__ import annotations
 
 import json
+import sys
 import types
 from enum import StrEnum
 from functools import cache
@@ -66,11 +67,18 @@ from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_VERSION_CONFLICT,
 )
 from pacific_cli.policy.types import (
+    PACIFIC_CLI_CALL_KINDS,
+    PacificCliAccessKind,
     PacificCliAttachment,
     PacificCliAttachmentList,
+    PacificCliCallInternalTools,
+    PacificCliCallOutcome,
+    PacificCliCallPage,
+    PacificCliCallQuery,
     PacificCliDeleted,
     PacificCliDetached,
     PacificCliDocumentAction,
+    PacificCliEffectiveAccess,
     PacificCliPolicyErrorBody,
     PacificCliPolicyKind,
     PacificCliPolicyMe,
@@ -91,6 +99,10 @@ REF_PREFIX = "#/components/schemas/"
 POLICY_OBJECT = "/public/v1/policy/{kind}/{name}"
 SIMULATE = "/public/v1/policy/simulate"
 ATTACHMENT = "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies/{policy_name}"
+EFFECTIVE_ACCESS = (
+    "/public/v1/policy/principals/{principal_kind}/{principal_id}/effective-access"
+)
+CALLS = "/public/v1/policy/calls"
 KEYS = "/public/v1/keys"
 KEY = "/public/v1/keys/{key_id}"
 #: Every key route, each of which refuses a caller that may not manage keys.
@@ -142,6 +154,10 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
     ),
     ("put", ATTACHMENT, "200", PacificCliAttachment),
     ("delete", ATTACHMENT, "200", PacificCliDetached),
+    ("get", EFFECTIVE_ACCESS, "200", PacificCliEffectiveAccess),
+    ("get", EFFECTIVE_ACCESS, "404", PacificCliPolicyErrorBody),
+    ("get", CALLS, "200", PacificCliCallPage),
+    ("get", CALLS, "400", PacificCliPolicyErrorBody),
     ("get", KEYS, "200", PacificCliApiKeyList),
     ("post", KEYS, "201", PacificCliCreatedApiKey),
     ("delete", KEY, "200", PacificCliRevoked),
@@ -196,6 +212,9 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
     (PacificCliIngestStage, "DocumentIngestStage"),
     (PacificCliPolicyKind, "PolicyKindSegment"),
     (PacificCliPrincipalKind, "PolicyPrincipalKind"),
+    (PacificCliAccessKind, "PolicyEffectiveAccessKind"),
+    (PacificCliCallOutcome, "PolicyCallOutcome"),
+    (PacificCliCallInternalTools, "PolicyCallInternalTools"),
     (PacificCliKeyLifetime, "ApiKeyLifetime"),
     (PacificCliKeyRefusal, "ApiKeyManagementRefusal"),
     (PacificCliDocumentAction, "PolicyDocumentAction"),
@@ -300,8 +319,10 @@ def _check_model(
                 matching = [ref for ref in targets if "properties" in _schemas()[ref]]
                 if not matching:
                     problems.append(f"{where}: the server's field is not an object")
-                for ref in matching:
-                    problems.extend(_check_model(inner, ref, seen=seen))
+                # A union of objects: each model must match one of its schemas.
+                found = [_check_model(inner, ref, seen=set(seen)) for ref in matching]
+                if found and all(found):
+                    problems.extend(problem for issues in found for problem in issues)
             elif issubclass(inner, StrEnum):
                 enums = [ref for ref in targets if "enum" in _schemas()[ref]]
                 for ref in enums:
@@ -435,6 +456,12 @@ def test_upload_sends_the_fields_the_ingest_routes_read() -> None:
             PACIFIC_CLI_POLICY_PAGE_SIZE,
         ),
         ("put", POLICY_OBJECT, {"activate", "dry_run"}, None),
+        (
+            "get",
+            CALLS,
+            set(PacificCliCallQuery.model_fields),
+            PACIFIC_CLI_POLICY_PAGE_SIZE,
+        ),
     ],
 )
 def test_query_parameters_the_cli_sends_exist_and_pages_fit(
@@ -466,3 +493,51 @@ def _limit_options(parameter: JsonValue) -> list[dict[str, JsonValue]]:
     options = schema.get("anyOf", [schema])
     assert isinstance(options, list)
     return [option for option in options if isinstance(option, dict)]
+
+
+def test_each_call_record_kind_is_the_one_the_server_maps_to_its_schema() -> None:
+    items = _schemas()["PolicyCallPage"]["properties"]["items"]["items"]  # type: ignore[index] -- the documented page
+    mapping = items["discriminator"]["mapping"]  # type: ignore[index] -- a tagged union
+    assert {
+        kind: str(ref).removeprefix(REF_PREFIX)
+        for kind, ref in mapping.items()  # type: ignore[union-attr] -- an object
+    } == {
+        kind: model.__name__.replace("PacificCli", "Policy")
+        for kind, model in PACIFIC_CLI_CALL_KINDS.items()
+    }
+    for kind, model in PACIFIC_CLI_CALL_KINDS.items():
+        assert model.model_fields["kind"].default == kind
+
+
+class _Leaf(BaseModel):
+    a: str
+
+
+class _Holder(BaseModel):
+    leaf: _Leaf
+
+
+def _union_of(first: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """A holder whose leaf is one of two objects, the first given, the second never ``_Leaf``."""
+    union = {"anyOf": [{"$ref": f"{REF_PREFIX}First"}, {"$ref": f"{REF_PREFIX}Second"}]}
+    return {
+        "Holder": {"properties": {"leaf": union}, "required": ["leaf"]},
+        "First": first,
+        "Second": {"properties": {"b": {"type": "string"}}, "required": ["b"]},
+    }
+
+
+@pytest.mark.parametrize(
+    ("first", "broken"),
+    [
+        ({"properties": {"a": {"type": "string"}}, "required": ["a"]}, False),
+        ({"properties": {"c": {"type": "string"}}, "required": ["c"]}, True),
+        ({"properties": {"a": {"type": "string"}}}, True),
+    ],
+    ids=["one-object-matches", "neither-matches", "nested-field-turned-optional"],
+)
+def test_a_union_passes_only_when_one_of_its_objects_matches(
+    monkeypatch: pytest.MonkeyPatch, first: dict[str, JsonValue], broken: bool
+) -> None:
+    monkeypatch.setattr(sys.modules[__name__], "_schemas", lambda: _union_of(first))
+    assert bool(_check_model(_Holder, "Holder", seen=set())) is broken

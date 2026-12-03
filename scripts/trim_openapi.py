@@ -4,7 +4,10 @@ The contract tests hold the CLI's models to the server's published OpenAPI
 document. This repository keeps only the routes the CLI calls and the schemas
 they reach, so refresh it from the server's full document when the API changes:
 
-    python scripts/trim_openapi.py path/to/public_api_openapi.json
+    python scripts/trim_openapi.py path/to/public_api_openapi.json [more.json ...]
+
+Each route comes from the first document that has it, so routes still on
+different server branches can be combined; a schema they share must agree.
 """
 
 from __future__ import annotations
@@ -28,8 +31,10 @@ PATHS = (
     "/public/v1/jobs/{job_id}",
     "/public/v1/keys",
     "/public/v1/keys/{key_id}",
+    "/public/v1/policy/calls",
     "/public/v1/policy/principals/me",
     "/public/v1/policy/principals/{principal_kind}",
+    "/public/v1/policy/principals/{principal_kind}/{principal_id}/effective-access",
     "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies",
     "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies/{policy_name}",
     "/public/v1/policy/simulate",
@@ -76,11 +81,8 @@ def _shape(node: object, *, naming_fields: bool = False) -> object:
     return node
 
 
-def trim(spec: dict) -> dict:
-    missing = [path for path in PATHS if path not in spec["paths"]]
-    if missing:
-        raise SystemExit(f"The server's document has no {', '.join(missing)}")
-    paths = {path: spec["paths"][path] for path in PATHS}
+def _reached(spec: dict, paths: dict) -> dict[str, object]:
+    """Each schema ``paths`` reaches in ``spec``, by name."""
     schemas = spec.get("components", {}).get("schemas", {})
     wanted: set[str] = set()
     pending = _refs(paths)
@@ -90,22 +92,38 @@ def trim(spec: dict) -> dict:
             continue
         wanted.add(name)
         pending |= _refs(schemas[name]) - wanted
+    return {name: schemas[name] for name in wanted}
+
+
+def trim(*specs: dict) -> dict:
+    """The CLI's routes, each from the first of ``specs`` that has it."""
+    paths: dict = {}
+    schemas: dict[str, object] = {}
+    for path in PATHS:
+        spec = next((spec for spec in specs if path in spec["paths"]), None)
+        if spec is None:
+            raise SystemExit(f"No server document has {path}")
+        paths[path] = spec["paths"][path]
+        for name, schema in _reached(spec, {path: paths[path]}).items():
+            if _shape(schemas.setdefault(name, schema)) != _shape(schema):
+                raise SystemExit(f"The documents disagree on schema {name}")
+    spec = specs[0]
     return {
         "openapi": spec["openapi"],
         "info": {"title": spec["info"]["title"], "version": spec["info"]["version"]},
         "paths": _shape(paths),
         "components": {
-            "schemas": {name: _shape(schemas[name]) for name in sorted(wanted)}
+            "schemas": {name: _shape(schemas[name]) for name in sorted(schemas)}
         },
     }
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
+    if len(sys.argv) < 2:
         raise SystemExit(__doc__)
-    spec = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    specs = [json.loads(Path(arg).read_text(encoding="utf-8")) for arg in sys.argv[1:]]
     OUTPUT.parent.mkdir(exist_ok=True)
-    OUTPUT.write_text(json.dumps(trim(spec), indent=2) + "\n", encoding="utf-8")
+    OUTPUT.write_text(json.dumps(trim(*specs), indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {OUTPUT.relative_to(ROOT)}")
 
 

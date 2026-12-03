@@ -52,8 +52,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/pacific_cli"]
-# Tests sit beside the modules they test; the wheel ships neither.
-exclude = ["*_test.py"]
+# Tests and their recorded replies sit beside the modules they test; the wheel ships neither.
+exclude = ["*_test.py", "recorded/"]
 
 [tool.hatch.build.targets.sdist]
 # The source archive carries what the tests need, and nothing else.
