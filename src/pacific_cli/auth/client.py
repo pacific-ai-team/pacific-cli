@@ -72,7 +72,22 @@ class PacificCliApiClient:
                     f"{profile} is signed out; run `pacific auth login` or `pacific auth set-key`"
                 )
             case PacificCliApiKeyCredential(api_key=api_key):
-                return api_key.get_secret_value()
+                key = api_key.get_secret_value()
+                if not key or any(character.isspace() for character in key):
+                    # Sent, it fails in the HTTP library, whose error quotes the
+                    # header -- the stored value -- back to the terminal.
+                    where = (
+                        "PACIFIC_API_KEY"
+                        if self._profile.credential_from_environment
+                        else f"the key stored on {self._profile.name or 'this profile'}"
+                    )
+                    raise PacificCliError(
+                        f"{where} is not one API key (it is empty or has spaces or "
+                        "line breaks), so it was not sent. Replace it: `pacific "
+                        f"-p {self._profile.name or 'NAME'} auth set-key`, or sign "
+                        "in with `auth login`."
+                    )
+                return key
             case PacificCliOAuthCredential() as session:
                 if session.expires_within(
                     self._settings.token_refresh_window, now=datetime.now(UTC)
