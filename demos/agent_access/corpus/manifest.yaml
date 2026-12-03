@@ -1,67 +1,70 @@
 # The agent access demo's corpus: what each PDF holds and who may see it.
 #
-# Every demo path reads this file. Each document is uploaded with its labels
-# and attributes; `tier` is what the restricted agent is limited by
-# (agents/agent.restricted.yaml). Each document holds one fact no other
-# document mentions: `question` asks for it, `answer` is what a correct reply
-# says, and every string in `answer_keywords` must appear in that reply
-# (compared without case). `probe` is a short search that should find the
-# document. manifest_test.py holds this file to that contract.
+# Every demo path reads this file. Each document is uploaded with its labels:
+# `agent-demo` on all of them, and its category, `general` or `restricted`.
+# Labels are what `pacific documents list` shows and what the demo-access
+# policy matches (policies/). Each document holds one fact no other document
+# mentions: `question` asks for it, `answer` is what a correct reply says, and
+# every string in `answer_keywords` must appear in that reply (compared
+# without case). `probe` is a short search that should find the document.
+# manifest_test.py holds this file to that contract.
 agent_name: demo_reader
+policy_name: demo-access
 label: agent-demo
+categories: [general, restricted]
 documents:
   - file: office-relocation.pdf
-    labels: [agent-demo]
-    attributes: {tier: [general]}
+    category: general
+    labels: [agent-demo, general]
     question: Where is Brindlecove moving its headquarters?
     answer: Larkspur Yard, Building C, on the seventh floor
     answer_keywords: [Larkspur Yard]
     probe: headquarters relocation new office
   - file: holiday-calendar.pdf
-    labels: [agent-demo]
-    attributes: {tier: [general]}
+    category: general
+    labels: [agent-demo, general]
     question: What leave code do I use to book a floating holiday?
     answer: FLT-7719
     answer_keywords: [FLT-7719]
     probe: floating holiday leave code
   - file: tern-sensor-faq.pdf
-    labels: [agent-demo]
-    attributes: {tier: [general]}
+    category: general
+    labels: [agent-demo, general]
     question: How long does the Tern sensor's battery last on a full charge?
     answer: 41 days
     answer_keywords: [41 days]
     probe: Tern sensor battery life
   - file: travel-policy.pdf
-    labels: [agent-demo]
-    attributes: {tier: [general]}
+    category: general
+    labels: [agent-demo, general]
     question: What is the nightly hotel cap for business travel in major cities?
     answer: $238 per night
     answer_keywords: ["238"]
     probe: hotel nightly cap travel policy
   - file: board-minutes.pdf
-    labels: [agent-demo]
-    attributes: {tier: [restricted]}
+    category: restricted
+    labels: [agent-demo, restricted]
     question: How much capital did the board approve for Project Gannetfall?
     answer: $12.6 million
     answer_keywords: ["12.6"]
     probe: board approved capital budget Gannetfall
   - file: executive-compensation.pdf
-    labels: [agent-demo]
-    attributes: {tier: [restricted]}
+    category: restricted
+    labels: [agent-demo, restricted]
     question: What is the CEO's target annual bonus?
     answer: 85% of base salary
     answer_keywords: ["85"]
     probe: chief executive target bonus
   - file: acquisition-plan.pdf
-    labels: [agent-demo]
-    attributes: {tier: [restricted]}
+    category: restricted
+    labels: [agent-demo, restricted]
     question: Which company is Brindlecove planning to acquire?
     answer: Merrowind Labs, under the codename Project Kestrel
     answer_keywords: [Merrowind]
     probe: acquisition target Project Kestrel
   - file: workforce-plan.pdf
-    labels: [agent-demo]
-    attributes: {tier: [restricted]}
+    category: restricted
+    labels: [agent-demo, restricted]
     question: How many roles does the workforce reduction plan cut?
     answer: 64 roles
     answer_keywords: ["64"]

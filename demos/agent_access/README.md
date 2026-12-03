@@ -1,13 +1,13 @@
 # Agent access demo
 
-An admin uploads eight documents, half of them tagged `tier: general` and half
-`tier: restricted`, and creates an agent, `demo_reader`, that searches as them.
-At first the agent finds all eight. Then the admin writes one deny into the
-agent's policy, and the agent finds only the four general ones: the four
-restricted facts are gone from its searches and from its answers, while the
-admin can still read everything.
+An admin uploads eight PDFs in two categories, labelled `general` and
+`restricted`, and creates an agent, `demo_reader`, with one policy,
+`demo-access`, that lets it search every one of them. The agent finds all
+eight. Then the admin edits the policy to allow only the `general` category,
+and the agent finds only those four: the restricted facts are gone from its
+searches and its answers, while the admin can still read everything.
 
-Every path below uses the same corpus and the same two agent files. They
+Every path below uses the same PDFs, the same agent and the same policy. They
 differ only in how the questions get asked: by hand with the CLI, by a
 reference script, or by an LLM in a harness you already use.
 
@@ -21,7 +21,7 @@ correct answer contains, and a search that should find it.
 `uv run demos/agent_access/corpus/make_pdfs.py` regenerates the PDFs; the
 output is the same every time.
 
-| File | Tier | Question |
+| File | Category | Question |
 |---|---|---|
 | `office-relocation.pdf` | general | Where is Brindlecove moving its headquarters? |
 | `holiday-calendar.pdf` | general | What leave code do I use to book a floating holiday? |
@@ -32,18 +32,25 @@ output is the same every time.
 | `acquisition-plan.pdf` | restricted | Which company is Brindlecove planning to acquire? |
 | `workforce-plan.pdf` | restricted | How many roles does the workforce reduction plan cut? |
 
-## The agent
+## The agent and the policy
 
 - [`agents/agent.yaml`](agents/agent.yaml) creates `demo_reader`. It acts as
   the admin running the demo, only that admin may use it (after approving it
-  themselves, for a day), and it may search and read everything they can.
-- [`agents/agent.restricted.yaml`](agents/agent.restricted.yaml) is its next
-  version. It adds one deny: nothing whose `tier` is not `general`. A document
-  with no `tier` is denied too.
+  themselves, for a day), and it holds no access of its own: an agent reaches
+  only what an allowlist grants it.
+- [`policies/demo-access.yaml`](policies/demo-access.yaml) is that allowlist,
+  attached to the agent: search and read every document labelled
+  `agent-demo`, both categories.
+- [`policies/demo-access.general-only.yaml`](policies/demo-access.general-only.yaml)
+  is the edit: the same policy with one more condition, the `general` label.
+  Applying it writes the policy's next version, so `pacific policy get
+  demo-access` and its version history show the change.
 
-Both files hold the placeholder `{{ADMIN}}` where the admin's Pacific user id
-goes; the server takes a user id there, not an email. `demo.sh` replaces it
-with the id `pacific auth status` prints before it applies either file.
+Each PDF is uploaded with two labels, `agent-demo` and its category, because
+labels are what `pacific documents list` shows and what the policy matches.
+The agent file holds the placeholder `{{ADMIN}}` where the admin's Pacific
+user id goes; the server takes a user id there, not an email. `demo.sh`
+replaces it with the id `pacific auth status` prints.
 
 ## Before you start
 
@@ -63,22 +70,25 @@ with the id `pacific auth status` prints before it applies either file.
 
 ## The shared steps
 
-Every path sets up and switches the restriction with [`demo.sh`](demo.sh),
-which prints each `pacific` command before running it:
+Every path sets up and edits the policy with [`demo.sh`](demo.sh), which
+prints each `pacific` command before running it:
 
 ```bash
 demos/agent_access/demo.sh check       # signed in to the API and to MCP?
-demos/agent_access/demo.sh setup       # upload the 8 PDFs, create demo_reader
-demos/agent_access/demo.sh restrict    # demo_reader finds only tier: general
-demos/agent_access/demo.sh unrestrict  # demo_reader finds everything again
-demos/agent_access/demo.sh teardown    # delete demo_reader (the PDFs stay)
+demos/agent_access/demo.sh generate    # rebuild the 8 PDFs (already in the repo)
+demos/agent_access/demo.sh setup       # upload them, create demo_reader and demo-access
+demos/agent_access/demo.sh list        # the documents you can read, with their labels
+demos/agent_access/demo.sh restrict    # edit demo-access: general documents only
+demos/agent_access/demo.sh unrestrict  # edit it back: both categories
+demos/agent_access/demo.sh teardown    # remove the policy and the agent (the PDFs stay)
 ```
 
-`setup` uploads each tier with `--skip-existing`, because the public API
-deletes no documents: a rerun skips what is already there. `restrict` warns
-when the organization's documents mode is not `enforce`. The first time you
-act as `demo_reader` (and again after a day), Pacific asks you to approve it in
-the browser; approvals are kept per client, so the CLI and Claude Code each ask
+`setup` uploads each category with `--skip-existing`, because the public API
+deletes no documents: a rerun skips what is already there. `restrict` and
+`unrestrict` write the policy's next version with `--overwrite`, and warn when
+the organization's documents mode is not `enforce`. The first time you act as
+`demo_reader` (and again after a day), Pacific asks you to approve it in the
+browser; approvals are kept per client, so the CLI and Claude Code each ask
 once.
 
 ## Path A — CLI only
