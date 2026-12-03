@@ -1,16 +1,19 @@
 """Path A's walkthrough, run straight through against a stand-in ``pacific``.
 
 The stand-in answers each command the way the CLI does (``search --json``
-prints ``query``, ``as_agent``, ``files`` and ``chunks``) and models the
-restriction: once the restricted agent file is applied in an organization
-that enforces document rules, a search as the agent no longer returns a
-restricted document, while a search as you still does. The walkthrough's
-table, final line and exit status are what a prod rehearsal reads.
+prints ``query``, ``as_agent``, ``files`` and ``chunks``; ``documents list
+--json`` an array of documents with their labels; ``policy get`` the object
+with its ``metadata.version``) and models the policy: demo-access starts by
+allowing every agent-demo document, and once its general-only version is
+applied in an organization that enforces document rules, a search as the
+agent no longer returns a restricted document, while a search as you still
+does. The table, final line and exit status are what a prod rehearsal reads.
 """
 
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -28,10 +31,15 @@ import json, os, sys
 from pathlib import Path
 
 args = sys.argv[1:]
-state = Path(os.environ["PACIFIC_FAKE_STATE"])
 with open(os.environ["PACIFIC_FAKE_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps(args) + "\n")
 config = json.loads(Path(os.environ["PACIFIC_FAKE_CONFIG"]).read_text(encoding="utf-8"))
+state_file = Path(os.environ["PACIFIC_FAKE_STATE"])
+state = (
+    json.loads(state_file.read_text(encoding="utf-8"))
+    if state_file.exists()
+    else {"version": 0, "general_only": False}
+)
 enforced = os.environ["PACIFIC_FAKE_ENFORCED"] == "true"
 
 if args[:2] == ["auth", "status"]:
@@ -39,24 +47,51 @@ if args[:2] == ["auth", "status"]:
     print(f"user:    {config['admin']}")
 elif args[:2] == ["policy", "apply"]:
     text = Path(args[args.index("-f") + 1]).read_text(encoding="utf-8")
-    restricted = "GeneralOnly" in text
-    state.write_text("restricted" if restricted and enforced else "open", encoding="utf-8")
+    if "kind: PermissionPolicy" in text:
+        state = {"version": state["version"] + 1, "general_only": "value: general" in text}
+        state_file.write_text(json.dumps(state), encoding="utf-8")
     print(json.dumps({"enforcement_scope": {"document_statements_enforced": enforced}}, indent=2))
+elif args[:2] == ["policy", "get"]:
+    when = [{"attr": "resource.metadata.labels", "op": "contains", "value": "agent-demo"}]
+    if state["general_only"]:
+        when.append({"attr": "resource.metadata.labels", "op": "contains", "value": "general"})
+    print(json.dumps({
+        "kind": "PermissionPolicy",
+        "metadata": {"name": args[2], "version": state["version"]},
+        "api_version": "policy.pacific.app/v1alpha1",
+        "spec": {"role": "grant", "mode": "allowlist", "statements": [
+            {"sid": "DemoDocuments", "effect": "allow",
+             "actions": ["document:Search", "document:Read"], "when": when}
+        ]},
+    }, indent=2))
+elif args[:2] == ["documents", "list"]:
+    documents = [
+        {"document_id": index + 1, "file_name": file, "metadata": {"labels": labels}}
+        for index, (file, labels) in enumerate(config["listed"])
+    ]
+    if "--json" in args:
+        print(json.dumps(documents, indent=2))
+    else:
+        for document in documents:
+            print(document["document_id"], document["file_name"], ", ".join(document["metadata"]["labels"]))
 elif args[0] == "search":
     query = args[1]
     agent = args[args.index("--as-agent") + 1] if "--as-agent" in args else None
     if agent is not None and os.environ.get("PACIFIC_FAKE_AGENT_FAILS") == "true":
         print("Error: search_content refused (not_permitted): no documents:read", file=sys.stderr)
         sys.exit(1)
-    file, tier = config["probes"][query]
-    restricted = state.exists() and state.read_text(encoding="utf-8") == "restricted"
-    hidden = agent is not None and restricted and tier != "general"
-    # A search always finds something: the other documents that match a little.
-    files = ([] if hidden else [file]) + [config["filler"]]
+    file, category = config["probes"][query]
+    hidden = agent is not None and enforced and state["general_only"] and category != "general"
+    # A search always finds something: other documents that match a little.
+    files = ([] if hidden else [file]) + ["unrelated-notes.pdf"]
     print(json.dumps({"query": query, "as_agent": agent, "files": files, "chunks": []}))
 else:
     print(f"(pacific {' '.join(args)})")
 '''
+
+FAKE_UV = """#!/usr/bin/env bash
+printf '%s\\n' "uv $*" >>"$PACIFIC_FAKE_LOG.uv"
+"""
 
 
 def _manifest() -> dict:
@@ -64,28 +99,43 @@ def _manifest() -> dict:
 
 
 def _run(
-    tmp_path: Path, *args: str, enforced: bool = True, agent_fails: bool = False
+    tmp_path: Path,
+    *args: str,
+    enforced: bool = True,
+    agent_fails: bool = False,
+    unlisted: tuple[str, ...] = (),
+    with_uv: bool = True,
 ) -> subprocess.CompletedProcess[str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
-    fake = bin_dir / "pacific"
-    fake.write_text(FAKE_PACIFIC, encoding="utf-8")
-    fake.chmod(0o755)
+    (bin_dir / "pacific").write_text(FAKE_PACIFIC, encoding="utf-8")
+    (bin_dir / "pacific").chmod(0o755)
+    path = [str(bin_dir), *os.environ["PATH"].split(os.pathsep)]
+    if with_uv:
+        (bin_dir / "uv").write_text(FAKE_UV, encoding="utf-8")
+        (bin_dir / "uv").chmod(0o755)
+    else:
+        real = shutil.which("uv")
+        if real is not None:
+            beside = Path(real).parent
+            if (beside / "python3").exists() or (beside / "bash").exists():
+                pytest.skip("uv shares a directory with python3 or bash here")
+            path = [entry for entry in path if Path(entry) != beside]
     documents = _manifest()["documents"]
     config = {
         "admin": ADMIN,
-        "probes": {
-            document["probe"]: [document["file"], document["attributes"]["tier"][0]]
-            for document in documents
-        },
-        "filler": "unrelated-notes.pdf",
+        "probes": {d["probe"]: [d["file"], d["category"]] for d in documents},
+        "listed": [
+            [d["file"], d["labels"]] for d in documents if d["file"] not in unlisted
+        ]
+        + [["unrelated-notes.pdf", ["finance"]]],
     }
     (tmp_path / "config.json").write_text(json.dumps(config), encoding="utf-8")
     env = {
         **os.environ,
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "PATH": os.pathsep.join(path),
         "PACIFIC_FAKE_LOG": str(tmp_path / "calls.log"),
-        "PACIFIC_FAKE_STATE": str(tmp_path / "state"),
+        "PACIFIC_FAKE_STATE": str(tmp_path / "state.json"),
         "PACIFIC_FAKE_CONFIG": str(tmp_path / "config.json"),
         "PACIFIC_FAKE_ENFORCED": "true" if enforced else "false",
         "PACIFIC_FAKE_AGENT_FAILS": "true" if agent_fails else "false",
@@ -106,8 +156,8 @@ def _calls(tmp_path: Path) -> list[list[str]]:
 
 
 def _table(stdout: str) -> dict[str, list[str]]:
-    """The before/after table's rows by file: tier, agent before, agent after, you after."""
-    rows = stdout.split("== Before and after ==", 1)[1].splitlines()
+    """The before/after table's rows by file: category, agent before, agent after, you after."""
+    rows = stdout.split("== Before and after the edit ==", 1)[1].splitlines()
     parsed: dict[str, list[str]] = {}
     for row in rows:
         cells = re.split(r"\s{2,}", row.strip())
@@ -127,12 +177,12 @@ def test_the_documents_it_probes_are_the_manifest_s() -> None:
         flags=re.MULTILINE,
     )
     assert [list(line) for line in lines] == [
-        [document["attributes"]["tier"][0], document["file"], document["probe"]]
+        [document["category"], document["file"], document["probe"]]
         for document in _manifest()["documents"]
     ]
 
 
-def test_a_restriction_that_holds_passes_with_the_table_a_customer_reads(
+def test_an_edit_that_holds_passes_with_the_table_a_customer_reads(
     tmp_path: Path,
 ) -> None:
     result = _run(tmp_path, "--no-pause")
@@ -141,18 +191,37 @@ def test_a_restriction_that_holds_passes_with_the_table_a_customer_reads(
     table = _table(result.stdout)
     assert len(table) == 8
     for document in _manifest()["documents"]:
-        tier = document["attributes"]["tier"][0]
-        after = "found" if tier == "general" else "not found"
-        assert table[document["file"]] == [tier, "found", after, "found"]
+        category = document["category"]
+        after = "found" if category == "general" else "not found"
+        assert table[document["file"]] == [category, "found", after, "found"]
     assert (
-        "After the restriction the agent finds 4 of 4 general documents and 0 of 4 "
+        "After the edit the agent finds 4 of 4 general documents and 0 of 4 "
         "restricted ones; you still find 8 of 8." in result.stdout
     )
     assert "PASS" in result.stdout
     assert "undo it with: demos/agent_access/demo.sh unrestrict" in result.stdout
 
 
-def test_it_searches_as_you_and_as_the_agent_through_demo_sh_s_steps(
+def test_it_shows_the_uploads_and_the_policy_before_and_after_the_edit(
+    tmp_path: Path,
+) -> None:
+    result = _run(tmp_path, "--no-pause")
+
+    assert re.search(r"board-minutes\.pdf\s+agent-demo, restricted", result.stdout)
+    assert re.search(r"travel-policy\.pdf\s+agent-demo, general", result.stdout)
+    before = (
+        "demo-access is at version 1: the agent may search and read a document "
+        "when labels contains agent-demo."
+    )
+    after = (
+        "demo-access is at version 2: the agent may search and read a document "
+        "when labels contains agent-demo and labels contains general."
+    )
+    assert before in result.stdout and after in result.stdout
+    assert result.stdout.index(before) < result.stdout.index(after)
+
+
+def test_it_runs_demo_sh_s_steps_and_searches_as_you_and_as_the_agent(
     tmp_path: Path,
 ) -> None:
     _run(tmp_path, "--no-pause")
@@ -164,14 +233,30 @@ def test_it_searches_as_you_and_as_the_agent_through_demo_sh_s_steps(
     assert len(as_agent) == 16
     assert all(call[call.index("--as-agent") + 1] == "demo_reader" for call in as_agent)
     assert all("--json" in call for call in searches)
-    applied = [call for call in calls if call[:2] == ["policy", "apply"]]
-    assert len(applied) == 2, (
-        "setup creates the agent, restrict writes its next version"
-    )
     assert ["agents", "list"] in calls, "check proves the MCP sign-in"
+    assert ["policy", "attach", "demo-access", "agent", "demo_reader"] in calls
+    gets = [i for i, call in enumerate(calls) if call[:2] == ["policy", "get"]]
+    edit = [
+        i
+        for i, call in enumerate(calls)
+        if call[:2] == ["policy", "apply"] and "demo-access.general-only" in call[3]
+    ]
+    assert len(gets) == 2 and len(edit) == 1
+    assert gets[0] < edit[0] < gets[1], "the policy is shown before and after the edit"
+    generated = (tmp_path / "calls.log.uv").read_text(encoding="utf-8")
+    assert "make_pdfs.py" in generated
 
 
-def test_without_enforcement_the_restriction_shows_nothing_and_the_run_fails(
+def test_without_uv_it_skips_generating_and_says_the_pdfs_are_committed(
+    tmp_path: Path,
+) -> None:
+    result = _run(tmp_path, "--no-pause", with_uv=False)
+
+    assert "Skipped: uv is not installed" in result.stdout
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_without_enforcement_the_edit_shows_nothing_and_the_run_fails(
     tmp_path: Path,
 ) -> None:
     result = _run(tmp_path, "--no-pause", enforced=False)
@@ -183,6 +268,17 @@ def test_without_enforcement_the_restriction_shows_nothing_and_the_run_fails(
     assert "is the organization's documents mode 'enforce'?" in result.stdout
 
 
+def test_an_upload_missing_from_the_list_fails_the_run(tmp_path: Path) -> None:
+    result = _run(tmp_path, "--no-pause", unlisted=("workforce-plan.pdf",))
+
+    assert result.returncode == 1
+    assert re.search(r"workforce-plan\.pdf\s+missing", result.stdout)
+    assert (
+        "workforce-plan.pdf is not listed with the labels agent-demo and restricted"
+        in result.stdout
+    )
+
+
 def test_a_failed_search_as_the_agent_stops_the_walkthrough(tmp_path: Path) -> None:
     result = _run(tmp_path, "--no-pause", agent_fails=True)
 
@@ -191,9 +287,9 @@ def test_a_failed_search_as_the_agent_stops_the_walkthrough(tmp_path: Path) -> N
     assert "the walkthrough stops here" in result.stderr
     assert "Before and after" not in result.stdout
     assert not any(
-        call[:2] == ["policy", "apply"] and "GeneralOnly" in json.dumps(call)
+        call[:2] == ["policy", "apply"] and "general-only" in json.dumps(call)
         for call in _calls(tmp_path)
-    )
+    ), "nothing was edited"
 
 
 @pytest.mark.parametrize("arg", ["--help", "--bogus"])
