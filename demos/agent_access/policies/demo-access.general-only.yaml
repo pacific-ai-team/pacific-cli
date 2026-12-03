@@ -1,0 +1,26 @@
+# demo-access, edited: the same policy as demo-access.yaml with one more
+# condition, so demo_reader may search and read only the agent-demo documents
+# labelled `general`. The `restricted` ones drop out of its searches; you can
+# still read all of them. `when` conditions must all hold.
+api_version: policy.pacific.app/v1alpha1
+kind: PermissionPolicy
+metadata:
+  name: demo-access
+  description: Agent access demo - what demo_reader may search and read
+  change_note: Allow only the general agent-demo documents
+spec:
+  role: grant
+  mode: allowlist
+  statements:
+    - sid: DemoDocuments
+      description: Search and read the general demo documents only
+      effect: allow
+      actions: ["document:Search", "document:Read"]
+      resources: ["prn:document:*/*"]
+      when:
+        - attr: resource.metadata.labels
+          op: contains
+          value: agent-demo
+        - attr: resource.metadata.labels
+          op: contains
+          value: general

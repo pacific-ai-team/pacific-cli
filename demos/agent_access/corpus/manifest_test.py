@@ -3,8 +3,9 @@
 Each path uploads what ``manifest.yaml`` lists, asks its questions, and scores
 an answer by its keywords. That only works if each keyword is in its own PDF
 and in no other, so a correct answer can only have come from the document the
-agent was allowed to read. The agent files must name the manifest's agent and
-carry the ``{{ADMIN}}`` placeholder a path script fills in.
+agent was allowed to read. A document's category is a label, so
+``pacific documents list`` shows it and the demo-access policy can match it;
+the policy's edit must narrow it to the ``general`` category and nothing else.
 """
 
 from collections import Counter
@@ -16,9 +17,10 @@ from pypdf import PdfReader
 
 CORPUS = Path(__file__).resolve().parent
 AGENTS = CORPUS.parent / "agents"
+POLICIES = CORPUS.parent / "policies"
 ADMIN_PLACEHOLDER = "{{ADMIN}}"
 SAMPLE_ADMIN = "0190a1b2-0000-7000-8000-000000000001"
-TIERS = ("general", "restricted")
+CATEGORIES = ["general", "restricted"]
 
 
 def _manifest() -> dict:
@@ -48,15 +50,18 @@ def test_every_listed_pdf_exists_and_no_other_does() -> None:
 
 
 def test_half_the_corpus_is_general_and_half_restricted() -> None:
-    tiers = Counter(tuple(document["attributes"]["tier"]) for document in _documents())
+    categories = Counter(document["category"] for document in _documents())
 
-    assert tiers == {("general",): 4, ("restricted",): 4}
+    assert _manifest()["categories"] == CATEGORIES
+    assert categories == {"general": 4, "restricted": 4}
 
 
-def test_every_document_carries_the_demo_label() -> None:
+def test_each_document_is_labelled_with_the_demo_label_and_its_category() -> None:
     manifest = _manifest()
 
-    assert all(manifest["label"] in document["labels"] for document in _documents())
+    for document in _documents():
+        assert document["labels"] == [manifest["label"], document["category"]]
+        assert "attributes" not in document, "documents list shows labels only"
 
 
 @pytest.mark.parametrize("field", ["question", "probe", "answer"])
@@ -91,9 +96,12 @@ def test_each_answer_holds_its_own_keywords() -> None:
             assert keyword.lower() in document["answer"].lower(), document["file"]
 
 
-@pytest.mark.parametrize("name", ["agent.yaml", "agent.restricted.yaml"])
-def test_both_agent_files_are_the_manifests_agent(name: str) -> None:
-    agent = _agent(name)
+def _policy(name: str) -> dict:
+    return yaml.safe_load((POLICIES / name).read_text(encoding="utf-8"))
+
+
+def test_the_agent_file_is_the_manifests_agent_and_holds_no_access_of_its_own() -> None:
+    agent = _agent("agent.yaml")
 
     assert agent["kind"] == "Agent"
     assert agent["metadata"]["name"] == _manifest()["agent_name"]
@@ -101,16 +109,33 @@ def test_both_agent_files_are_the_manifests_agent(name: str) -> None:
     assert agent["spec"]["trust"]["statements"][0]["principals"] == [
         f"prn:user:{SAMPLE_ADMIN}"
     ]
+    assert "inline_policies" not in agent["spec"], "the policy is its access"
     assert "version" not in agent["metadata"]
 
 
-def test_the_restricted_agent_keeps_v1_and_denies_all_but_general() -> None:
-    before = _agent("agent.yaml")["spec"]["inline_policies"][0]["statements"]
-    after = _agent("agent.restricted.yaml")["spec"]["inline_policies"][0]["statements"]
+@pytest.mark.parametrize("name", ["demo-access.yaml", "demo-access.general-only.yaml"])
+def test_both_policy_files_are_one_policy_an_allowlist(name: str) -> None:
+    policy = _policy(name)
 
-    assert after[: len(before)] == before
-    (deny,) = after[len(before) :]
-    assert deny["effect"] == "deny"
-    assert deny["unless"] == [
-        {"attr": "resource.metadata.tier", "op": "contains", "value": TIERS[0]}
-    ]
+    assert policy["kind"] == "PermissionPolicy"
+    assert policy["metadata"]["name"] == _manifest()["policy_name"]
+    assert "version" not in policy["metadata"], "applied with --overwrite"
+    assert policy["spec"]["role"] == "grant"
+    assert policy["spec"]["mode"] == "allowlist"
+
+
+def test_the_edit_adds_only_the_general_condition() -> None:
+    label = {"attr": "resource.metadata.labels", "op": "contains"}
+    (before,) = _policy("demo-access.yaml")["spec"]["statements"]
+    (after,) = _policy("demo-access.general-only.yaml")["spec"]["statements"]
+
+    assert before["when"] == [{**label, "value": _manifest()["label"]}]
+    assert after["when"] == [*before["when"], {**label, "value": CATEGORIES[0]}]
+    keep = {
+        key: value for key, value in after.items() if key not in ("when", "description")
+    }
+    assert keep == {
+        key: value
+        for key, value in before.items()
+        if key not in ("when", "description")
+    }
