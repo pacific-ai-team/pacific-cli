@@ -66,10 +66,12 @@ from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_VERSION_CONFLICT,
 )
 from pacific_cli.policy.types import (
+    PacificCliAccessKind,
     PacificCliAttachment,
     PacificCliAttachmentList,
     PacificCliDeleted,
     PacificCliDetached,
+    PacificCliEffectiveAccess,
     PacificCliPolicyErrorBody,
     PacificCliPolicyKind,
     PacificCliPolicyMe,
@@ -85,6 +87,9 @@ SPEC_PATH = Path(__file__).resolve().parents[2] / "openapi" / "public_api_openap
 REF_PREFIX = "#/components/schemas/"
 POLICY_OBJECT = "/public/v1/policy/{kind}/{name}"
 ATTACHMENT = "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies/{policy_name}"
+EFFECTIVE_ACCESS = (
+    "/public/v1/policy/principals/{principal_kind}/{principal_id}/effective-access"
+)
 KEYS = "/public/v1/keys"
 KEY = "/public/v1/keys/{key_id}"
 #: Every key route, each of which refuses a caller that may not manage keys.
@@ -130,6 +135,8 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
     ),
     ("put", ATTACHMENT, "200", PacificCliAttachment),
     ("delete", ATTACHMENT, "200", PacificCliDetached),
+    ("get", EFFECTIVE_ACCESS, "200", PacificCliEffectiveAccess),
+    ("get", EFFECTIVE_ACCESS, "404", PacificCliPolicyErrorBody),
     ("get", KEYS, "200", PacificCliApiKeyList),
     ("post", KEYS, "201", PacificCliCreatedApiKey),
     ("delete", KEY, "200", PacificCliRevoked),
@@ -180,6 +187,7 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
     (PacificCliIngestStage, "DocumentIngestStage"),
     (PacificCliPolicyKind, "PolicyKindSegment"),
     (PacificCliPrincipalKind, "PolicyPrincipalKind"),
+    (PacificCliAccessKind, "PolicyEffectiveAccessKind"),
     (PacificCliKeyLifetime, "ApiKeyLifetime"),
     (PacificCliKeyRefusal, "ApiKeyManagementRefusal"),
 ]

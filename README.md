@@ -90,6 +90,8 @@ pacific policy attach board-readers group "Investment Committee"
 pacific policy attached user alice@acme.com
 pacific policy detach board-readers user alice@acme.com
 pacific policy me
+pacific policy access agent research_bot                # each connector's tools, and what the policies answer
+pacific policy access user alice@acme.com               # --json for the server's answer
 ```
 
 A policy file is sent as written; the server validates it. A write whose
@@ -99,6 +101,13 @@ administrator, `tools:write`, and the organization's Policy API switched on
 (`access_policy_api_enabled`). Document statements apply to reads only once the
 organization's documents mode is `enforce`; `attach` and `attached` say which
 surfaces apply now.
+
+`access` shows, for each connector, its tools by what they declare (read,
+write, destructive, undeclared), whether a call is allowed now, needs approval
+or is refused, and the statements that decided. A member asks about themselves
+and the agents they may act as; an administrator about anyone. When the
+organization does not enforce tool-call policies yet, it says so and each
+decision is what the policies would answer.
 
 ## Dummy users
 

@@ -20,6 +20,7 @@ from pacific_cli.auth.types import (
 )
 from pacific_cli.policy.service import PacificCliPolicyService
 from pacific_cli.policy.types import (
+    PacificCliAccessKind,
     PacificCliPolicyKind,
     PacificCliPolicyName,
     PacificCliPolicyObject,
@@ -73,6 +74,22 @@ def _principal(number: int, name: str, email: str) -> dict[str, JsonValue]:
 
 ALICE = _principal(1, "Alice", "alice@acme.com")
 ALICIA = _principal(2, "Alicia", "alicia@acme.com")
+#: The server's published examples of each route, as ``docs/api/snippets`` records them.
+RECORDED = Path(__file__).parent / "recorded"
+
+
+def recorded_replies(operation: str) -> dict[tuple[str, ...], httpx.Response]:
+    """Each recorded answer of ``operation``, by its path parameters in order."""
+    snippet = json.loads((RECORDED / f"{operation}.json").read_text(encoding="utf-8"))
+    return {
+        tuple(example["request"]["path_params"].values()): httpx.Response(
+            example["response"]["status"], json=example["response"]["json"]
+        )
+        for example in snippet["examples"]
+    }
+
+
+EFFECTIVE_ACCESS = recorded_replies("policy_get_effective_access")
 
 
 class FakePolicyApi:
@@ -81,6 +98,7 @@ class FakePolicyApi:
     def __init__(self) -> None:
         self.versions: dict[str, int] = {}
         self.writes: list[httpx.Request] = []
+        self.reads: list[httpx.Request] = []
         self.policy_api_on = True
 
     def handle(self, request: httpx.Request) -> httpx.Response:
@@ -95,6 +113,10 @@ class FakePolicyApi:
                 if query in f"{p['name']} {p['email']}".lower()
             ]
             return httpx.Response(200, json={"items": items, "next_cursor": None})
+        if path.endswith("/effective-access"):
+            self.reads.append(request)
+            _, _, kind, principal, _ = path.split("/")
+            return EFFECTIVE_ACCESS[(kind, principal)]
         if path.startswith("/principals/"):
             _, _, kind, principal, _, policy = path.split("/")
             return httpx.Response(
@@ -434,3 +456,41 @@ def test_a_bare_404_says_the_policy_api_may_be_off(
 
     with pytest.raises(PacificCliApiError, match="access_policy_api_enabled"):
         list(policies.objects(PacificCliPolicyKind.PERMISSION_POLICIES))
+
+
+def test_effective_access_reads_an_agent_by_its_agent_id(
+    policies: PacificCliPolicyService, api: FakePolicyApi
+) -> None:
+    access = policies.effective_access(
+        PacificCliAccessKind.AGENT, principal_id=PacificCliPrincipalId("research_bot")
+    )
+
+    (read,) = api.reads
+    assert read.url.path == (
+        "/public/v1/policy/principals/agent/research_bot/effective-access"
+    )
+    assert access.kind is PacificCliAccessKind.AGENT
+    assert access.initiator_user_id == "0196f0a2-7c1e-7d3a-9a51-3b2f6c0e8d14"
+    (drive,) = access.connectors
+    declared = {tool.name: declares for declares, tool in drive.tools()}
+    assert declared == {
+        "list_files": "read",
+        "read_file": "read",
+        "create_file": "write",
+        "delete_file": "destructive",
+    }
+    delete = drive.destructive[0]
+    assert [(r.identity, r.outcome, r.statements) for r in delete.refused_by] == [
+        ("agent", "not_granted", []),
+        ("initiator", "deny", ["no-deletes/NoDeletes"]),
+    ]
+
+
+def test_effective_access_for_an_agent_you_may_not_act_as_is_a_404(
+    policies: PacificCliPolicyService,
+) -> None:
+    with pytest.raises(PacificCliApiError, match="404 not_found: No such principal"):
+        policies.effective_access(
+            PacificCliAccessKind.AGENT,
+            principal_id=PacificCliPrincipalId("finance_bot"),
+        )

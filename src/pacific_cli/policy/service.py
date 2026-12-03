@@ -22,6 +22,7 @@ from pacific_cli.auth.types import PacificCliApiError, PacificCliError
 from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_API_OFF_HINT,
     PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT,
+    PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT,
     PACIFIC_CLI_POLICY_MCP_TOS_HINT,
     PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED,
     PACIFIC_CLI_POLICY_ME_PATH,
@@ -32,10 +33,12 @@ from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_YAML_SUFFIXES,
 )
 from pacific_cli.policy.types import (
+    PacificCliAccessKind,
     PacificCliAttachment,
     PacificCliAttachmentList,
     PacificCliDeleted,
     PacificCliDetached,
+    PacificCliEffectiveAccess,
     PacificCliPolicyErrorBody,
     PacificCliPolicyKind,
     PacificCliPolicyMe,
@@ -241,6 +244,17 @@ class PacificCliPolicyService:
             path=self._attachment_path(kind, principal_id=principal_id, policy=policy),
         )
 
+    def effective_access(
+        self, kind: PacificCliAccessKind, *, principal_id: PacificCliPrincipalId
+    ) -> PacificCliEffectiveAccess:
+        """What a person, or an agent you may act as, can do with each connector's tools."""
+        base = self._principal_path(kind.principal, principal_id=principal_id)
+        return self._call(
+            PacificCliEffectiveAccess,
+            method=HTTPMethod.GET,
+            path=f"{base}/{PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT}",
+        )
+
     def _existing(
         self, kind: PacificCliPolicyKind, *, name: PacificCliPolicyName
     ) -> PacificCliPolicyObject | None:
@@ -322,13 +336,19 @@ class PacificCliPolicyService:
         return f"{PACIFIC_CLI_POLICY_PATH}/{kind.value}/{quote(name, safe='')}"
 
     @staticmethod
-    def _attachments_path(
+    def _principal_path(
         kind: PacificCliPrincipalKind, *, principal_id: PacificCliPrincipalId
     ) -> str:
         return (
             f"{PACIFIC_CLI_POLICY_PRINCIPALS_PATH}/{kind.value}/"
-            f"{quote(principal_id, safe='')}/{PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT}"
+            f"{quote(principal_id, safe='')}"
         )
+
+    def _attachments_path(
+        self, kind: PacificCliPrincipalKind, *, principal_id: PacificCliPrincipalId
+    ) -> str:
+        base = self._principal_path(kind, principal_id=principal_id)
+        return f"{base}/{PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT}"
 
     def _attachment_path(
         self,

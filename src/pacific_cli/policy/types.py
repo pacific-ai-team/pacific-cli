@@ -66,6 +66,17 @@ class PacificCliPrincipalKind(StrEnum):
     SERVICE = "service"
 
 
+class PacificCliAccessKind(StrEnum):
+    """``PolicyEffectiveAccessKind``: who effective access is shown for."""
+
+    USER = "user"
+    AGENT = "agent"
+
+    @property
+    def principal(self) -> PacificCliPrincipalKind:
+        return PacificCliPrincipalKind(self.value)
+
+
 class PacificCliPolicyMetadata(BaseModel):
     """``PolicyEnvelopeMetadata``: an object's name and the version it was read at."""
 
@@ -233,3 +244,88 @@ class PacificCliPolicyErrorBody(BaseModel):
         None, description="The latest version, on version_conflict"
     )
     references: list[str] | None = Field(None, description="What still uses the object")
+
+
+class PacificCliAccessRefusal(BaseModel):
+    """``PolicyAccessRefusal``: one identity of the call that did not allow it."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    identity: str = Field(..., description="user, agent or initiator")
+    outcome: str = Field(
+        ..., description="deny, not_granted, held, missing_pass or evaluation_error"
+    )
+    statements: list[str] = Field(
+        default_factory=list, description="policy/sid of each statement that decided"
+    )
+
+
+class PacificCliToolAccess(BaseModel):
+    """``PolicyToolAccessView``: one tool and what the policies answer a call to it.
+
+    ``decision`` is kept as text, so an answer the server adds still prints.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    name: str = Field(..., description="The tool's name under its connector")
+    decision: str = Field(
+        ..., description="allowed, needs_approval, refused or not_judged"
+    )
+    steps: list[str] = Field(
+        default_factory=list, description="When needs_approval, what would allow it"
+    )
+    refused_by: list[PacificCliAccessRefusal] = Field(
+        default_factory=list, description="Each identity that did not allow it"
+    )
+
+
+class PacificCliConnectorAccess(BaseModel):
+    """``PolicyConnectorAccessView``: one connector's tools, by what they declare."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    connector_id: str = Field(..., description="The connector's id")
+    name: str = Field(..., description="Its display name")
+    connected: bool = Field(
+        ..., description="False when its tools need the person's own connection"
+    )
+    read: list[PacificCliToolAccess] = Field(default_factory=list)
+    write: list[PacificCliToolAccess] = Field(default_factory=list)
+    destructive: list[PacificCliToolAccess] = Field(default_factory=list)
+    undeclared: list[PacificCliToolAccess] = Field(default_factory=list)
+
+    def tools(self) -> list[tuple[str, PacificCliToolAccess]]:
+        """Each tool with what it declares: read, write, destructive or undeclared."""
+        return [
+            (declares, tool)
+            for declares, tools in (
+                ("read", self.read),
+                ("write", self.write),
+                ("destructive", self.destructive),
+                ("undeclared", self.undeclared),
+            )
+            for tool in tools
+        ]
+
+
+class PacificCliEffectiveAccess(BaseModel):
+    """``PolicyEffectiveAccess``: what a person or an agent can do with each connector's tools."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    kind: PacificCliAccessKind = Field(..., description="user or agent")
+    id: str = Field(..., description="The user's id, or the agent's agent_id")
+    acting_user_id: str = Field(..., description="Whose access the tools run under")
+    initiator_user_id: str | None = Field(
+        None, description="For an agent: the person starting its calls"
+    )
+    enforced: bool = Field(
+        ..., description="False: decisions say what the policies would answer"
+    )
+    policy_revision: int | None = Field(
+        ..., description="The revision the decisions were computed at"
+    )
+    connectors: list[PacificCliConnectorAccess] = Field(
+        default_factory=list, description="Every connector of the organization"
+    )

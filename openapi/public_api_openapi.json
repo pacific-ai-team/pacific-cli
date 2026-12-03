@@ -1046,6 +1046,106 @@
         }
       }
     },
+    "/public/v1/policy/principals/{principal_kind}/{principal_id}/effective-access": {
+      "get": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "policy_get_effective_access",
+        "security": [
+          {
+            "bearer": [
+              "tools:read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "principal_kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PolicyPrincipalKind"
+            }
+          },
+          {
+            "name": "principal_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Principal Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyEffectiveAccess"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Policy Get Effective Access"
+                }
+              }
+            }
+          },
+          "429": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies": {
       "get": {
         "tags": [
@@ -3128,6 +3228,50 @@
         ],
         "title": "PatSummary"
       },
+      "PolicyAccessIdentity": {
+        "type": "string",
+        "enum": [
+          "user",
+          "agent",
+          "initiator"
+        ],
+        "title": "PolicyAccessIdentity"
+      },
+      "PolicyAccessRefusal": {
+        "properties": {
+          "identity": {
+            "$ref": "#/components/schemas/PolicyAccessIdentity"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/PolicyAccessRefusalOutcome"
+          },
+          "statements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Statements"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "identity",
+          "outcome"
+        ],
+        "title": "PolicyAccessRefusal"
+      },
+      "PolicyAccessRefusalOutcome": {
+        "type": "string",
+        "enum": [
+          "deny",
+          "not_granted",
+          "held",
+          "missing_pass",
+          "evaluation_error"
+        ],
+        "title": "PolicyAccessRefusalOutcome"
+      },
       "PolicyAttachmentList": {
         "properties": {
           "enforcement_scope": {
@@ -3228,6 +3372,58 @@
           "sid"
         ],
         "title": "PolicyConflictStatementRef"
+      },
+      "PolicyConnectorAccessView": {
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "title": "Connector Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "connected": {
+            "type": "boolean",
+            "title": "Connected"
+          },
+          "read": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyToolAccessView"
+            },
+            "type": "array",
+            "title": "Read"
+          },
+          "write": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyToolAccessView"
+            },
+            "type": "array",
+            "title": "Write"
+          },
+          "destructive": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyToolAccessView"
+            },
+            "type": "array",
+            "title": "Destructive"
+          },
+          "undeclared": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyToolAccessView"
+            },
+            "type": "array",
+            "title": "Undeclared"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connector_id",
+          "name",
+          "connected"
+        ],
+        "title": "PolicyConnectorAccessView"
       },
       "PolicyDeleteResponse": {
         "properties": {
@@ -3356,6 +3552,74 @@
           "warnings"
         ],
         "title": "PolicyDryRunResponse"
+      },
+      "PolicyEffectiveAccess": {
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/PolicyEffectiveAccessKind"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "acting_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Acting User Id"
+          },
+          "initiator_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initiator User Id"
+          },
+          "enforced": {
+            "type": "boolean",
+            "title": "Enforced"
+          },
+          "policy_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Revision"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyConnectorAccessView"
+            },
+            "type": "array",
+            "title": "Connectors"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "acting_user_id",
+          "enforced",
+          "policy_revision"
+        ],
+        "title": "PolicyEffectiveAccess"
+      },
+      "PolicyEffectiveAccessKind": {
+        "type": "string",
+        "enum": [
+          "user",
+          "agent"
+        ],
+        "title": "PolicyEffectiveAccessKind"
       },
       "PolicyEnforcementScope": {
         "properties": {
@@ -3862,6 +4126,16 @@
         ],
         "title": "PolicyPrincipalView"
       },
+      "PolicyRequireStep": {
+        "type": "string",
+        "enum": [
+          "challenge",
+          "self_approval",
+          "admin_approval",
+          "inline_confirmation"
+        ],
+        "title": "PolicyRequireStep"
+      },
       "PolicyStatementEnforcement": {
         "properties": {
           "sid": {
@@ -3910,6 +4184,48 @@
           "connector"
         ],
         "title": "PolicyTargetKind"
+      },
+      "PolicyToolAccessDecision": {
+        "type": "string",
+        "enum": [
+          "allowed",
+          "needs_approval",
+          "refused",
+          "not_judged"
+        ],
+        "title": "PolicyToolAccessDecision"
+      },
+      "PolicyToolAccessView": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "decision": {
+            "$ref": "#/components/schemas/PolicyToolAccessDecision"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyRequireStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "refused_by": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyAccessRefusal"
+            },
+            "type": "array",
+            "title": "Refused By"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "decision"
+        ],
+        "title": "PolicyToolAccessView"
       },
       "PolicyUpdatedVia": {
         "type": "string",

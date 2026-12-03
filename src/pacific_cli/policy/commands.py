@@ -12,11 +12,14 @@ from rich.table import Table
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.policy.service import PacificCliPolicyService
 from pacific_cli.policy.types import (
+    PacificCliAccessKind,
     PacificCliAttachmentList,
+    PacificCliEffectiveAccess,
     PacificCliEnforcementScope,
     PacificCliPolicyKind,
     PacificCliPolicyName,
     PacificCliPrincipalKind,
+    PacificCliToolAccess,
 )
 
 _KIND = click.option(
@@ -56,6 +59,39 @@ def _print_attachments(attachments: PacificCliAttachmentList) -> None:
     else:
         click.echo("policies: none attached")
     _print_coverage(attachments.enforcement_scope)
+
+
+def _why(tool: PacificCliToolAccess) -> str:
+    """The steps a held call needs, then each identity that did not allow it and by what."""
+    parts = [f"needs {', '.join(tool.steps)}"] if tool.steps else []
+    for refusal in tool.refused_by:
+        by = f" by {', '.join(refusal.statements)}" if refusal.statements else ""
+        parts.append(f"{refusal.identity}: {refusal.outcome}{by}")
+    return "; ".join(parts)
+
+
+def _print_access(access: PacificCliEffectiveAccess) -> None:
+    if access.kind is PacificCliAccessKind.AGENT:
+        click.echo(f"agent {access.id}, acting as user {access.acting_user_id}")
+        if access.initiator_user_id is not None:
+            click.echo(f"started by user {access.initiator_user_id}")
+    else:
+        click.echo(f"user {access.id}")
+    revision = "-" if access.policy_revision is None else access.policy_revision
+    click.echo(f"policy revision: {revision}")
+    if not access.enforced:
+        click.echo("Not enforced now: each decision is what the policies would answer.")
+    if not access.connectors:
+        click.echo("connectors: none")
+    for connector in access.connectors:
+        not_connected = "" if connector.connected else ", not connected"
+        click.echo(f"\n{connector.name} ({connector.connector_id}{not_connected})")
+        table = Table("tool", "declares", "decision", "why", box=None)
+        for declares, tool in connector.tools():
+            table.add_row(
+                tool.name, declares, tool.decision.replace("_", " "), _why(tool)
+            )
+        Console().print(table)
 
 
 @click.group("policy")
@@ -217,6 +253,33 @@ def policy_attached(
             kind, principal_id=service.principal_id(kind, reference=principal)
         )
     )
+
+
+@policy_group.command("access")
+@click.argument(
+    "access_kind", type=click.Choice([kind.value for kind in PacificCliAccessKind])
+)
+@_PRINCIPAL
+@click.option("--json", "as_json", is_flag=True, help="Print JSON")
+@click.pass_obj
+def policy_access(
+    runtime: PacificCliRuntime, access_kind: str, principal: str, as_json: bool
+) -> None:
+    """What a person, or an agent you may act as, can do with each connector's tools.
+
+    \b
+    pacific policy access agent research_bot
+    pacific policy access user alice@acme.com
+    """
+    service = PacificCliPolicyService(runtime.client())
+    kind = PacificCliAccessKind(access_kind)
+    access = service.effective_access(
+        kind, principal_id=service.principal_id(kind.principal, reference=principal)
+    )
+    if as_json:
+        click.echo(access.model_dump_json(indent=2))
+        return
+    _print_access(access)
 
 
 @policy_group.command("attach")

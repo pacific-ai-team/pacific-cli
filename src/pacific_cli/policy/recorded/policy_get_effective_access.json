@@ -1,0 +1,206 @@
+{
+  "operationId": "policy_get_effective_access",
+  "method": "GET",
+  "path": "/public/v1/policy/principals/{principal_kind}/{principal_id}/effective-access",
+  "examples": [
+    {
+      "name": "What I can access",
+      "request": {
+        "path_params": {
+          "principal_kind": "user",
+          "principal_id": "0196f0a2-7c1e-7d3a-9a51-3b2f6c0e8d14"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "kind": "user",
+          "id": "0196f0a2-7c1e-7d3a-9a51-3b2f6c0e8d14",
+          "acting_user_id": "0196f0a2-7c1e-7d3a-9a51-3b2f6c0e8d14",
+          "initiator_user_id": null,
+          "enforced": true,
+          "policy_revision": 12,
+          "connectors": [
+            {
+              "connector_id": "access-playground-drive",
+              "name": "Access Playground Drive",
+              "connected": true,
+              "read": [
+                {
+                  "name": "list_files",
+                  "decision": "allowed",
+                  "steps": [],
+                  "refused_by": []
+                },
+                {
+                  "name": "read_file",
+                  "decision": "allowed",
+                  "steps": [],
+                  "refused_by": []
+                }
+              ],
+              "write": [
+                {
+                  "name": "create_file",
+                  "decision": "allowed",
+                  "steps": [],
+                  "refused_by": []
+                }
+              ],
+              "destructive": [
+                {
+                  "name": "delete_file",
+                  "decision": "refused",
+                  "steps": [],
+                  "refused_by": [
+                    {
+                      "identity": "user",
+                      "outcome": "deny",
+                      "statements": [
+                        "no-deletes/NoDeletes"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "undeclared": []
+            },
+            {
+              "connector_id": "github",
+              "name": "GitHub",
+              "connected": false,
+              "read": [
+                {
+                  "name": "search_issues",
+                  "decision": "allowed",
+                  "steps": [],
+                  "refused_by": []
+                }
+              ],
+              "write": [
+                {
+                  "name": "create_issue",
+                  "decision": "needs_approval",
+                  "steps": [
+                    "admin_approval"
+                  ],
+                  "refused_by": [
+                    {
+                      "identity": "user",
+                      "outcome": "held",
+                      "statements": [
+                        "issues-approved/Approve"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "destructive": [],
+              "undeclared": [
+                {
+                  "name": "sync_repository",
+                  "decision": "not_judged",
+                  "steps": [],
+                  "refused_by": []
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "What an agent I can act as can access",
+      "request": {
+        "path_params": {
+          "principal_kind": "agent",
+          "principal_id": "research_bot"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "kind": "agent",
+          "id": "research_bot",
+          "acting_user_id": "0196f0a2-8a40-7b11-9c3e-5d7f2a1b4c66",
+          "initiator_user_id": "0196f0a2-7c1e-7d3a-9a51-3b2f6c0e8d14",
+          "enforced": true,
+          "policy_revision": 12,
+          "connectors": [
+            {
+              "connector_id": "access-playground-drive",
+              "name": "Access Playground Drive",
+              "connected": true,
+              "read": [
+                {
+                  "name": "list_files",
+                  "decision": "allowed",
+                  "steps": [],
+                  "refused_by": []
+                },
+                {
+                  "name": "read_file",
+                  "decision": "allowed",
+                  "steps": [],
+                  "refused_by": []
+                }
+              ],
+              "write": [
+                {
+                  "name": "create_file",
+                  "decision": "refused",
+                  "steps": [],
+                  "refused_by": [
+                    {
+                      "identity": "agent",
+                      "outcome": "not_granted",
+                      "statements": []
+                    }
+                  ]
+                }
+              ],
+              "destructive": [
+                {
+                  "name": "delete_file",
+                  "decision": "refused",
+                  "steps": [],
+                  "refused_by": [
+                    {
+                      "identity": "agent",
+                      "outcome": "not_granted",
+                      "statements": []
+                    },
+                    {
+                      "identity": "initiator",
+                      "outcome": "deny",
+                      "statements": [
+                        "no-deletes/NoDeletes"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "undeclared": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "An agent you may not act as",
+      "request": {
+        "path_params": {
+          "principal_kind": "agent",
+          "principal_id": "finance_bot"
+        }
+      },
+      "response": {
+        "status": 404,
+        "json": {
+          "error": "not_found",
+          "message": "No such principal"
+        }
+      }
+    }
+  ]
+}

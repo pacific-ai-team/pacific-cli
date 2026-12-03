@@ -30,6 +30,7 @@ PATHS = (
     "/public/v1/keys/{key_id}",
     "/public/v1/policy/principals/me",
     "/public/v1/policy/principals/{principal_kind}",
+    "/public/v1/policy/principals/{principal_kind}/{principal_id}/effective-access",
     "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies",
     "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies/{policy_name}",
     "/public/v1/policy/{kind}",
