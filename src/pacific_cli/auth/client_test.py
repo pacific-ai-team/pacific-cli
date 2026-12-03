@@ -36,6 +36,8 @@ class FakeServer:
         self.bodies: list[bytes] = []
         self.refreshes = 0
         self.next_status: int | None = None
+        #: Answered once, in place of whatever the route would say.
+        self.next_response: httpx.Response | None = None
         #: How long a refresh takes, to hold two commands inside it at once.
         self.refresh_delay = timedelta()
 
@@ -64,6 +66,9 @@ class FakeServer:
         self.bearers.append(bearer)
         if request.url.path == "/public/v1/ingest":
             self.bodies.append(request.read())
+        if self.next_response is not None:
+            response, self.next_response = self.next_response, None
+            return response
         if self.next_status is not None:
             status, self.next_status = self.next_status, None
             return httpx.Response(
@@ -273,7 +278,9 @@ def test_a_refusal_carries_the_servers_reason(
     server.next_status = 403
 
     with pytest.raises(
-        PacificCliApiError, match="403 Forbidden: forbidden - Needs an administrator"
+        PacificCliApiError,
+        match="403 Forbidden from PUT /public/v1/policy/permission-policies/x: "
+        "forbidden - Needs an administrator",
     ):
         client.request(HTTPMethod.PUT, path="/public/v1/policy/permission-policies/x")
 
@@ -312,3 +319,26 @@ def test_a_stored_key_that_is_not_one_key_is_refused_without_being_printed(
     assert "auth set-key" in refused.value.message
     assert not stored or stored.strip() not in refused.value.message
     assert server.bearers == []
+
+
+def test_a_proxy_timeout_page_is_its_title_and_names_the_request(
+    tmp_path: Path, server: FakeServer
+) -> None:
+    client, _ = _client(
+        tmp_path,
+        server,
+        credential=PacificCliApiKeyCredential(api_key=SecretStr("sk_live_key")),
+    )
+    server.next_response = httpx.Response(
+        524,
+        text="<!DOCTYPE html><html><head>\n<title>pacific.app | 524: A timeout "
+        "occurred</title></head><body><div>much more</div></body></html>",
+        headers={"content-type": "text/html; charset=UTF-8"},
+    )
+
+    with pytest.raises(PacificCliApiError) as refused:
+        client.request(HTTPMethod.GET, path="/public/v1/documents")
+
+    assert refused.value.message == (
+        "524 from GET /public/v1/documents: pacific.app | 524: A timeout occurred"
+    )

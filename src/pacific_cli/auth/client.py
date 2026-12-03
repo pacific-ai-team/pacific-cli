@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from datetime import UTC, datetime
@@ -199,13 +200,33 @@ class PacificCliApiClient:
 
     @staticmethod
     def _refusal(response: httpx.Response) -> str:
-        """The server's reason, as one line: its code and message, or FastAPI's detail."""
-        prefix = f"{response.status_code} {response.reason_phrase}"
+        """The server's reason, as one line: its code and message, or FastAPI's detail.
+
+        It names the request, because one command can send several. A page from
+        a proxy in front of the server (a Cloudflare timeout) is HTML; only its
+        title is shown, not the page.
+        """
+        reason = response.reason_phrase.strip("<> ")
+        reason = "" if reason in ("", "none") else f" {reason}"
+        request = response.request
+        prefix = (
+            f"{response.status_code}{reason} from {request.method} {request.url.path}"
+        )
         try:
             body = PacificCliErrorBody.model_validate_json(response.content)
         except ValidationError:
-            text = response.text.strip()
-            return f"{prefix}: {text[:1000]}" if text else prefix
+            if response.headers.get("content-type", "").startswith("text/html"):
+                title = re.search(
+                    r"<title[^>]*>(.*?)</title>",
+                    response.text,
+                    re.IGNORECASE | re.DOTALL,
+                )
+                text = (
+                    " ".join(title.group(1).split()) if title else "an HTML error page"
+                )
+            else:
+                text = response.text.strip()[:1000]
+            return f"{prefix}: {text}" if text else prefix
         parts = [part for part in (body.error, body.message) if part]
         if isinstance(body.detail, str):
             parts.append(body.detail)
