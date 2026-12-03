@@ -248,7 +248,7 @@ class PacificCliDocumentService:
             time.sleep(self._settings.job_poll_interval.total_seconds())
 
     def document_pages(self, *, limit: int | None) -> Iterator[PacificCliDocumentsPage]:
-        """Pages of the documents the caller can read, newest first: ``limit`` in all, or every one.
+        """Pages of the documents the caller can read, oldest first: ``limit`` in all, or every one.
 
         Each request asks for no more than is still wanted, so a short listing of
         a large organization reads one small page; the last page's ``has_more``

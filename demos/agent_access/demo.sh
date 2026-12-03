@@ -4,7 +4,8 @@
 #
 #   demos/agent_access/demo.sh check       # signed in to the API and to MCP?
 #   demos/agent_access/demo.sh generate    # rebuild the 8 PDFs (already in the repo)
-#   demos/agent_access/demo.sh setup       # upload them, create demo_reader and demo-access
+#   demos/agent_access/demo.sh setup       # upload them, then run `agent`
+#   demos/agent_access/demo.sh agent       # create demo_reader and demo-access, attach it
 #   demos/agent_access/demo.sh list        # the documents you can read, with their labels
 #   demos/agent_access/demo.sh restrict    # edit demo-access: general documents only
 #   demos/agent_access/demo.sh unrestrict  # edit it back: both categories
@@ -89,14 +90,19 @@ setup() {
     "$CORPUS/acquisition-plan.pdf" \
     "$CORPUS/workforce-plan.pdf" \
     -l "$LABEL" -l restricted --skip-existing --wait
+  agent
+}
+
+# The agent and its policy, for documents uploaded some other way (one at a
+# time, say, in an organization too large for --skip-existing to list).
+agent() {
   # Creating an agent accepts the Pacific MCP terms; later versions ignore it.
   apply "$AGENTS/agent.yaml" --accept-mcp-terms
   apply "$POLICIES/demo-access.yaml"
   run pacific policy attach "$POLICY" agent "$AGENT"
   echo >&2
-  echo "Next: check the uploads, then search as the agent (it asks you to approve it once):" >&2
-  echo "  demos/agent_access/demo.sh list" >&2
-  echo "  pacific search \"Project Gannetfall\" --as-agent $AGENT" >&2
+  echo "Next: search as the agent (it asks you to approve it once):" >&2
+  echo "  pacific search \"Larkspur Yard\" --as-agent $AGENT --json" >&2
 }
 
 list() {
@@ -119,9 +125,9 @@ teardown() {
 }
 
 case "${1:-}" in
-  check | generate | setup | list | restrict | unrestrict | teardown) "$1" ;;
+  check | generate | setup | agent | list | restrict | unrestrict | teardown) "$1" ;;
   *)
-    sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

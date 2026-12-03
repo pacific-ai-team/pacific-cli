@@ -68,7 +68,7 @@ pacific documents upload deck.pdf memo.docx \
   -a deal_stage=diligence -a region=emea -a region=us \
   --wait                                # until each is searchable; prints its id
 pacific documents upload *.pdf -l demo --skip-existing --wait   # safe to rerun
-pacific documents list                  # newest 50, with the labels policies match
+pacific documents list                  # oldest 50, with the labels policies match
 pacific documents list --limit 200      # or --all, printed a page at a time
 pacific documents job JOB_ID
 ```
