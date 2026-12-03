@@ -20,6 +20,7 @@ from pacific_cli.policy.types import (
     PacificCliCallOutcome,
     PacificCliCallPage,
     PacificCliCallQuery,
+    PacificCliCallRecord,
     PacificCliEffectiveAccess,
     PacificCliEnforcementScope,
     PacificCliPolicyKind,
@@ -93,12 +94,14 @@ def _print_access(access: PacificCliEffectiveAccess) -> None:
     for connector in access.connectors:
         not_connected = "" if connector.connected else ", not connected"
         click.echo(f"\n{connector.name} ({connector.connector_id}{not_connected})")
-        table = Table("tool", "declares", "decision", "why", box=None)
+        table = Table(box=None)
+        for header in ("tool", "declares", "decision", "why"):
+            table.add_column(header, overflow="fold")
         for declares, tool in connector.tools():
             table.add_row(
                 tool.name, declares, tool.decision.replace("_", " "), _why(tool)
             )
-        Console().print(table)
+        Console(markup=False, highlight=False).print(table)
 
 
 @click.group("policy")
@@ -262,7 +265,7 @@ def policy_attached(
     )
 
 
-def _call_row(record: PacificCliToolCallRecord | PacificCliApiCallRecord) -> list[str]:
+def _call_row(record: PacificCliCallRecord) -> list[str]:
     """One call's line: when, how it ended, who, what was called, and why it ended so."""
     who = (
         f"agent {record.agent_id}"
@@ -274,7 +277,7 @@ def _call_row(record: PacificCliToolCallRecord | PacificCliApiCallRecord) -> lis
         what = record.tool
         statements = [f"{s.policy}/{s.statement}" for s in record.deciding_statements]
         why = [record.decision, *allowed, *statements]
-    else:
+    elif isinstance(record, PacificCliApiCallRecord):
         what = f"{record.request.method} {record.request.route}"
         why = [str(record.request.status_code), *allowed]
         why += [
@@ -282,6 +285,9 @@ def _call_row(record: PacificCliToolCallRecord | PacificCliApiCallRecord) -> lis
             for text in (record.request.refusal_reason, record.request.refusal_message)
             if text is not None
         ]
+    else:
+        what = f"({getattr(record, 'kind', 'unknown')})"
+        why = allowed
     at = record.at.isoformat(timespec="seconds").replace("+00:00", "Z")
     return [at, record.outcome, who, what, " ".join(why)]
 
@@ -363,7 +369,7 @@ def policy_calls(
     "access_kind", type=click.Choice([kind.value for kind in PacificCliAccessKind])
 )
 @_PRINCIPAL
-@click.option("--json", "as_json", is_flag=True, help="Print JSON")
+@click.option("--json", "as_json", is_flag=True, help="Print the server's reply")
 @click.pass_obj
 def policy_access(
     runtime: PacificCliRuntime, access_kind: str, principal: str, as_json: bool
@@ -376,13 +382,13 @@ def policy_access(
     """
     service = PacificCliPolicyService(runtime.client())
     kind = PacificCliAccessKind(access_kind)
-    access = service.effective_access(
+    reply = service.effective_access(
         kind, principal_id=service.principal_id(kind.principal, reference=principal)
     )
     if as_json:
-        click.echo(access.model_dump_json(indent=2))
+        click.echo(json.dumps(reply, indent=2))
         return
-    _print_access(access)
+    _print_access(PacificCliEffectiveAccess.model_validate(reply))
 
 
 @policy_group.command("attach")

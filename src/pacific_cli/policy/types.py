@@ -12,7 +12,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Literal, NewType
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
 
 #: A policy object's name; an agent's is its agent_id.
 PacificCliPolicyName = NewType("PacificCliPolicyName", str)
@@ -262,10 +262,7 @@ class PacificCliAccessRefusal(BaseModel):
 
 
 class PacificCliToolAccess(BaseModel):
-    """``PolicyToolAccessView``: one tool and what the policies answer a call to it.
-
-    ``decision`` is kept as text, so an answer the server adds still prints.
-    """
+    """``PolicyToolAccessView``: one tool and what the policies answer a call to it."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -384,10 +381,7 @@ class PacificCliCallRequest(BaseModel):
 
 
 class PacificCliCallRecord(BaseModel):
-    """What every call history row carries: when, how it ended, and who made it.
-
-    ``outcome`` and ``allowed_by`` are kept as text, so a value the server adds still prints.
-    """
+    """What every call history row carries: when, how it ended, and who made it."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
@@ -420,15 +414,39 @@ class PacificCliApiCallRecord(PacificCliCallRecord):
     )
 
 
+class PacificCliOtherCallRecord(PacificCliCallRecord):
+    """A row of a kind the CLI does not know yet, printed by its common fields."""
+
+    kind: str = "unknown"
+
+
+#: The record kinds the CLI reads field by field; any other kind reads as an other record.
+PACIFIC_CLI_CALL_KINDS: dict[str, type[PacificCliCallRecord]] = {
+    "tool_call": PacificCliToolCallRecord,
+    "api_call": PacificCliApiCallRecord,
+}
+_OTHER_CALL = "other"
+
+
+def _call_kind(row: object) -> str:
+    kind = row.get("kind") if isinstance(row, dict) else getattr(row, "kind", None)
+    return kind if kind in PACIFIC_CLI_CALL_KINDS else _OTHER_CALL
+
+
+PacificCliAnyCallRecord = Annotated[
+    Annotated[PacificCliToolCallRecord, Tag("tool_call")]
+    | Annotated[PacificCliApiCallRecord, Tag("api_call")]
+    | Annotated[PacificCliOtherCallRecord, Tag(_OTHER_CALL)],
+    Discriminator(_call_kind),
+]
+
+
 class PacificCliCallPage(BaseModel):
     """``PolicyCallPage``: one page of call history, newest first."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    items: list[
-        Annotated[
-            PacificCliToolCallRecord | PacificCliApiCallRecord,
-            Field(discriminator="kind"),
-        ]
-    ] = Field(..., description="The calls on this page")
+    items: list[PacificCliAnyCallRecord] = Field(
+        ..., description="The calls on this page"
+    )
     next_cursor: str | None = Field(None, description="The next page's cursor")

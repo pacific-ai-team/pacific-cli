@@ -174,3 +174,36 @@ def test_calls_json_is_the_servers_reply(runtime: PacificCliRuntime) -> None:
 
     assert result.exit_code == 0, result.output
     assert json.loads(result.output) == json.loads(CALLS[CLERK].content)
+
+
+def test_access_folds_long_names_and_prints_brackets_as_written(
+    runtime: PacificCliRuntime,
+) -> None:
+    reply = json.loads(EFFECTIVE_ACCESS[("agent", "research_bot")].content)
+    tool = reply["connectors"][0]["destructive"][0]
+    tool["name"] = "delete_file_and_every_version_of_it_in_every_folder_[all]"
+    long_access = httpx.Response(200, json=reply)
+    runtime.http = httpx.Client(transport=httpx.MockTransport(lambda _: long_access))
+
+    result = CliRunner().invoke(
+        policy_group, ["access", "agent", "research_bot"], obj=runtime
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "…" not in result.output
+    assert "_[a" in result.output and "ll]" in result.output
+
+
+def test_calls_print_a_row_of_an_unknown_kind_by_its_common_fields(
+    runtime: PacificCliRuntime,
+) -> None:
+    row = json.loads(CALLS[CLERK].content)["items"][0]
+    page = httpx.Response(
+        200, json={"items": [{**row, "kind": "approval"}], "next_cursor": None}
+    )
+    runtime.http = httpx.Client(transport=httpx.MockTransport(lambda _: page))
+
+    result = CliRunner().invoke(policy_group, ["calls"], obj=runtime)
+
+    assert result.exit_code == 0, result.output
+    assert "blocked  agent clerk  (approval)" in result.output

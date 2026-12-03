@@ -69,6 +69,7 @@ from pacific_cli.policy.types import (
     PacificCliAccessKind,
     PacificCliAttachment,
     PacificCliAttachmentList,
+    PACIFIC_CLI_CALL_KINDS,
     PacificCliCallInternalTools,
     PacificCliCallOutcome,
     PacificCliCallPage,
@@ -473,3 +474,17 @@ def _limit_options(parameter: JsonValue) -> list[dict[str, JsonValue]]:
     options = schema.get("anyOf", [schema])
     assert isinstance(options, list)
     return [option for option in options if isinstance(option, dict)]
+
+
+def test_each_call_record_kind_is_the_one_the_server_maps_to_its_schema() -> None:
+    items = _schemas()["PolicyCallPage"]["properties"]["items"]["items"]  # type: ignore[index] -- the documented page
+    mapping = items["discriminator"]["mapping"]  # type: ignore[index] -- a tagged union
+    assert {
+        kind: str(ref).removeprefix(REF_PREFIX)
+        for kind, ref in mapping.items()  # type: ignore[union-attr] -- an object
+    } == {
+        kind: model.__name__.replace("PacificCli", "Policy")
+        for kind, model in PACIFIC_CLI_CALL_KINDS.items()
+    }
+    for kind, model in PACIFIC_CLI_CALL_KINDS.items():
+        assert model.model_fields["kind"].default == kind

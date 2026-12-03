@@ -26,6 +26,8 @@ from pacific_cli.policy.types import (
     PacificCliCallOutcome,
     PacificCliCallPage,
     PacificCliCallQuery,
+    PacificCliEffectiveAccess,
+    PacificCliOtherCallRecord,
     PacificCliPolicyKind,
     PacificCliPolicyName,
     PacificCliPolicyObject,
@@ -79,6 +81,7 @@ def _principal(number: int, name: str, email: str) -> dict[str, JsonValue]:
 
 ALICE = _principal(1, "Alice", "alice@acme.com")
 ALICIA = _principal(2, "Alicia", "alicia@acme.com")
+ADMIN = _principal(3, "Ada", "ada@acme.com")
 #: The server's published examples of each route, as ``docs/api/snippets`` records them.
 RECORDED = Path(__file__).parent / "recorded"
 
@@ -120,6 +123,8 @@ class FakePolicyApi:
         self.writes: list[httpx.Request] = []
         self.reads: list[httpx.Request] = []
         self.policy_api_on = True
+        #: A member calling, not an administrator: the search matches names only.
+        self.member: dict[str, JsonValue] | None = None
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if not self.policy_api_on:
@@ -130,9 +135,22 @@ class FakePolicyApi:
             items = [
                 p
                 for p in (ALICE, ALICIA)
-                if query in f"{p['name']} {p['email']}".lower()
+                if query
+                in (
+                    str(p["name"]) if self.member else f"{p['name']} {p['email']}"
+                ).lower()
             ]
             return httpx.Response(200, json={"items": items, "next_cursor": None})
+        if path == "/principals/me":
+            return httpx.Response(
+                200,
+                json={
+                    "principal": self.member or ADMIN,
+                    "is_admin": self.member is None,
+                    "groups": [],
+                    "policies": {"items": []},
+                },
+            )
         if path == "/calls":
             self.reads.append(request)
             return CALLS.get(frozenset(request.url.params.items()), NO_CALLS)
@@ -484,8 +502,11 @@ def test_a_bare_404_says_the_policy_api_may_be_off(
 def test_effective_access_reads_an_agent_by_its_agent_id(
     policies: PacificCliPolicyService, api: FakePolicyApi
 ) -> None:
-    access = policies.effective_access(
-        PacificCliAccessKind.AGENT, principal_id=PacificCliPrincipalId("research_bot")
+    access = PacificCliEffectiveAccess.model_validate(
+        policies.effective_access(
+            PacificCliAccessKind.AGENT,
+            principal_id=PacificCliPrincipalId("research_bot"),
+        )
     )
 
     (read,) = api.reads
@@ -572,3 +593,27 @@ def test_a_recorded_page_reads_api_calls_with_their_answer(
     assert isinstance(refused, PacificCliApiCallRecord)
     assert allowed.allowed_by == "own_access"
     assert refused.request.refusal_reason == "validation_failed"
+
+
+def test_a_member_names_themselves_by_their_own_email(
+    policies: PacificCliPolicyService, api: FakePolicyApi
+) -> None:
+    api.member = ALICE
+
+    assert policies.principal_id(
+        PacificCliPrincipalKind.USER, reference="Alice@acme.com"
+    ) == PacificCliPrincipalId(str(ALICE["id"]))
+    with pytest.raises(PacificCliError, match="no user matches"):
+        policies.principal_id(PacificCliPrincipalKind.USER, reference="alicia@acme.com")
+
+
+def test_a_call_of_a_kind_the_cli_does_not_know_still_reads() -> None:
+    row = json.loads(CALLS[frozenset({("agent_id", "clerk")})].content)["items"][0]
+
+    page = PacificCliCallPage.model_validate(
+        {"items": [{**row, "kind": "approval"}], "next_cursor": None}
+    )
+
+    (other,) = page.items
+    assert isinstance(other, PacificCliOtherCallRecord)
+    assert (other.kind, other.outcome) == ("approval", "blocked")

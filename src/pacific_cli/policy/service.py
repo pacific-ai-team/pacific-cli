@@ -40,7 +40,6 @@ from pacific_cli.policy.types import (
     PacificCliCallQuery,
     PacificCliDeleted,
     PacificCliDetached,
-    PacificCliEffectiveAccess,
     PacificCliPolicyErrorBody,
     PacificCliPolicyKind,
     PacificCliPolicyMe,
@@ -203,6 +202,11 @@ class PacificCliPolicyService:
             if principal.name.casefold() == wanted
             or (principal.email is not None and principal.email.casefold() == wanted)
         ]
+        if not matches and kind is PacificCliPrincipalKind.USER:
+            # The search matches emails for administrators only; a member's own email is in me.
+            caller = self.me().principal
+            if caller.email is not None and caller.email.casefold() == wanted:
+                matches = [caller]
         if len(matches) != 1:
             found = "no" if not matches else f"{len(matches)}"
             raise PacificCliError(
@@ -248,14 +252,10 @@ class PacificCliPolicyService:
 
     def effective_access(
         self, kind: PacificCliAccessKind, *, principal_id: PacificCliPrincipalId
-    ) -> PacificCliEffectiveAccess:
-        """What a person, or an agent you may act as, can do with each connector's tools."""
+    ) -> JsonValue:
+        """What a person, or an agent you may act as, can do with each connector's tools, as the server answers it."""
         base = self._principal_path(kind.principal, principal_id=principal_id)
-        return self._call(
-            PacificCliEffectiveAccess,
-            method=HTTPMethod.GET,
-            path=f"{base}/{PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT}",
-        )
+        return self._get_json(f"{base}/{PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT}")
 
     def calls(self, query: PacificCliCallQuery) -> JsonValue:
         """One page of the organization's call history, as the server answers it."""
@@ -264,10 +264,13 @@ class PacificCliPolicyService:
             params["user_id"] = self.principal_id(
                 PacificCliPrincipalKind.USER, reference=query.user_id
             )
+        return self._get_json(PACIFIC_CLI_POLICY_CALLS_PATH, params=params)
+
+    def _get_json(
+        self, path: str, *, params: PacificCliQueryParams | None = None
+    ) -> JsonValue:
         try:
-            response = self._client.request(
-                HTTPMethod.GET, path=PACIFIC_CLI_POLICY_CALLS_PATH, params=params
-            )
+            response = self._client.request(HTTPMethod.GET, path=path, params=params)
         except PacificCliApiError as exc:
             raise self._refusal(exc) from exc
         return _JSON.validate_json(response.content)
