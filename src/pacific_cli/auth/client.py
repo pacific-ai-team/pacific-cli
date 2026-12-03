@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
 from datetime import UTC, datetime
@@ -14,6 +15,7 @@ from pydantic import BaseModel, JsonValue, ValidationError
 from pacific_cli.auth.config import PacificCliSettings
 from pacific_cli.auth.oauth import PacificCliOAuthService
 from pacific_cli.auth.profiles import PacificCliProfileService
+from pacific_cli.auth.sessions import PacificCliSessionRenewer
 from pacific_cli.auth.types import (
     PacificCliApiError,
     PacificCliApiKeyCredential,
@@ -23,7 +25,7 @@ from pacific_cli.auth.types import (
     PacificCliOAuthCredential,
     PacificCliProfileSource,
     PacificCliResolvedProfile,
-    PacificCliSessionEndedError,
+    PacificCliSessionSlot,
     PacificCliUploadPart,
 )
 
@@ -54,6 +56,9 @@ class PacificCliApiClient:
         self._profiles = profiles
         self._oauth = oauth
         self._settings = settings
+        self._renewer = PacificCliSessionRenewer(
+            profiles=profiles, oauth=oauth, settings=settings
+        )
 
     @property
     def profile(self) -> PacificCliResolvedProfile:
@@ -68,7 +73,22 @@ class PacificCliApiClient:
                     f"{profile} is signed out; run `pacific auth login` or `pacific auth set-key`"
                 )
             case PacificCliApiKeyCredential(api_key=api_key):
-                return api_key.get_secret_value()
+                key = api_key.get_secret_value()
+                if not key or any(character.isspace() for character in key):
+                    # Sent, it fails in the HTTP library, whose error quotes the
+                    # header -- the stored value -- back to the terminal.
+                    where = (
+                        "PACIFIC_API_KEY"
+                        if self._profile.credential_from_environment
+                        else f"the key stored on {self._profile.name or 'this profile'}"
+                    )
+                    raise PacificCliError(
+                        f"{where} is not one API key (it is empty or has spaces or "
+                        "line breaks), so it was not sent. Replace it: `pacific "
+                        f"-p {self._profile.name or 'NAME'} auth set-key`, or sign "
+                        "in with `auth login`."
+                    )
+                return key
             case PacificCliOAuthCredential() as session:
                 if session.expires_within(
                     self._settings.token_refresh_window, now=datetime.now(UTC)
@@ -167,49 +187,46 @@ class PacificCliApiClient:
             )
 
     def _refresh(self, session: PacificCliOAuthCredential) -> PacificCliOAuthCredential:
-        """The profile's session renewed, by this command or by one that got there first.
-
-        The refresh token rotates and the broker revokes the whole session when a
-        spent one is presented again, so two commands must never renew the same
-        session. The stored copy is reread under the credentials lock: when
-        another command has already rotated it, that rotation is used as it is
-        (or renewed in turn if it too is about to expire).
-        """
+        """The profile's session renewed, by this command or by one that got there first."""
         name = self._profile.name
         if name is None:
             # Only a stored profile holds a browser session; PACIFIC_API_KEY is a key.
             raise ValueError("a browser session must belong to a named profile")
-        with self._profiles.credentials_locked():
-            stored = self._profiles.credentials().profiles.get(name)
-            if not isinstance(stored, PacificCliOAuthCredential):
-                raise PacificCliSessionEndedError(
-                    f"{name} was signed out or given an API key while this command "
-                    "ran; run it again"
-                )
-            if (
-                stored.refresh_token.get_secret_value()
-                != session.refresh_token.get_secret_value()
-            ):
-                self._credential = stored
-                if not stored.expires_within(
-                    self._settings.token_refresh_window, now=datetime.now(UTC)
-                ):
-                    return stored
-                session = stored
-            renewed = self._oauth.refresh(session)
-            self._credential = renewed
-            self._profiles.save_credential(name, credential=renewed)
-            return renewed
+        renewed = self._renewer.renew(
+            session, name=name, slot=PacificCliSessionSlot.API
+        )
+        self._credential = renewed
+        return renewed
 
     @staticmethod
     def _refusal(response: httpx.Response) -> str:
-        """The server's reason, as one line: its code and message, or FastAPI's detail."""
-        prefix = f"{response.status_code} {response.reason_phrase}"
+        """The server's reason, as one line: its code and message, or FastAPI's detail.
+
+        It names the request, because one command can send several. A page from
+        a proxy in front of the server (a Cloudflare timeout) is HTML; only its
+        title is shown, not the page.
+        """
+        reason = response.reason_phrase.strip("<> ")
+        reason = "" if reason in ("", "none") else f" {reason}"
+        request = response.request
+        prefix = (
+            f"{response.status_code}{reason} from {request.method} {request.url.path}"
+        )
         try:
             body = PacificCliErrorBody.model_validate_json(response.content)
         except ValidationError:
-            text = response.text.strip()
-            return f"{prefix}: {text[:1000]}" if text else prefix
+            if response.headers.get("content-type", "").startswith("text/html"):
+                title = re.search(
+                    r"<title[^>]*>(.*?)</title>",
+                    response.text,
+                    re.IGNORECASE | re.DOTALL,
+                )
+                text = (
+                    " ".join(title.group(1).split()) if title else "an HTML error page"
+                )
+            else:
+                text = response.text.strip()[:1000]
+            return f"{prefix}: {text}" if text else prefix
         parts = [part for part in (body.error, body.message) if part]
         if isinstance(body.detail, str):
             parts.append(body.detail)

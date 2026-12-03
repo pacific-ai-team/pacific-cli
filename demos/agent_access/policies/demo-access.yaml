@@ -1,0 +1,34 @@
+# demo-access, version 1: the allowlist attached to demo_reader. It may search
+# and read every document labelled agent-demo, both categories, and nothing
+# else. An agent reaches only what an allowlist grants it -- tool calls too,
+# which organizations enforce now -- so it also grants the one tool the demo
+# calls, Pacific's search_content, as a read.
+#
+# demo-access.general-only.yaml is the edit: the same policy with one more
+# condition. Applying either with --overwrite writes it as the policy's next
+# version, so the version history shows each change. Document rules apply to
+# reads only while the organization's documents mode is `enforce`.
+api_version: policy.pacific.app/v1alpha1
+kind: PermissionPolicy
+metadata:
+  name: demo-access
+  description: Agent access demo - what demo_reader may search and read
+  change_note: Allow every agent-demo document
+spec:
+  role: grant
+  mode: allowlist
+  statements:
+    - sid: DemoDocuments
+      description: Search and read the demo documents, both categories
+      effect: allow
+      actions: ["document:Search", "document:Read"]
+      resources: ["prn:document:*/*"]
+      when:
+        - attr: resource.metadata.labels
+          op: contains
+          value: agent-demo
+    - sid: DemoSearchTool
+      description: Call Pacific's search tool; what it finds is limited by the statement above
+      effect: allow
+      actions: ["tool:Read"]
+      resources: ["prn:tool:pacific/search_content"]

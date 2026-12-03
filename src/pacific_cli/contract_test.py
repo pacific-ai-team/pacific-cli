@@ -77,6 +77,7 @@ from pacific_cli.policy.types import (
     PacificCliCallQuery,
     PacificCliDeleted,
     PacificCliDetached,
+    PacificCliDocumentAction,
     PacificCliEffectiveAccess,
     PacificCliPolicyErrorBody,
     PacificCliPolicyKind,
@@ -85,13 +86,18 @@ from pacific_cli.policy.types import (
     PacificCliPolicyPage,
     PacificCliPrincipalKind,
     PacificCliPrincipalPage,
+    PacificCliSimulateMode,
+    PacificCliSimulateRequest,
+    PacificCliSimulation,
 )
+from pacific_cli.search.types import PacificCliSearchRequest, PacificCliSearchResponse
 
 #: The part of the server's public API document this CLI calls; refreshed by
 #: ``scripts/trim_openapi.py``.
 SPEC_PATH = Path(__file__).resolve().parents[2] / "openapi" / "public_api_openapi.json"
 REF_PREFIX = "#/components/schemas/"
 POLICY_OBJECT = "/public/v1/policy/{kind}/{name}"
+SIMULATE = "/public/v1/policy/simulate"
 ATTACHMENT = "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies/{policy_name}"
 EFFECTIVE_ACCESS = (
     "/public/v1/policy/principals/{principal_kind}/{principal_id}/effective-access"
@@ -128,6 +134,12 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
     ("delete", POLICY_OBJECT, "200", PacificCliDeleted),
     ("put", POLICY_OBJECT, "409", PacificCliPolicyErrorBody),
     ("put", POLICY_OBJECT, "422", PacificCliPolicyErrorBody),
+    ("post", SIMULATE, "200", PacificCliSimulation),
+    # The simulate refusals the CLI renders in the policy API's own terms.
+    *[
+        ("post", SIMULATE, status, PacificCliPolicyErrorBody)
+        for status in ("400", "403", "404", "422")
+    ],
     (
         "get",
         "/public/v1/policy/principals/{principal_kind}",
@@ -155,6 +167,8 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
         for method, path in KEY_ROUTES
         for status in ("401", "403")
     ],
+    # Also what the MCP tool search_content answers: it is this route.
+    ("post", "/public/v1/search/content", "200", PacificCliSearchResponse),
     # 201 when the call made it, 200 when it already existed.
     ("post", DUMMY_USERS, "201", PacificCliDummyUser),
     ("post", DUMMY_USERS, "200", PacificCliDummyUser),
@@ -177,6 +191,8 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
 REQUESTS: list[tuple[str, str, type[BaseModel]]] = [
     ("post", KEYS, PacificCliApiKeyRequest),
     ("post", DUMMY_USERS, PacificCliDummyUserRequest),
+    ("post", "/public/v1/search/content", PacificCliSearchRequest),
+    ("post", SIMULATE, PacificCliSimulateRequest),
 ]
 
 #: Fields the server always sends but its document does not list as required,
@@ -201,6 +217,8 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
     (PacificCliCallInternalTools, "PolicyCallInternalTools"),
     (PacificCliKeyLifetime, "ApiKeyLifetime"),
     (PacificCliKeyRefusal, "ApiKeyManagementRefusal"),
+    (PacificCliDocumentAction, "PolicyDocumentAction"),
+    (PacificCliSimulateMode, "PolicySimulateMode"),
 ]
 
 #: Single values the CLI names or branches on, each with the server enum that

@@ -37,6 +37,7 @@ from pacific_cli.auth.config import (
     PACIFIC_CLI_OAUTH_STATE_ENTROPY_BYTES,
     PACIFIC_CLI_OAUTH_TOKEN_ENDPOINT_AUTH_METHOD,
     PACIFIC_CLI_PKCE_METHOD,
+    PACIFIC_CLI_PROTECTED_RESOURCE_PATH,
     PacificCliSettings,
 )
 from pacific_cli.auth.types import (
@@ -51,6 +52,7 @@ from pacific_cli.auth.types import (
     PacificCliOAuthTokens,
     PacificCliPkce,
     PacificCliProbeEnvelope,
+    PacificCliProtectedResource,
     PacificCliRegisteredClient,
     PacificCliSessionEndedError,
     PacificCliSignedIn,
@@ -145,7 +147,7 @@ class PacificCliOAuthService:
 
     def discover(self, base_url: str) -> PacificCliOAuthMetadata:
         """The broker's RFC 8414 document, which Pacific serves at the server root."""
-        url = f"{base_url}{PACIFIC_CLI_OAUTH_DISCOVERY_PATH}"
+        url = self._well_known(base_url, path=PACIFIC_CLI_OAUTH_DISCOVERY_PATH)
         response = self._http.get(url)
         if response.status_code == httpx.codes.NOT_FOUND:
             raise PacificCliError(
@@ -184,8 +186,89 @@ class PacificCliOAuthService:
         public API (its kill switch is off). Such a session would 401 on every
         command, so it is revoked here instead of kept.
         """
-        server = self.discover(base_url)
-        resource = f"{base_url}{PACIFIC_CLI_PUBLIC_API_PREFIX}"
+        credential = self._authorize(
+            self.discover(base_url),
+            resource=f"{base_url}{PACIFIC_CLI_PUBLIC_API_PREFIX}",
+            scopes=scopes,
+            open_browser=open_browser,
+        )
+        probe = self._http.get(
+            f"{base_url}{PACIFIC_CLI_PROBE_PATH}",
+            headers={
+                "Authorization": f"Bearer {credential.access_token.get_secret_value()}"
+            },
+        )
+        if probe.status_code == httpx.codes.UNAUTHORIZED:
+            self.revoke(credential)
+            raise PacificCliError(
+                f"You signed in, but {base_url}'s public API does not accept browser "
+                "sessions, so the session was revoked. Use an API key instead: "
+                "`pacific auth set-key`"
+            )
+        if probe.status_code == httpx.codes.FORBIDDEN:
+            # Accepted, and scoped without documents:read: the probe's scope.
+            return PacificCliSignedIn(credential=credential, probe=None)
+        self._raise_for_error(probe, step="check the new session with the API")
+        return PacificCliSignedIn(
+            credential=credential,
+            probe=PacificCliProbeEnvelope.model_validate_json(probe.content).data,
+        )
+
+    def login_mcp(
+        self, mcp_url: str, *, open_browser: PacificCliBrowserOpener
+    ) -> PacificCliOAuthCredential:
+        """Sign in to an MCP endpoint, a resource of its own, as an MCP client does.
+
+        The endpoint names its resource and authorization server in its RFC 9728
+        document; the token is bound to that resource, never to the public API.
+        It asks for no API scope: what an MCP call may do is decided per tool.
+        Approving the connection on the consent screen accepts the server's MCP
+        terms of service, as connecting any MCP client does.
+        """
+        resource = self.protected_resource(mcp_url)
+        if not resource.authorization_servers:
+            raise PacificCliError(f"{mcp_url} names no server to sign in with")
+        return self._authorize(
+            self.discover(resource.authorization_servers[0]),
+            resource=resource.resource,
+            scopes=(),
+            open_browser=open_browser,
+        )
+
+    def protected_resource(self, resource_url: str) -> PacificCliProtectedResource:
+        """The RFC 9728 document of ``resource_url``, checked to name that resource."""
+        url = self._well_known(resource_url, path=PACIFIC_CLI_PROTECTED_RESOURCE_PATH)
+        response = self._http.get(url)
+        if response.status_code == httpx.codes.NOT_FOUND:
+            raise PacificCliError(
+                f"{resource_url} is not an MCP endpoint that takes a sign-in ({url} "
+                "answered 404); check the profile's --mcp-url"
+            )
+        self._raise_for_error(response, step="read the MCP endpoint's sign-in settings")
+        try:
+            document = PacificCliProtectedResource.model_validate_json(response.content)
+        except ValidationError as exc:
+            raise PacificCliError(
+                f"{url} is not a protected resource document: {exc}"
+            ) from exc
+        # RFC 9728 §3.3: a document naming another resource is not this one's,
+        # whatever served it. Compared without a trailing slash, the one
+        # spelling difference the broker also accepts.
+        if document.resource.rstrip("/") != resource_url.rstrip("/"):
+            raise PacificCliError(
+                f"{url} describes {document.resource}, not {resource_url}"
+            )
+        return document
+
+    def _authorize(
+        self,
+        server: PacificCliOAuthMetadata,
+        *,
+        resource: str,
+        scopes: Sequence[str],
+        open_browser: PacificCliBrowserOpener,
+    ) -> PacificCliOAuthCredential:
+        """The authorization code grant with PKCE on a loopback redirect, for one resource."""
         with PacificCliLoopbackListener() as listener:
             redirect_uri = listener.redirect_uri
             client_id = self._register(server, redirect_uri=redirect_uri)
@@ -219,7 +302,7 @@ class PacificCliOAuthService:
                 "resource": resource,
             },
         )
-        credential = PacificCliOAuthCredential(
+        return PacificCliOAuthCredential(
             access_token=tokens.access_token,
             refresh_token=tokens.refresh_token,
             expires_at=tokens.expires_at,
@@ -229,27 +312,17 @@ class PacificCliOAuthService:
             revocation_endpoint=server.revocation_endpoint,
             resource=resource,
         )
-        probe = self._http.get(
-            f"{base_url}{PACIFIC_CLI_PROBE_PATH}",
-            headers={
-                "Authorization": f"Bearer {tokens.access_token.get_secret_value()}"
-            },
-        )
-        if probe.status_code == httpx.codes.UNAUTHORIZED:
-            self.revoke(credential)
-            raise PacificCliError(
-                f"You signed in, but {base_url}'s public API does not accept browser "
-                "sessions, so the session was revoked. Use an API key instead: "
-                "`pacific auth set-key`"
-            )
-        if probe.status_code == httpx.codes.FORBIDDEN:
-            # Accepted, and scoped without documents:read: the probe's scope.
-            return PacificCliSignedIn(credential=credential, probe=None)
-        self._raise_for_error(probe, step="check the new session with the API")
-        return PacificCliSignedIn(
-            credential=credential,
-            probe=PacificCliProbeEnvelope.model_validate_json(probe.content).data,
-        )
+
+    @staticmethod
+    def _well_known(url: str, *, path: str) -> str:
+        """``path`` placed as RFC 8414 and RFC 9728 place it: after the host, before any path.
+
+        For an origin with no path, as Pacific's API is, this is the origin
+        followed by ``path``, which is what discovery has always requested.
+        """
+        parts = urlsplit(url)
+        tail = parts.path.rstrip("/")
+        return f"{parts.scheme}://{parts.netloc}{path}{tail}"
 
     def refresh(
         self, credential: PacificCliOAuthCredential

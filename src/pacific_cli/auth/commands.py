@@ -21,6 +21,7 @@ from pacific_cli.auth.types import (
     PacificCliError,
     PacificCliOAuthCredential,
     PacificCliProbeEnvelope,
+    PacificCliSessionSlot,
 )
 from pacific_cli.config import PACIFIC_CLI_PROBE_PATH
 
@@ -51,15 +52,36 @@ def profile_group() -> None:
     required=True,
     help="The server's origin, such as https://api.pacific.app or http://localhost:5001",
 )
+@click.option(
+    "--mcp-url",
+    help="The server's MCP endpoint, for acting as an agent, such as "
+    "https://mcp.pacific.app. Kept when left out",
+)
 @click.option("--use", "make_current", is_flag=True, help="Make it the current profile")
 @click.pass_obj
 def profile_add(
-    runtime: PacificCliRuntime, name: str, base_url: str, make_current: bool
+    runtime: PacificCliRuntime,
+    name: str,
+    base_url: str,
+    mcp_url: str | None,
+    make_current: bool,
 ) -> None:
-    """Add a profile, or point an existing one at another server (which signs it out)."""
-    profile = runtime.profiles.add(name, base_url=base_url, make_current=make_current)
+    """Add a profile, or point an existing one at another server (which signs it out).
+
+    Running it again with the same --base-url keeps the sign-in, so it is also
+    how to add an MCP endpoint to a profile you already use.
+    """
+    profile = runtime.profiles.add(
+        name, base_url=base_url, mcp_url=mcp_url, make_current=make_current
+    )
     click.echo(f"Profile {name} -> {profile.base_url}")
+    if profile.mcp_url is not None:
+        click.echo(f"MCP endpoint:  {profile.mcp_url}")
     click.echo(f"Sign in: pacific -p {name} auth login   (or: auth set-key)")
+    if profile.mcp_url is not None:
+        click.echo(
+            f"         pacific -p {name} auth login --mcp   (to act as an agent)"
+        )
 
 
 @profile_group.command("list")
@@ -93,8 +115,11 @@ def profile_use(runtime: PacificCliRuntime, name: str) -> None:
 @click.argument("name")
 @click.pass_obj
 def profile_remove(runtime: PacificCliRuntime, name: str) -> None:
-    """Sign NAME out (revoking a browser session) and forget it."""
+    """Sign NAME out (revoking its browser sessions) and forget it."""
     click.echo(runtime.sign_out(name))
+    mcp = runtime.sign_out_mcp(name)
+    if mcp is not None:
+        click.echo(mcp)
     runtime.profiles.remove(name)
     click.echo(f"Removed {name}")
 
@@ -114,6 +139,11 @@ def profile_show(runtime: PacificCliRuntime) -> None:
             profile.credential, from_environment=profile.credential_from_environment
         )
     )
+    if profile.mcp_url is not None:
+        click.echo(f"mcp:        {profile.mcp_url}")
+        click.echo(
+            "mcp login:  " + _describe(profile.mcp_session, from_environment=False)
+        )
 
 
 @click.group("auth")
@@ -136,9 +166,15 @@ def auth_group() -> None:
     is_flag=True,
     help="Print the sign-in link instead of opening a browser (for a remote shell, forward the port it names)",
 )
+@click.option(
+    "--mcp",
+    "to_mcp",
+    is_flag=True,
+    help="Sign in to the profile's MCP endpoint instead, to act as an agent",
+)
 @click.pass_obj
 def auth_login(
-    runtime: PacificCliRuntime, scopes: tuple[str, ...], no_browser: bool
+    runtime: PacificCliRuntime, scopes: tuple[str, ...], no_browser: bool, to_mcp: bool
 ) -> None:
     """Sign in in the browser, as you do in the Pacific app.
 
@@ -146,6 +182,10 @@ def auth_login(
     --scope values given (your full access when none is). It refreshes itself,
     and lasts until you sign out or stop using it for the server's refresh
     lifetime.
+
+    With --mcp it signs in to the profile's MCP endpoint instead, a separate
+    session that `search --as-agent` and `agents list` use. Approving it accepts
+    the server's MCP terms, as connecting any MCP client does.
     """
     profile = runtime.stored_profile()
 
@@ -153,6 +193,24 @@ def auth_login(
         click.echo(f"Sign in at:\n\n  {url}\n", err=True)
         if not no_browser and not webbrowser.open(url):
             click.echo("Could not open a browser; open the link above.", err=True)
+
+    if to_mcp:
+        if scopes:
+            raise click.UsageError(
+                "--scope limits an API session; an MCP sign-in takes none"
+            )
+        mcp_url = runtime.resolved().mcp_url
+        if mcp_url is None:
+            raise PacificCliError(
+                f"{profile.name} names no MCP endpoint; add one with `pacific profile "
+                f"add {profile.name} --base-url {profile.base_url} --mcp-url URL`"
+            )
+        session = runtime.oauth.login_mcp(mcp_url, open_browser=show)
+        runtime.profiles.save_session(
+            profile.name, slot=PacificCliSessionSlot.MCP, session=session
+        )
+        click.echo(f"Signed in to {mcp_url} (profile {profile.name}).")
+        return
 
     if profile.credential_from_environment:
         click.echo(
@@ -227,6 +285,11 @@ def auth_status(runtime: PacificCliRuntime) -> None:
     click.echo(f"user:    {probe.user_id}")
     click.echo(f"auth:    {probe.auth_type}")
     click.echo(f"scopes:  {', '.join(probe.scopes)}")
+    if profile.mcp_url is not None:
+        click.echo(
+            f"mcp:     {profile.mcp_url} -- "
+            + _describe(profile.mcp_session, from_environment=False)
+        )
 
 
 @auth_group.command("token")
@@ -242,6 +305,9 @@ def auth_token(runtime: PacificCliRuntime) -> None:
 @auth_group.command("logout")
 @click.pass_obj
 def auth_logout(runtime: PacificCliRuntime) -> None:
-    """Revoke the profile's browser session and forget its credential."""
+    """Revoke the profile's browser sessions (API and MCP) and forget its credential."""
     profile = runtime.stored_profile()
     click.echo(runtime.sign_out(profile.name))
+    mcp = runtime.sign_out_mcp(profile.name)
+    if mcp is not None:
+        click.echo(mcp)

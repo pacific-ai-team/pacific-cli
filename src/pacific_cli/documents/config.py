@@ -23,6 +23,11 @@ PACIFIC_CLI_INGEST_METADATA_FIELD = "metadata"
 PACIFIC_CLI_ATTRIBUTE_SEPARATOR = "="
 
 
+#: What a proxy in front of the server answers when the server is too slow:
+#: 504 Gateway Timeout, and Cloudflare's 524.
+PACIFIC_CLI_GATEWAY_TIMEOUTS = frozenset({504, 524})
+
+
 class PacificCliDocumentSettings(BaseSettings):
     """Tunables of uploading and waiting, as ``PACIFIC_CLI_*`` variables."""
 

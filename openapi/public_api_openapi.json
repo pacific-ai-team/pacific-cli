@@ -1664,6 +1664,97 @@
         }
       }
     },
+    "/public/v1/policy/simulate": {
+      "post": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "policy_simulate_documents",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicySimulateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicySimulateResponse"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Policy Simulate Documents"
+                }
+              }
+            }
+          },
+          "429": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "tools:read"
+            ]
+          }
+        ]
+      }
+    },
     "/public/v1/policy/{kind}": {
       "get": {
         "tags": [
@@ -2160,6 +2251,62 @@
         }
       }
     },
+    "/public/v1/search/content": {
+      "post": {
+        "tags": [
+          "public-api"
+        ],
+        "operationId": "searchContent",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublicSearchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicSearchResponse"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                }
+              }
+            }
+          },
+          "429": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "documents:read"
+            ]
+          }
+        ]
+      }
+    },
     "/public/v1/test-read": {
       "get": {
         "tags": [
@@ -2304,6 +2451,18 @@
         ],
         "title": "ApiKeyManagementRefusalResponse"
       },
+      "ApprovalRequestState": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "approved",
+          "denied",
+          "expired",
+          "revoked",
+          "not_found"
+        ],
+        "title": "ApprovalRequestState"
+      },
       "ConnectionAccessExplanation": {
         "properties": {
           "rule": {
@@ -2375,6 +2534,15 @@
         ],
         "title": "ConnectionAccessExplanation"
       },
+      "ConnectionPermission": {
+        "type": "string",
+        "enum": [
+          "allowed",
+          "denied",
+          "caller_can_allow"
+        ],
+        "title": "ConnectionPermission"
+      },
       "ConnectorAccessPrincipalKind": {
         "type": "string",
         "enum": [
@@ -2383,6 +2551,14 @@
           "AGENT"
         ],
         "title": "ConnectorAccessPrincipalKind"
+      },
+      "ConnectorPurpose": {
+        "type": "string",
+        "enum": [
+          "INDEX",
+          "MCP"
+        ],
+        "title": "ConnectorPurpose"
       },
       "DocETLBox": {
         "properties": {
@@ -4053,6 +4229,19 @@
         ],
         "title": "PolicyDiffEntry"
       },
+      "PolicyDocumentAction": {
+        "type": "string",
+        "enum": [
+          "document:Search",
+          "document:Read",
+          "document:Extract",
+          "document:Export",
+          "document:Ingest",
+          "document:Share",
+          "document:Write"
+        ],
+        "title": "PolicyDocumentAction"
+      },
       "PolicyDryRunResponse": {
         "properties": {
           "valid": {
@@ -4692,6 +4881,192 @@
         ],
         "title": "PolicyRequireStep"
       },
+      "PolicySimulateMode": {
+        "type": "string",
+        "enum": [
+          "document"
+        ],
+        "title": "PolicySimulateMode"
+      },
+      "PolicySimulateRequest": {
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/PolicySimulateMode"
+          },
+          "as_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As User Id"
+          },
+          "action": {
+            "$ref": "#/components/schemas/PolicyDocumentAction",
+            "default": "document:Read"
+          },
+          "document_prns": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Prns"
+          },
+          "limit": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limit"
+          },
+          "candidate_policies": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PolicyEnvelope-Input"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Policies"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "PolicySimulateRequest"
+      },
+      "PolicySimulateResponse": {
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/PolicySimulateMode"
+          },
+          "as_user_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "As User Id"
+          },
+          "action": {
+            "$ref": "#/components/schemas/PolicyDocumentAction"
+          },
+          "policy_revision": {
+            "type": "integer",
+            "title": "Policy Revision"
+          },
+          "evaluated": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Evaluated"
+          },
+          "allowed": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Allowed"
+          },
+          "denied": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Denied"
+          },
+          "documents": {
+            "items": {
+              "$ref": "#/components/schemas/PolicySimulatedDocument"
+            },
+            "type": "array",
+            "title": "Documents"
+          },
+          "skipped_prns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Skipped Prns"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "mode",
+          "as_user_id",
+          "action",
+          "policy_revision",
+          "evaluated",
+          "allowed",
+          "denied",
+          "documents",
+          "skipped_prns"
+        ],
+        "title": "PolicySimulateResponse"
+      },
+      "PolicySimulatedDocument": {
+        "properties": {
+          "prn": {
+            "type": "string",
+            "title": "Prn"
+          },
+          "active": {
+            "$ref": "#/components/schemas/PolicySimulatedVerdict"
+          },
+          "with_candidates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicySimulatedVerdict"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "prn",
+          "active"
+        ],
+        "title": "PolicySimulatedDocument"
+      },
+      "PolicySimulatedVerdict": {
+        "properties": {
+          "allowed": {
+            "type": "boolean",
+            "title": "Allowed"
+          },
+          "statements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Statements"
+          }
+        },
+        "type": "object",
+        "required": [
+          "allowed",
+          "statements"
+        ],
+        "title": "PolicySimulatedVerdict"
+      },
       "PolicyStatementEnforcement": {
         "properties": {
           "sid": {
@@ -5301,6 +5676,258 @@
         ],
         "title": "PublicBulkIngestResponse"
       },
+      "PublicChunkMetadata": {
+        "properties": {
+          "file_name": {
+            "type": "string",
+            "title": "File Name"
+          },
+          "source_type": {
+            "type": "string",
+            "title": "Source Type"
+          },
+          "is_ocr": {
+            "type": "boolean",
+            "title": "Is Ocr"
+          },
+          "document_created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Created At"
+          },
+          "external_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Url"
+          },
+          "source_deep_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Deep Link"
+          },
+          "folder_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Folder Path"
+          },
+          "section_header": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section Header"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "pdf": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicPdfLocator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "excel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicExcelLocator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "file_name",
+          "source_type",
+          "is_ocr"
+        ],
+        "title": "PublicChunkMetadata"
+      },
+      "PublicCitation": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "most_important_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Most Important Sentence"
+          },
+          "confidence_probability": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence Probability"
+          },
+          "mime_type": {
+            "type": "string",
+            "title": "Mime Type"
+          },
+          "metadata": {
+            "$ref": "#/components/schemas/PublicChunkMetadata"
+          },
+          "period": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicCitationPeriod"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "citation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Citation Id"
+          },
+          "cited_version_indexed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cited Version Indexed At"
+          },
+          "source_changed_since_cited": {
+            "type": "boolean",
+            "title": "Source Changed Since Cited",
+            "default": false
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "content",
+          "mime_type",
+          "metadata",
+          "citation_id",
+          "url"
+        ],
+        "title": "PublicCitation"
+      },
+      "PublicCitationPeriod": {
+        "properties": {
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "most_important_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Most Important Sentence"
+          },
+          "confidence_probability": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 1.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence Probability"
+          },
+          "pdf": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicPdfLocator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "excel": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicExcelLocator"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "title": "PublicCitationPeriod"
+      },
       "PublicDocument": {
         "properties": {
           "document_id": {
@@ -5407,6 +6034,163 @@
           "data"
         ],
         "title": "PublicDocumentsPage"
+      },
+      "PublicExcelBoundingBox": {
+        "properties": {
+          "top_left_row": {
+            "type": "integer",
+            "title": "Top Left Row"
+          },
+          "top_left_column": {
+            "type": "string",
+            "title": "Top Left Column"
+          },
+          "bottom_right_row": {
+            "type": "integer",
+            "title": "Bottom Right Row"
+          },
+          "bottom_right_column": {
+            "type": "string",
+            "title": "Bottom Right Column"
+          }
+        },
+        "type": "object",
+        "required": [
+          "top_left_row",
+          "top_left_column",
+          "bottom_right_row",
+          "bottom_right_column"
+        ],
+        "title": "PublicExcelBoundingBox"
+      },
+      "PublicExcelCell": {
+        "properties": {
+          "cell_id": {
+            "type": "string",
+            "title": "Cell Id"
+          },
+          "row_number": {
+            "type": "integer",
+            "title": "Row Number"
+          },
+          "column_letter": {
+            "type": "string",
+            "title": "Column Letter"
+          },
+          "cell_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cell Value"
+          },
+          "cell_formula": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cell Formula"
+          },
+          "row_header": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Row Header"
+          },
+          "column_header": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column Header"
+          },
+          "cell_comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cell Comment"
+          },
+          "citation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Citation Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "cell_id",
+          "row_number",
+          "column_letter",
+          "citation_id"
+        ],
+        "title": "PublicExcelCell"
+      },
+      "PublicExcelLocator": {
+        "properties": {
+          "sheet_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet Name"
+          },
+          "table_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Table Name"
+          },
+          "bounding_box": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicExcelBoundingBox"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/PublicExcelCell"
+            },
+            "type": "array",
+            "title": "Cells"
+          }
+        },
+        "type": "object",
+        "title": "PublicExcelLocator"
       },
       "PublicExtractBlankField": {
         "properties": {
@@ -5936,6 +6720,81 @@
         ],
         "title": "PublicMintApiKeyRequest"
       },
+      "PublicPdfLocator": {
+        "properties": {
+          "page_number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Number"
+          },
+          "total_pages": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Pages"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "highlight_start": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highlight Start"
+          },
+          "highlight_end": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Highlight End"
+          },
+          "boxes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/DocETLBox"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boxes"
+          }
+        },
+        "type": "object",
+        "title": "PublicPdfLocator"
+      },
       "PublicReadErrorReason": {
         "type": "string",
         "enum": [
@@ -5982,6 +6841,437 @@
         ],
         "title": "PublicReadErrorReason"
       },
+      "PublicSearchChunk": {
+        "properties": {
+          "attribute_value_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribute Value Id"
+          },
+          "source_name": {
+            "type": "string",
+            "title": "Source Name"
+          },
+          "citation": {
+            "$ref": "#/components/schemas/PublicCitation"
+          },
+          "vector_similarity_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vector Similarity Score"
+          },
+          "rerank_score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rerank Score"
+          },
+          "final_rank": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Rank"
+          },
+          "citation_viewer_url": {
+            "type": "string",
+            "title": "Citation Viewer Url",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "source_name",
+          "citation",
+          "citation_viewer_url"
+        ],
+        "title": "PublicSearchChunk"
+      },
+      "PublicSearchEntityAnswer": {
+        "properties": {
+          "computed": {
+            "type": "string",
+            "title": "Computed"
+          },
+          "types": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Types"
+          },
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Rows"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated"
+          },
+          "still_being_read": {
+            "type": "boolean",
+            "title": "Still Being Read",
+            "default": false
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/PublicSearchEntityAnswerValue"
+            },
+            "type": "array",
+            "title": "Values"
+          },
+          "citation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Citation Id"
+          },
+          "row_citation_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Row Citation Ids"
+          },
+          "explore_url": {
+            "type": "string",
+            "title": "Explore Url"
+          },
+          "source_tables": {
+            "items": {
+              "$ref": "#/components/schemas/PublicSearchEntityAnswerSourceTable"
+            },
+            "type": "array",
+            "title": "Source Tables"
+          },
+          "citation_viewer_url": {
+            "type": "string",
+            "title": "Citation Viewer Url",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "computed",
+          "types",
+          "columns",
+          "rows",
+          "truncated",
+          "citation_id",
+          "row_citation_ids",
+          "explore_url",
+          "citation_viewer_url"
+        ],
+        "title": "PublicSearchEntityAnswer"
+      },
+      "PublicSearchEntityAnswerSourceTable": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "content"
+        ],
+        "title": "PublicSearchEntityAnswerSourceTable"
+      },
+      "PublicSearchEntityAnswerValue": {
+        "properties": {
+          "row": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Row"
+          },
+          "column": {
+            "type": "string",
+            "title": "Column"
+          },
+          "entity_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Entity Id"
+          },
+          "attribute_value_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Attribute Value Id"
+          },
+          "citation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Id"
+          },
+          "citation_viewer_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Citation Viewer Url",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "row",
+          "column",
+          "entity_id",
+          "attribute_value_id",
+          "citation_viewer_url"
+        ],
+        "title": "PublicSearchEntityAnswerValue"
+      },
+      "PublicSearchEntityMatch": {
+        "properties": {
+          "entity_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Entity Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "matched_text": {
+            "type": "string",
+            "title": "Matched Text"
+          },
+          "profile_url": {
+            "type": "string",
+            "title": "Profile Url",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "entity_id",
+          "name",
+          "matched_text",
+          "profile_url"
+        ],
+        "title": "PublicSearchEntityMatch"
+      },
+      "PublicSearchEntityMetric": {
+        "properties": {
+          "attribute_value_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attribute Value Id"
+          },
+          "entity_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Entity Id"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "citation_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Citation Id"
+          },
+          "citation_viewer_url": {
+            "type": "string",
+            "title": "Citation Viewer Url",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "entity_id",
+          "content",
+          "citation_id",
+          "citation_viewer_url"
+        ],
+        "title": "PublicSearchEntityMetric"
+      },
+      "PublicSearchRequest": {
+        "properties": {
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Query"
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          },
+          "top_n_results": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 100.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Top N Results"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "query"
+        ],
+        "title": "PublicSearchRequest"
+      },
+      "PublicSearchResponse": {
+        "properties": {
+          "sources_not_connected": {
+            "items": {
+              "$ref": "#/components/schemas/SourceNotConnected"
+            },
+            "type": "array",
+            "title": "Sources Not Connected"
+          },
+          "answer_instructions": {
+            "type": "string",
+            "title": "Answer Instructions",
+            "default": "Read entity_metrics before the passage list in chunks. Each entity_metrics entry is evidence from the document named in its Source File, with its own citation; that document need not also appear in chunks. When asked about a particular report, check Source File on ALL returned entity_metrics before saying the report or its figure was not found. Answer company figures using the canonical (Is Primary: True) entity_metrics value and cite its source. Is Primary: True identifies the current canonical selection even when extraction coverage is incomplete; no listing call is needed to verify it. Other entity_metrics may contain competing values. If the user names another source, search_content for that company, attribute, period and source. Compare the returned extracted values and citations. If a named report is missing, retry with its specific title; a bounded search does not establish that the report is absent. Each extracted value's attribute_value_id identifies that specific candidate; a passage without an extracted value ID cannot be selected. Actual and projected figures and different periods are separate.\n\n---\n## CITATION REQUIREMENTS\n\nYou MUST cite sources aggressively using clickable markdown links.\n\n**Citation format:** `[[Source Name]](url#what+this+is+evidence+for)`\n\nAll URLs point to `/citation-viewer/{citation_id}` routes that display the exact source content with highlighting.\n\n**RULES:**\n1. **EVERY numerical value** (revenue, income, percentages, etc.) MUST have a citation\n2. **Tables:** Include a citation for EACH row, either in a dedicated 'Source' column or after each value\n3. **Comparisons:** When comparing values, cite the source for EACH value being compared\n4. **Summaries:** Even summary statements should cite the underlying source\n5. **Excel cells:** When citing data from spreadsheets, each cell has its own citation link for precise verification\n6. **Say what each link cites:** end the url with `#` and name what that citation is evidence for in at most 4 words plus its time period: the thing asked about, never the answer itself. Write '2025 EBITDA', not '$47.0M'; 'top 10 customer share', not '34%'; 'memo preparation date', not '2026-05-13'. ALWAYS add the time period the value is for, whenever it is for one: a year, quarter or month, as the source labels it ('2025', 'Q3 2024', 'FY2023'), and never count it against the word limit. A source usually prints the same metric for several periods, and words without the period cannot say which one you mean. Keep any case or scenario as well: '2025 downside EBIT', not 'Downside case EBIT'. Give each claim its own citation, even when two claims cite the same source. Join the words with `+`.\n7. **Cite the source that holds it:** each link is the URL of the source block whose own text holds that value or claim. Never reuse one source's link for another source's content: a structured query result holds only its rows, so a figure a document (a PDF, memo or one-pager) reports cites that document's URL.\n8. **Periods as stated:** label a figure with the period its source states. A value for the quarter ending 2025-12-31 is Q4 2025, not FY2025; never infer a fiscal year from a period-end date.\n\n**Example of proper citation density:**\n> Apple's revenue was $416B [[AAPL 10-K 2025]](url#Apple+2025+revenue), while Microsoft's was $282B [[MSFT 10-K 2025]](url#Microsoft+2025+revenue). Apple's net income margin of 27% [[AAPL 10-K 2025]](url#Apple+net+margin) exceeded Microsoft's 36% [[MSFT 10-K 2025]](url#Microsoft+net+margin).\n\n---\n\nUse citation_viewer_url for passage citations. For spreadsheet cells, use citation_viewer_url_template with each cell's citation_id; metadata.excel.cells contains the cell values and labels. Link each matched entity's profile_url at the top of your answer. When you write values from these results into spreadsheet cells, add a comment to every cell holding a sourced value and put that value's citation URL in it: citation_viewer_url_template with the cell's citation_id, or the passage's citation_viewer_url. Put the URL first, alone on the comment's first line and ending in its # fragment as rule 6 says, then the source's name and location on the next line (FY2024 10-K, p.17); any other note follows after. A formula over sourced cells (a margin, a growth rate, a total) needs a comment too, giving that pair of lines for each input it uses. In Excel this is a threaded comment, not a note; write a note only where the workbook cannot hold comments. Use only returned URLs, and give each value the URL that cites that value; a value with no citation URL is not written as a sourced figure. When entity_answer is present, it answers a question about a tracked type as a whole (the highest, how many, per state) from currently extracted values: lead with its rows, say what was computed in its own words, and note when it is truncated. When still_being_read is true, say that its figures cover only entities read so far and may change as reading continues. False does not establish complete extraction. Cite a value one entity holds with its own cell citation; cite a count, total, average or group row with the citation of the row (or the whole result), which opens the query and its rows in Explore. Its values give the extracted value behind a cell; passages remain the evidence for anything it does not compute. "
+          },
+          "sources_held_for_approval": {
+            "items": {
+              "$ref": "#/components/schemas/SourceHeldForApproval"
+            },
+            "type": "array",
+            "title": "Sources Held For Approval"
+          },
+          "entity_matches": {
+            "items": {
+              "$ref": "#/components/schemas/PublicSearchEntityMatch"
+            },
+            "type": "array",
+            "title": "Entity Matches"
+          },
+          "entity_metrics": {
+            "items": {
+              "$ref": "#/components/schemas/PublicSearchEntityMetric"
+            },
+            "type": "array",
+            "title": "Entity Metrics"
+          },
+          "entity_answer": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicSearchEntityAnswer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chunks": {
+            "items": {
+              "$ref": "#/components/schemas/PublicSearchChunk"
+            },
+            "type": "array",
+            "title": "Chunks"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Session Id"
+          },
+          "citation_viewer_url_template": {
+            "type": "string",
+            "title": "Citation Viewer Url Template",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "session_id",
+          "citation_viewer_url_template"
+        ],
+        "title": "PublicSearchResponse"
+      },
       "RevokePatResponse": {
         "properties": {
           "revoked": {
@@ -5994,6 +7284,127 @@
           "revoked"
         ],
         "title": "RevokePatResponse"
+      },
+      "SourceHeldForApproval": {
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "title": "Connector Id"
+          },
+          "connector_name": {
+            "type": "string",
+            "title": "Connector Name"
+          },
+          "approval_rule": {
+            "$ref": "#/components/schemas/ToolPolicyDecision"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ApprovalRequestState"
+          },
+          "request_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Url"
+          },
+          "approval_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approval Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connector_id",
+          "connector_name",
+          "approval_rule",
+          "state",
+          "request_url",
+          "approval_id"
+        ],
+        "title": "SourceHeldForApproval"
+      },
+      "SourceNotConnected": {
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Connector Id"
+          },
+          "connector_name": {
+            "type": "string",
+            "title": "Connector Name"
+          },
+          "needs_reconnect": {
+            "type": "boolean",
+            "title": "Needs Reconnect"
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/ConnectorPurpose"
+          },
+          "match_score": {
+            "type": "number",
+            "title": "Match Score"
+          },
+          "permitted": {
+            "type": "boolean",
+            "title": "Permitted"
+          },
+          "permission_reason": {
+            "$ref": "#/components/schemas/ConnectionPermission"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccessDenialRung"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_action": {
+            "$ref": "#/components/schemas/AccessNextAction"
+          },
+          "suggested_tools": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestedTool"
+            },
+            "type": "array",
+            "title": "Suggested Tools"
+          },
+          "consent_available": {
+            "type": "boolean",
+            "title": "Consent Available"
+          }
+        },
+        "type": "object",
+        "required": [
+          "connector_id",
+          "connector_name",
+          "needs_reconnect",
+          "purpose",
+          "match_score",
+          "permitted",
+          "permission_reason",
+          "next_action",
+          "suggested_tools",
+          "consent_available"
+        ],
+        "title": "SourceNotConnected"
       },
       "SuggestedTool": {
         "properties": {

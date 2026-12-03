@@ -16,7 +16,7 @@ Python 3.12 or later (`uv tool` and `pipx` fetch one if you need it).
 
 ```bash
 pacific profile add local --base-url http://localhost:5001 --use
-pacific profile add prod --base-url https://api.pacific.app
+pacific profile add prod --base-url https://api.pacific.app --mcp-url https://mcp.pacific.app
 pacific -p prod auth set-key            # paste an API key from the app
 pacific profile list                    # * marks the current profile
 pacific profile show                    # what this command would run as, and why
@@ -57,7 +57,7 @@ servers and `credentials.json` (mode 0600) the keys and sessions.
 pacific auth status                     # who the server says you are, your scopes
                                         # (asks with documents:read)
 curl -H "Authorization: Bearer $(pacific auth token)" "$URL/public/v1/documents"
-pacific auth logout                     # revokes a browser session at the server
+pacific auth logout                     # revokes the browser sessions (API and MCP)
 ```
 
 ## Uploading with policy metadata
@@ -67,10 +67,17 @@ pacific documents upload deck.pdf memo.docx \
   -l board -l refcode:r100 \
   -a deal_stage=diligence -a region=emea -a region=us \
   --wait                                # until each is searchable; prints its id
-pacific documents list                  # newest 50, with the labels policies match
+pacific documents upload *.pdf -l demo --skip-existing --wait   # safe to rerun
+pacific documents list                  # oldest 50, with the labels policies match
 pacific documents list --limit 200      # or --all, printed a page at a time
 pacific documents job JOB_ID
 ```
+
+`--skip-existing` reads the documents you can read once, skips a file already
+uploaded with the same name and labels, and stops before sending anything when
+a file's name is there with other labels (uploading would make a second copy).
+Attributes are not compared: the documents list does not return them. Skipped
+files are reported on stderr, so `--json` stays the jobs this run started.
 
 Labels are matched lower-cased as `resource.metadata.labels`; each `--attr`
 key as `resource.metadata.<key>` (a key given twice keeps both values). One
@@ -90,11 +97,22 @@ pacific policy attach board-readers group "Investment Committee"
 pacific policy attached user alice@acme.com
 pacific policy detach board-readers user alice@acme.com
 pacific policy me
+pacific policy simulate --as alice@acme.com                          # what she can search now
+pacific policy simulate --as alice@acme.com --candidate restrict.yaml # and after a change
 pacific policy access agent research_bot                # each connector's tools, and what the policies answer
 pacific policy access user alice@acme.com               # --json for the server's answer
 pacific policy calls --agent-id research_bot --outcome blocked   # call history, newest first
 pacific policy calls --user-id alice@acme.com --since 2026-11-25T10:00:00Z
 ```
+
+`simulate` judges documents for a person without writing anything: a sample of
+what you can read (or the ones named with `--document PRN`), each allowed or
+denied under the active policies and, with `--candidate`, under those plus
+PermissionPolicy files you have not applied yet, with the statements that
+decided it. `--action` picks the action judged (`document:Search` by default).
+It needs an organization administrator and `tools:read`, and refuses agent keys.
+Documents are shown by PRN: the documents list does not carry one, so the CLI
+cannot put file names beside them.
 
 A policy file is sent as written; the server validates it. A write whose
 `metadata.version` is not the latest is refused with the latest version;
@@ -117,6 +135,34 @@ it. Filter with `--agent-id`, `--user-id` (an id or an email), `--tool`,
 `--outcome` and `--since`; `--internal-tools hidden` leaves out the tools
 Pacific's own AI uses to run itself. A page with more after it prints the
 cursor to pass back with `--cursor`. `--json` prints the server's reply.
+
+## Searching, and acting as an agent
+
+```bash
+pacific search "board deck budget"                       # as you
+pacific auth login --mcp                                 # once: sign in to the MCP endpoint
+pacific agents list                                      # who you may act as
+pacific search "board deck budget" --as-agent demo_reader
+pacific search "board deck budget" --as-agent demo_reader --json   # files, best first
+```
+
+As you, `search` calls the public API's `/search/content` with the profile's
+key or browser session. As an agent, it calls the same search as the MCP tool
+`search_content`, through a separate sign-in to the profile's MCP endpoint
+(`--mcp-url`; `https://mcp.pacific.app` for Pacific's cloud), and the agent's
+rules decide what it finds. Approving that sign-in accepts the server's MCP
+terms of service, as connecting any MCP client does.
+
+A person's session acts as an agent one call at a time: each call names the
+agent in `pacific__acting_as`, and a call that names none runs as you. The CLI
+adds it to every call it makes with `--as-agent`, so none can leave it out.
+The first search as an agent (and the first after an approval lapses) prints
+an approval link and opens it; the CLI waits until you approve, up to
+`$PACIFIC_CLI_AGENT_APPROVAL_TIMEOUT` (ten minutes), then runs the search.
+Approvals are kept per MCP client: approving an agent for the CLI does not
+approve it for Claude Code. An agent is created with `pacific policy apply` on
+an `Agent` file; `--json` from `search` names the files that answered, best
+match first, which is what a script checks.
 
 ## Dummy users
 

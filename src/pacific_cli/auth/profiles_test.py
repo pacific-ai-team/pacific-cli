@@ -17,6 +17,7 @@ from pacific_cli.auth.types import (
     PacificCliOAuthClientId,
     PacificCliOAuthCredential,
     PacificCliProfileSource,
+    PacificCliSessionSlot,
 )
 
 LOCAL = "http://localhost:5001"
@@ -160,3 +161,40 @@ def test_a_base_url_must_be_an_origin(tmp_path: Path) -> None:
         _service(tmp_path).add("bad", base_url="api.pacific.app", make_current=True)
     with pytest.raises(ValidationError):
         _service(tmp_path).add("bad", base_url=f"{PROD}?x=1", make_current=True)
+
+
+def test_a_credentials_file_from_before_mcp_sign_ins_still_reads(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / PACIFIC_CLI_CREDENTIALS_FILE_NAME).write_text(
+        '{"profiles": {"prod": {"kind": "api_key", "api_key": "sk_live_x"}}}',
+        encoding="utf-8",
+    )
+
+    stored = _service(tmp_path).credentials()
+
+    assert stored.mcp_sessions == {}
+    assert isinstance(stored.profiles["prod"], PacificCliApiKeyCredential)
+
+
+def test_changing_the_api_credential_keeps_the_mcp_sign_in_and_removing_drops_both(
+    tmp_path: Path,
+) -> None:
+    profiles = _service(tmp_path)
+    profiles.add(
+        "prod", base_url=PROD, mcp_url="https://mcp.pacific.app/", make_current=True
+    )
+    profiles.save_session("prod", slot=PacificCliSessionSlot.MCP, session=_session())
+
+    profiles.save_credential(
+        "prod", credential=PacificCliApiKeyCredential(api_key=SecretStr("sk_live_x"))
+    )
+    profiles.clear_credential("prod")
+    kept = profiles.session("prod", slot=PacificCliSessionSlot.MCP)
+    resolved = profiles.resolve(None)
+    profiles.remove("prod")
+
+    assert kept == _session().model_copy(update={"expires_at": kept.expires_at})
+    assert resolved.mcp_url == "https://mcp.pacific.app", "normalized as a base URL"
+    assert resolved.mcp_session is not None
+    assert profiles.credentials().mcp_sessions == {}

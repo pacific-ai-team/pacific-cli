@@ -7,7 +7,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from click.testing import CliRunner
+from click.testing import CliRunner, Result
 from pydantic import SecretStr
 
 from pacific_cli.auth.config import PacificCliEnvironment, PacificCliSettings
@@ -19,7 +19,7 @@ BASE = "http://pacific.test"
 
 
 class FakeDocuments:
-    """``GET /public/v1/documents`` over ``size`` documents, newest first."""
+    """``GET /public/v1/documents`` over ``size`` documents, in the order the server pages them."""
 
     def __init__(self, size: int) -> None:
         self.corpus = list(range(size, 0, -1))
@@ -81,7 +81,7 @@ def _ids(output: str) -> list[int]:
     ]
 
 
-def test_without_a_limit_it_shows_the_newest_page_and_says_there_are_more(
+def test_without_a_limit_it_shows_the_first_page_and_says_there_are_more(
     tmp_path: Path,
 ) -> None:
     server = FakeDocuments(10_000)
@@ -221,3 +221,124 @@ def test_wait_json_stays_one_valid_array_when_an_upload_failed(tmp_path: Path) -
         ("job-b.pdf", "running"),
     ]
     assert "a.pdf" in result.stderr
+
+
+class FakeLibrary:
+    """Documents already uploaded, and the ingest routes, recording each file sent."""
+
+    def __init__(self, existing: list[tuple[int, str, list[str]]]) -> None:
+        self.existing = existing
+        self.calls: list[tuple[str, str]] = []
+        self.sent: list[str] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        self.calls.append((request.method, path))
+        if path == "/public/v1/documents":
+            return httpx.Response(
+                200,
+                json={
+                    "data": [
+                        {
+                            "document_id": document_id,
+                            "file_name": name,
+                            "source": "Upload",
+                            "metadata": {"labels": labels},
+                            "created_at": "2026-11-25T00:00:00Z",
+                            "updated_at": "2026-11-25T00:00:00Z",
+                        }
+                        for document_id, name, labels in self.existing
+                    ],
+                    "has_more": False,
+                    "next_cursor": "",
+                },
+            )
+        if path in ("/public/v1/ingest", "/public/v1/ingest/bulk"):
+            names = [
+                n.decode() for n in re.findall(rb'filename="([^"]+)"', request.read())
+            ]
+            self.sent.extend(names)
+            if path == "/public/v1/ingest":
+                return httpx.Response(202, json={"job_id": f"job-{names[0]}"})
+            return httpx.Response(
+                202,
+                json={"data": [{"file_name": n, "job_id": f"job-{n}"} for n in names]},
+            )
+        return httpx.Response(404, json={"detail": "Not Found"})
+
+
+def _upload_skipping(tmp_path: Path, library: FakeLibrary, *extra: str) -> Result:
+    files = []
+    for name in ("a.pdf", "b.pdf"):
+        path = tmp_path / name
+        path.write_bytes(b"%PDF-1.4")
+        files.append(str(path))
+    return CliRunner().invoke(
+        documents_group,
+        ["upload", *files, "-l", "Demo", "-l", "tier:general", *extra],
+        obj=_runtime(tmp_path / "config", FakeDocuments(0), handle=library.handle),
+    )
+
+
+def test_skip_existing_sends_only_the_files_not_already_uploaded(
+    tmp_path: Path,
+) -> None:
+    library = FakeLibrary([(11, "a.pdf", ["tier:general", "demo"])])
+
+    result = _upload_skipping(tmp_path, library, "--skip-existing")
+
+    assert result.exit_code == 0, result.output
+    assert library.sent == ["b.pdf"]
+    assert "Skipped a.pdf: already uploaded as document 11" in result.stderr
+    assert "job-b.pdf" in result.stdout
+
+
+def test_a_name_uploaded_with_other_labels_stops_everything(tmp_path: Path) -> None:
+    library = FakeLibrary([(11, "a.pdf", ["demo", "tier:restricted"])])
+
+    result = _upload_skipping(tmp_path, library, "--skip-existing")
+
+    assert result.exit_code == 1
+    assert library.sent == [], "nothing is sent, not even b.pdf"
+    assert "Nothing was uploaded" in result.stderr
+    assert "a.pdf: document 11 has labels ['demo', 'tier:restricted']" in result.stderr
+    assert "not ['demo', 'tier:general']" in result.stderr
+
+
+def test_everything_already_uploaded_sends_nothing_and_json_stays_an_array(
+    tmp_path: Path,
+) -> None:
+    library = FakeLibrary(
+        [
+            (11, "a.pdf", ["demo", "tier:general"]),
+            (12, "b.pdf", ["demo", "tier:general"]),
+        ]
+    )
+
+    result = _upload_skipping(tmp_path, library, "--skip-existing", "--json")
+
+    assert result.exit_code == 0, result.output
+    assert library.sent == []
+    assert json.loads(result.stdout) == []
+    assert "Nothing to upload." in result.stderr
+
+
+def test_attributes_are_said_not_to_be_compared(tmp_path: Path) -> None:
+    library = FakeLibrary([(11, "a.pdf", ["demo", "tier:general"])])
+
+    result = _upload_skipping(tmp_path, library, "-a", "region=emea", "--skip-existing")
+
+    assert result.exit_code == 0, result.output
+    assert "Attributes were not compared" in result.stderr
+
+
+def test_without_the_flag_nothing_is_listed_and_every_file_is_sent(
+    tmp_path: Path,
+) -> None:
+    library = FakeLibrary([(11, "a.pdf", ["demo", "tier:general"])])
+
+    result = _upload_skipping(tmp_path, library)
+
+    assert result.exit_code == 0, result.output
+    assert ("GET", "/public/v1/documents") not in library.calls
+    assert library.sent == ["a.pdf", "b.pdf"]

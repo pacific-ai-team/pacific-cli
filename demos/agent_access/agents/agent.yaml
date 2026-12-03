@@ -1,0 +1,32 @@
+# demo_reader: an agent that acts as the admin running the demo, which only
+# that admin may use, after approving it themselves, for a day.
+#
+# It holds no access of its own: an agent reaches only what an allowlist
+# grants it, and the demo-access policy (policies/) is that allowlist,
+# attached to it by demo.sh. Editing that policy is what changes what the
+# agent finds; this file does not change.
+#
+# {{ADMIN}} stands for that admin's Pacific user id (a UUID), which the server
+# requires here: `prn:user:<email>` is refused as unresolved. demo.sh replaces
+# every {{ADMIN}} with the id `pacific auth status` prints as `user` before it
+# applies this file. Creating an agent accepts the Pacific MCP terms, so it is
+# applied with --accept-mcp-terms.
+api_version: policy.pacific.app/v1alpha1
+kind: Agent
+metadata:
+  name: demo_reader
+  description: Agent access demo - searches the demo documents for the admin who runs it
+  change_note: Create demo_reader; what it may read comes from the demo-access policy
+spec:
+  credential_mode: delegated
+  acts_as: "prn:user:{{ADMIN}}"
+  trust:
+    statements:
+      - sid: DemoAdmin
+        description: The admin running the demo, once they approve it themselves, for a day
+        effect: allow
+        principals: ["prn:user:{{ADMIN}}"]
+        actions: ["agent:Assume"]
+        require:
+          step: self_approval
+          ttl_seconds: 86400
