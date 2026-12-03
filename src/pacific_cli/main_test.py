@@ -112,6 +112,16 @@ class FakePacific:
                     "statement_enforcement": [],
                 },
             )
+        if path == "/public/v1/policy/principals/me":
+            return httpx.Response(
+                200,
+                json={
+                    "principal": ALICE,
+                    "is_admin": True,
+                    "groups": [],
+                    "policies": {"items": []},
+                },
+            )
         if path == "/public/v1/policy/principals/user":
             query = request.url.params["q"]
             items = [ALICE] if query in (ALICE["email"], ALICE["name"]) else []

@@ -8,10 +8,11 @@ model to the schema of the same name in ``docs/api/public_api_openapi.json``.
 
 from __future__ import annotations
 
+from datetime import datetime
 from enum import StrEnum
-from typing import NewType
+from typing import Annotated, Literal, NewType
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
 
 #: A policy object's name; an agent's is its agent_id.
 PacificCliPolicyName = NewType("PacificCliPolicyName", str)
@@ -64,6 +65,17 @@ class PacificCliPrincipalKind(StrEnum):
     GROUP = "group"
     AGENT = "agent"
     SERVICE = "service"
+
+
+class PacificCliAccessKind(StrEnum):
+    """``PolicyEffectiveAccessKind``: who effective access is shown for."""
+
+    USER = "user"
+    AGENT = "agent"
+
+    @property
+    def principal(self) -> PacificCliPrincipalKind:
+        return PacificCliPrincipalKind(self.value)
 
 
 class PacificCliPolicyMetadata(BaseModel):
@@ -233,3 +245,218 @@ class PacificCliPolicyErrorBody(BaseModel):
         None, description="The latest version, on version_conflict"
     )
     references: list[str] | None = Field(None, description="What still uses the object")
+
+
+class PacificCliAccessRefusal(BaseModel):
+    """``PolicyAccessRefusal``: one identity of the call that did not allow it."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    identity: str = Field(..., description="user, agent or initiator")
+    outcome: str = Field(
+        ..., description="deny, not_granted, held, missing_pass or evaluation_error"
+    )
+    statements: list[str] = Field(
+        default_factory=list, description="policy/sid of each statement that decided"
+    )
+
+
+class PacificCliToolAccess(BaseModel):
+    """``PolicyToolAccessView``: one tool and what the policies answer a call to it."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    name: str = Field(..., description="The tool's name under its connector")
+    decision: str = Field(
+        ..., description="allowed, needs_approval, refused or not_judged"
+    )
+    steps: list[str] = Field(
+        default_factory=list, description="When needs_approval, what would allow it"
+    )
+    refused_by: list[PacificCliAccessRefusal] = Field(
+        default_factory=list, description="Each identity that did not allow it"
+    )
+
+
+class PacificCliConnectorAccess(BaseModel):
+    """``PolicyConnectorAccessView``: one connector's tools, by what they declare."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    connector_id: str = Field(..., description="The connector's id")
+    name: str = Field(..., description="Its display name")
+    connected: bool = Field(
+        ..., description="False when its tools need the person's own connection"
+    )
+    read: list[PacificCliToolAccess] = Field(
+        default_factory=list, description="Tools that declare they only read"
+    )
+    write: list[PacificCliToolAccess] = Field(
+        default_factory=list, description="Tools that declare they write"
+    )
+    destructive: list[PacificCliToolAccess] = Field(
+        default_factory=list, description="Tools that declare they delete or overwrite"
+    )
+    undeclared: list[PacificCliToolAccess] = Field(
+        default_factory=list, description="Tools that declare none of these"
+    )
+
+    def tools(self) -> list[tuple[str, PacificCliToolAccess]]:
+        """Each tool with what it declares: read, write, destructive or undeclared."""
+        return [
+            (declares, tool)
+            for declares, tools in (
+                ("read", self.read),
+                ("write", self.write),
+                ("destructive", self.destructive),
+                ("undeclared", self.undeclared),
+            )
+            for tool in tools
+        ]
+
+
+class PacificCliEffectiveAccess(BaseModel):
+    """``PolicyEffectiveAccess``: what a person or an agent can do with each connector's tools."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    kind: PacificCliAccessKind = Field(..., description="user or agent")
+    id: str = Field(..., description="The user's id, or the agent's agent_id")
+    acting_user_id: str = Field(..., description="Whose access the tools run under")
+    initiator_user_id: str | None = Field(
+        None, description="For an agent: the person starting its calls"
+    )
+    enforced: bool = Field(
+        ..., description="False: decisions say what the policies would answer"
+    )
+    policy_revision: int | None = Field(
+        ..., description="The revision the decisions were computed at"
+    )
+    connectors: list[PacificCliConnectorAccess] = Field(
+        default_factory=list, description="Every connector of the organization"
+    )
+
+
+class PacificCliCallOutcome(StrEnum):
+    """``PolicyCallOutcome``: how a call ended."""
+
+    ALLOWED = "allowed"
+    BLOCKED = "blocked"
+    FAILED = "failed"
+
+
+class PacificCliCallInternalTools(StrEnum):
+    """``PolicyCallInternalTools``: whether call history keeps Pacific's own AI's internal tools."""
+
+    SHOWN = "shown"
+    HIDDEN = "hidden"
+
+
+class PacificCliCallQuery(BaseModel):
+    """The query of ``GET /policy/calls``, each field named as the route names it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    user_id: str | None = Field(None, description="The person's id, or their email")
+    agent_id: str | None = Field(None, description="The agent's agent_id")
+    tool: str | None = Field(None, description="The tool, e.g. <connector>__<tool>")
+    outcome: PacificCliCallOutcome | None = Field(None, description="How calls ended")
+    since: str | None = Field(None, description="Calls at or after this time")
+    internal_tools: PacificCliCallInternalTools | None = Field(
+        None, description="hidden leaves out Pacific's own AI's internal tools"
+    )
+    limit: int | None = Field(None, description="Calls per page")
+    cursor: str | None = Field(None, description="The page to continue from")
+
+
+class PacificCliCallStatement(BaseModel):
+    """``PolicyCallDecidingStatement``: a statement that decided a call."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    policy: str = Field(..., description="The policy's name")
+    statement: str = Field(..., description="The statement's sid")
+
+
+class PacificCliCallRequest(BaseModel):
+    """``PolicyCallRequest``: the API request an API call row records."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    method: str = Field(..., description="The HTTP method")
+    route: str = Field(..., description="The route called")
+    status_code: int = Field(..., description="The status it answered")
+    refusal_reason: str | None = Field(None, description="Why it was refused")
+    refusal_message: str | None = Field(None, description="The refusal's message")
+
+
+class PacificCliCallRecord(BaseModel):
+    """What every call history row carries: when, how it ended, and who made it."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    call_id: str = Field(..., description="The row's id")
+    at: datetime = Field(..., description="When the call was made")
+    outcome: str = Field(..., description="allowed, blocked or failed")
+    allowed_by: str | None = Field(
+        ..., description="policy, approval or own_access, when allowed"
+    )
+    user_id: str | None = Field(None, description="Whose access the call ran under")
+    user_name: str | None = Field(None, description="That person's name")
+    agent_id: str | None = Field(None, description="The agent that made it, if any")
+
+
+class PacificCliToolCallRecord(PacificCliCallRecord):
+    """``PolicyToolCallRecord``: a tool call, with the decision and what decided it."""
+
+    kind: Literal["tool_call"] = "tool_call"
+    tool: str = Field(..., description="The tool, as named in the call")
+    decision: str = Field(..., description="The decision code, e.g. BLOCKED_BY_POLICY")
+    deciding_statements: list[PacificCliCallStatement] = Field(default_factory=list)
+
+
+class PacificCliApiCallRecord(PacificCliCallRecord):
+    """``PolicyApiCallRecord``: a call to Pacific's API."""
+
+    kind: Literal["api_call"] = "api_call"
+    request: PacificCliCallRequest = Field(
+        ..., description="The request and its answer"
+    )
+
+
+class PacificCliOtherCallRecord(PacificCliCallRecord):
+    """A row of a kind the CLI does not know yet, printed by its common fields."""
+
+    kind: str = "unknown"
+
+
+#: The record kinds the CLI reads field by field; any other kind reads as an other record.
+PACIFIC_CLI_CALL_KINDS: dict[str, type[PacificCliCallRecord]] = {
+    "tool_call": PacificCliToolCallRecord,
+    "api_call": PacificCliApiCallRecord,
+}
+_OTHER_CALL = "other"
+
+
+def _call_kind(row: object) -> str:
+    kind = row.get("kind") if isinstance(row, dict) else getattr(row, "kind", None)
+    return kind if kind in PACIFIC_CLI_CALL_KINDS else _OTHER_CALL
+
+
+PacificCliAnyCallRecord = Annotated[
+    Annotated[PacificCliToolCallRecord, Tag("tool_call")]
+    | Annotated[PacificCliApiCallRecord, Tag("api_call")]
+    | Annotated[PacificCliOtherCallRecord, Tag(_OTHER_CALL)],
+    Discriminator(_call_kind),
+]
+
+
+class PacificCliCallPage(BaseModel):
+    """``PolicyCallPage``: one page of call history, newest first."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    items: list[PacificCliAnyCallRecord] = Field(
+        ..., description="The calls on this page"
+    )
+    next_cursor: str | None = Field(None, description="The next page's cursor")

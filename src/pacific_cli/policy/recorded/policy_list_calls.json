@@ -1,0 +1,214 @@
+{
+  "operationId": "policy_list_calls",
+  "method": "GET",
+  "path": "/public/v1/policy/calls",
+  "examples": [
+    {
+      "name": "Blocked calls of one agent",
+      "request": {
+        "query": {
+          "agent_id": "clerk",
+          "outcome": "blocked"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "items": [
+            {
+              "call_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e20",
+              "at": "2026-11-25T10:02:00Z",
+              "outcome": "blocked",
+              "allowed_by": null,
+              "request_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e40",
+              "user_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e01",
+              "user_name": "Ada Okafor",
+              "agent_identity_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e05",
+              "agent_id": "clerk",
+              "agent_name": "Clerk",
+              "initiated_by_user_id": null,
+              "kind": "tool_call",
+              "tool": "access-playground-drive__delete_file",
+              "connector": "access-playground-drive",
+              "route": null,
+              "arguments": {
+                "file_id": "finance/q3-forecast.pdf"
+              },
+              "decision": "BLOCKED_BY_POLICY",
+              "deciding_statements": [
+                {
+                  "policy": "agents-read-only",
+                  "statement": "NoDeletes"
+                }
+              ],
+              "policy_revision": 12,
+              "approval": null,
+              "pending_approval_id": null,
+              "client_name": "claude-code"
+            }
+          ],
+          "next_cursor": null
+        },
+        "varies": [
+          "items[].call_id",
+          "items[].at",
+          "items[].user_id",
+          "items[].agent_identity_id",
+          "items[].request_id"
+        ]
+      }
+    },
+    {
+      "name": "What allowed or blocked one agent's calls",
+      "request": {
+        "query": {
+          "agent_id": "clerk"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "items": [
+            {
+              "call_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e20",
+              "at": "2026-11-25T10:02:00Z",
+              "outcome": "blocked",
+              "allowed_by": null,
+              "request_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e40",
+              "user_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e01",
+              "user_name": "Ada Okafor",
+              "agent_identity_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e05",
+              "agent_id": "clerk",
+              "agent_name": "Clerk",
+              "initiated_by_user_id": null,
+              "kind": "tool_call",
+              "tool": "access-playground-drive__delete_file",
+              "connector": "access-playground-drive",
+              "route": null,
+              "arguments": {
+                "file_id": "finance/q3-forecast.pdf"
+              },
+              "decision": "BLOCKED_BY_POLICY",
+              "deciding_statements": [
+                {
+                  "policy": "agents-read-only",
+                  "statement": "NoDeletes"
+                }
+              ],
+              "policy_revision": 12,
+              "approval": null,
+              "pending_approval_id": null,
+              "client_name": "claude-code"
+            },
+            {
+              "call_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e21",
+              "at": "2026-11-25T10:01:00Z",
+              "outcome": "allowed",
+              "allowed_by": "policy",
+              "request_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e43",
+              "user_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e01",
+              "user_name": "Ada Okafor",
+              "agent_identity_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e05",
+              "agent_id": "clerk",
+              "agent_name": "Clerk",
+              "initiated_by_user_id": null,
+              "kind": "tool_call",
+              "tool": "access-playground-drive__read_file",
+              "connector": "access-playground-drive",
+              "route": null,
+              "arguments": {
+                "file_id": "finance/q3-forecast.pdf"
+              },
+              "decision": "ALLOWED",
+              "deciding_statements": [
+                {
+                  "policy": "agents-read-only",
+                  "statement": "DriveReads"
+                }
+              ],
+              "policy_revision": 12,
+              "approval": null,
+              "pending_approval_id": null,
+              "client_name": "claude-code"
+            }
+          ],
+          "next_cursor": null
+        },
+        "varies": [
+          "items[].call_id",
+          "items[].at",
+          "items[].user_id",
+          "items[].agent_identity_id",
+          "items[].request_id"
+        ]
+      }
+    },
+    {
+      "name": "API calls made with your key",
+      "request": {
+        "query": {
+          "user_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e01",
+          "since": "2026-11-25T10:00:00Z"
+        }
+      },
+      "response": {
+        "status": 200,
+        "json": {
+          "items": [
+            {
+              "call_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e31",
+              "at": "2026-11-25T10:05:00Z",
+              "outcome": "allowed",
+              "allowed_by": "own_access",
+              "request_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e41",
+              "user_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e01",
+              "user_name": "Ada Okafor",
+              "agent_identity_id": null,
+              "agent_id": null,
+              "agent_name": null,
+              "initiated_by_user_id": null,
+              "kind": "api_call",
+              "request": {
+                "method": "PUT",
+                "route": "/public/v1/policy/principals/agent/clerk/policies/agents-read-only",
+                "status_code": 200,
+                "credential_kind": "pat",
+                "refusal_reason": null,
+                "refusal_message": null
+              }
+            },
+            {
+              "call_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e30",
+              "at": "2026-11-25T10:04:00Z",
+              "outcome": "blocked",
+              "allowed_by": null,
+              "request_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e42",
+              "user_id": "0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e01",
+              "user_name": "Ada Okafor",
+              "agent_identity_id": null,
+              "agent_id": null,
+              "agent_name": null,
+              "initiated_by_user_id": null,
+              "kind": "api_call",
+              "request": {
+                "method": "PUT",
+                "route": "/public/v1/policy/permission-policies/agents-read-only",
+                "status_code": 422,
+                "credential_kind": "pat",
+                "refusal_reason": "validation_failed",
+                "refusal_message": "The policy did not validate: statement NoDeletes names no action."
+              }
+            }
+          ],
+          "next_cursor": null
+        },
+        "varies": [
+          "items[].call_id",
+          "items[].at",
+          "items[].user_id",
+          "items[].request_id"
+        ]
+      }
+    }
+  ]
+}

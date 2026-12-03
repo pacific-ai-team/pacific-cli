@@ -22,6 +22,8 @@ from pacific_cli.auth.types import PacificCliApiError, PacificCliError
 from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_API_OFF_HINT,
     PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT,
+    PACIFIC_CLI_POLICY_CALLS_PATH,
+    PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT,
     PACIFIC_CLI_POLICY_MCP_TOS_HINT,
     PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED,
     PACIFIC_CLI_POLICY_ME_PATH,
@@ -32,8 +34,10 @@ from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_YAML_SUFFIXES,
 )
 from pacific_cli.policy.types import (
+    PacificCliAccessKind,
     PacificCliAttachment,
     PacificCliAttachmentList,
+    PacificCliCallQuery,
     PacificCliDeleted,
     PacificCliDetached,
     PacificCliPolicyErrorBody,
@@ -198,6 +202,11 @@ class PacificCliPolicyService:
             if principal.name.casefold() == wanted
             or (principal.email is not None and principal.email.casefold() == wanted)
         ]
+        if not matches and kind is PacificCliPrincipalKind.USER:
+            # The search matches emails for administrators only; a member's own email is in me.
+            caller = self.me().principal
+            if caller.email is not None and caller.email.casefold() == wanted:
+                matches = [caller]
         if len(matches) != 1:
             found = "no" if not matches else f"{len(matches)}"
             raise PacificCliError(
@@ -240,6 +249,31 @@ class PacificCliPolicyService:
             method=HTTPMethod.DELETE,
             path=self._attachment_path(kind, principal_id=principal_id, policy=policy),
         )
+
+    def effective_access(
+        self, kind: PacificCliAccessKind, *, principal_id: PacificCliPrincipalId
+    ) -> JsonValue:
+        """What a person, or an agent you may act as, can do with each connector's tools, as the server answers it."""
+        base = self._principal_path(kind.principal, principal_id=principal_id)
+        return self._get_json(f"{base}/{PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT}")
+
+    def calls(self, query: PacificCliCallQuery) -> JsonValue:
+        """One page of the organization's call history, as the server answers it."""
+        params = query.model_dump(mode="json", exclude_none=True)
+        if query.user_id is not None:
+            params["user_id"] = self.principal_id(
+                PacificCliPrincipalKind.USER, reference=query.user_id
+            )
+        return self._get_json(PACIFIC_CLI_POLICY_CALLS_PATH, params=params)
+
+    def _get_json(
+        self, path: str, *, params: PacificCliQueryParams | None = None
+    ) -> JsonValue:
+        try:
+            response = self._client.request(HTTPMethod.GET, path=path, params=params)
+        except PacificCliApiError as exc:
+            raise self._refusal(exc) from exc
+        return _JSON.validate_json(response.content)
 
     def _existing(
         self, kind: PacificCliPolicyKind, *, name: PacificCliPolicyName
@@ -322,13 +356,19 @@ class PacificCliPolicyService:
         return f"{PACIFIC_CLI_POLICY_PATH}/{kind.value}/{quote(name, safe='')}"
 
     @staticmethod
-    def _attachments_path(
+    def _principal_path(
         kind: PacificCliPrincipalKind, *, principal_id: PacificCliPrincipalId
     ) -> str:
         return (
             f"{PACIFIC_CLI_POLICY_PRINCIPALS_PATH}/{kind.value}/"
-            f"{quote(principal_id, safe='')}/{PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT}"
+            f"{quote(principal_id, safe='')}"
         )
+
+    def _attachments_path(
+        self, kind: PacificCliPrincipalKind, *, principal_id: PacificCliPrincipalId
+    ) -> str:
+        base = self._principal_path(kind, principal_id=principal_id)
+        return f"{base}/{PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT}"
 
     def _attachment_path(
         self,
