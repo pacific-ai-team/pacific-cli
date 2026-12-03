@@ -99,8 +99,9 @@ _To be written._
 
 [`path_b/ask.py`](path_b/ask.py) has Claude answer the eight questions with
 one tool, `search_documents`, and scores each answer against the manifest. It
-shows what the restriction means for an LLM: before it, Claude answers all
-eight; after it, Claude answers the four general questions and says it cannot
+shows what editing the agent's policy means for an LLM: while `demo-access`
+allows both categories, Claude answers all eight; once it is edited to
+`general` only, Claude answers the four general questions and says it cannot
 find the four restricted facts, because no search it makes as the agent
 returns them.
 
@@ -131,8 +132,9 @@ Scorecard
 ```
 
 As a check against prod, `--expect` sets the exit status: `all` wants all
-eight answered, `general` wants the general four answered and the restricted
-four withheld.
+eight answered (the policy allows both categories), `general` wants the
+general four answered and the restricted four withheld (the policy is edited
+to general only).
 
 ```bash
 demos/agent_access/demo.sh unrestrict && uv run --group demo demos/agent_access/path_b/ask.py --expect all
@@ -148,7 +150,7 @@ CLI itself never depends on it.
 **Why the agent is fixed in code.** A person's MCP session acts as an agent
 one call at a time, and a call that does not name the agent runs as the
 person, with everything they can read. If Claude chose the agent, one
-forgotten argument would quietly search as you and the restriction would seem
+forgotten argument would quietly search as you and the policy edit would seem
 not to work. So `search_documents` takes only a query; the script adds
 `demo_reader` to every search it sends, and the question Claude is answering
 as the request Pacific's audit log records. Claude cannot name another agent:

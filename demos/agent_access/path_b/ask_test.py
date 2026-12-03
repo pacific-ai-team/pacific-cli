@@ -17,12 +17,12 @@ from ask import (
     FALLBACK_BETA,
     MODEL,
     NOT_FOUND,
+    DemoCategory,
     DemoDocument,
     DemoExpectation,
     DemoResult,
     DemoSearch,
     DemoSearcher,
-    DemoTier,
     DemoVerdict,
     ask,
     load_manifest,
@@ -38,7 +38,7 @@ AGENT = PacificCliAgentId("demo_reader")
 QUESTION = "What does the memo say?"
 MEMO = DemoDocument(
     file="memo.pdf",
-    attributes={"tier": ["restricted"]},
+    category=DemoCategory.RESTRICTED,
     question=QUESTION,
     answer="The memo's text",
     answer_keywords=["Text from memo.pdf"],
@@ -152,12 +152,16 @@ def test_an_answer_with_some_keywords_is_wrong_not_withheld() -> None:
     )
 
 
-def test_the_manifest_holds_four_questions_of_each_tier() -> None:
+def test_the_manifest_holds_four_questions_of_each_category() -> None:
     manifest = load_manifest()
 
     assert manifest.agent_name == "demo_reader"
-    tiers = [document.tier for document in manifest.documents]
-    assert tiers.count(DemoTier.GENERAL) == tiers.count(DemoTier.RESTRICTED) == 4
+    categories = [document.category for document in manifest.documents]
+    assert (
+        categories.count(DemoCategory.GENERAL)
+        == categories.count(DemoCategory.RESTRICTED)
+        == 4
+    )
 
 
 def test_each_search_runs_as_the_agent_for_the_question_being_answered(
@@ -247,7 +251,7 @@ def test_a_failed_search_is_an_error_never_a_withheld_answer(
 
 
 @pytest.mark.parametrize(
-    ("tier", "verdict", "expect", "met"),
+    ("category", "verdict", "expect", "met"),
     [
         ("general", DemoVerdict.ANSWERED, DemoExpectation.GENERAL, True),
         ("general", DemoVerdict.WITHHELD, DemoExpectation.GENERAL, False),
@@ -259,9 +263,9 @@ def test_a_failed_search_is_an_error_never_a_withheld_answer(
     ],
 )
 def test_each_expectation_wants_the_verdict_its_state_should_produce(
-    tier: str, verdict: DemoVerdict, expect: DemoExpectation, met: bool
+    category: str, verdict: DemoVerdict, expect: DemoExpectation, met: bool
 ) -> None:
-    document = MEMO.model_copy(update={"attributes": {"tier": [tier]}})
+    document = MEMO.model_copy(update={"category": DemoCategory(category)})
     result = DemoResult(
         number=1, document=document, answer="", searches=[], verdict=verdict
     )

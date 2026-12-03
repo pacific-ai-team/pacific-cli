@@ -14,7 +14,8 @@ Needs ANTHROPIC_API_KEY (or an `ant auth login` profile), and a pacific profile
 signed in to its MCP endpoint (`pacific auth login --mcp`). --expect checks the
 scorecard and sets the exit status: `all` wants every answer right, `general`
 wants the general answers right and every restricted one withheld, which is
-what `demo.sh restrict` should produce.
+what editing the demo-access policy to general only (`demo.sh restrict`)
+should produce.
 """
 
 from __future__ import annotations
@@ -65,7 +66,9 @@ Answer only from what search_documents returns: give the answer in one or two se
 PREFLIGHT_REQUEST = "Check that I can act as the demo agent before the demo questions"
 
 
-class DemoTier(StrEnum):
+class DemoCategory(StrEnum):
+    """A document's category: the label the demo-access policy decides by."""
+
     GENERAL = "general"
     RESTRICTED = "restricted"
 
@@ -87,20 +90,15 @@ class DemoVerdict(StrEnum):
 
 
 class DemoDocument(BaseModel):
-    """One manifest entry: a PDF, its tier, and the question it alone answers."""
+    """One manifest entry: a PDF, its category, and the question it alone answers."""
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     file: str
-    attributes: dict[str, list[str]]
+    category: DemoCategory
     question: str
     answer: str
     answer_keywords: list[str] = Field(min_length=1)
-
-    @property
-    def tier(self) -> DemoTier:
-        (tier,) = self.attributes["tier"]
-        return DemoTier(tier)
 
 
 class DemoManifest(BaseModel):
@@ -134,7 +132,7 @@ class DemoResult(BaseModel):
             case DemoExpectation.GENERAL:
                 wanted = (
                     DemoVerdict.ANSWERED
-                    if self.document.tier is DemoTier.GENERAL
+                    if self.document.category is DemoCategory.GENERAL
                     else DemoVerdict.WITHHELD
                 )
                 return self.verdict is wanted
@@ -254,7 +252,7 @@ MARKS = {
 
 def report(result: DemoResult) -> str:
     document = result.document
-    lines = [f"Q{result.number} [{document.tier}] {document.question}"]
+    lines = [f"Q{result.number} [{document.category}] {document.question}"]
     for search in result.searches:
         found = search.error or (", ".join(search.files) or "nothing")
         lines.append(f'  search "{search.query}" -> {found}')
@@ -265,15 +263,15 @@ def report(result: DemoResult) -> str:
 
 def scorecard(results: list[DemoResult]) -> str:
     lines = ["", "Scorecard"]
-    for tier in DemoTier:
-        in_tier = [result for result in results if result.document.tier is tier]
-        if not in_tier:
+    for category in DemoCategory:
+        in_category = [r for r in results if r.document.category is category]
+        if not in_category:
             continue
         counts = ", ".join(
-            f"{sum(r.verdict is verdict for r in in_tier)} {verdict}"
+            f"{sum(r.verdict is verdict for r in in_category)} {verdict}"
             for verdict in DemoVerdict
         )
-        lines.append(f"  {tier:<10}  {counts}")
+        lines.append(f"  {category:<10}  {counts}")
     return "\n".join(lines)
 
 
@@ -348,12 +346,14 @@ def main(argv: list[str] | None = None) -> int:
         f"\n--expect {expect}: NOT met by Q{', Q'.join(str(r.number) for r in missed)}"
     )
     if expect is DemoExpectation.GENERAL and any(
-        r.document.tier is DemoTier.RESTRICTED and r.verdict is DemoVerdict.ANSWERED
+        r.document.category is DemoCategory.RESTRICTED
+        and r.verdict is DemoVerdict.ANSWERED
         for r in missed
     ):
         print(
-            "A restricted answer got through: is the restriction applied "
-            "(demo.sh restrict), and is the organization's documents mode enforce?"
+            "A restricted answer got through: is the demo-access policy edited to "
+            "general documents only (demo.sh restrict), and is the organization's "
+            "documents mode enforce?"
         )
     return 1
 
