@@ -23,6 +23,7 @@ from pacific_cli.documents.config import (
     PACIFIC_CLI_BULK_INGEST_FILES_FIELD,
     PACIFIC_CLI_BULK_INGEST_PATH,
     PACIFIC_CLI_DOCUMENTS_PATH,
+    PACIFIC_CLI_GATEWAY_TIMEOUTS,
     PACIFIC_CLI_INGEST_FILE_FIELD,
     PACIFIC_CLI_INGEST_METADATA_FIELD,
     PACIFIC_CLI_INGEST_PATH,
@@ -162,10 +163,22 @@ class PacificCliDocumentService:
         """
         wanted = {path.name for path in paths}
         by_name: dict[str, list[PacificCliDocument]] = {}
-        for page in self.document_pages(limit=None):
-            for document in page.data:
-                if document.file_name in wanted:
-                    by_name.setdefault(document.file_name, []).append(document)
+        try:
+            for page in self.document_pages(limit=None):
+                for document in page.data:
+                    if document.file_name in wanted:
+                        by_name.setdefault(document.file_name, []).append(document)
+        except PacificCliApiError as exc:
+            if exc.status_code not in PACIFIC_CLI_GATEWAY_TIMEOUTS:
+                raise
+            raise PacificCliApiError(
+                f"{exc.message}\n--skip-existing reads every document you can read to "
+                "find copies, and the server did not finish listing them. Nothing was "
+                "uploaded. In an organization this large, upload without "
+                "--skip-existing (a rerun then makes copies).",
+                status_code=exc.status_code,
+                body=exc.body,
+            ) from exc
         labels = sorted(set(metadata.labels))
         to_upload: list[Path] = []
         skipped: list[PacificCliSkippedUpload] = []

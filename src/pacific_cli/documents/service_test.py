@@ -12,6 +12,7 @@ from pacific_cli.auth.config import PacificCliEnvironment, PacificCliSettings
 from pacific_cli.auth.oauth import PacificCliOAuthService
 from pacific_cli.auth.profiles import PacificCliProfileService
 from pacific_cli.auth.types import (
+    PacificCliApiError,
     PacificCliApiKeyCredential,
     PacificCliError,
     PacificCliProfileSource,
@@ -38,6 +39,8 @@ class FakeIngest:
         self.job_polls: dict[str, int] = {}
         self.corpus = [1, 2, 3, 4, 5]
         self.page_sizes: list[int] = []
+        #: A listing too slow for the proxy in front of the server.
+        self.list_times_out = False
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
@@ -86,6 +89,12 @@ class FakeIngest:
                     "stage": stage,
                     "resource_id": 7,
                 },
+            )
+        if path == "/public/v1/documents" and self.list_times_out:
+            return httpx.Response(
+                524,
+                text="<html><head><title>524: A timeout occurred</title></head></html>",
+                headers={"content-type": "text/html"},
             )
         if path == "/public/v1/documents":
             # Pages through ``corpus`` as the route does: at most ``limit`` a page,
@@ -322,3 +331,24 @@ def test_a_limit_asks_for_no_more_than_it_shows_and_says_more_exist(
 
     assert _listed(service.document_pages(limit=3)) == ([1, 2, 3], True)
     assert ingest.page_sizes == [2, 1], "never a full page past the limit"
+
+
+def test_a_listing_too_slow_for_the_proxy_stops_skip_existing_before_any_upload(
+    ingest: FakeIngest, tmp_path: Path
+) -> None:
+    ingest.list_times_out = True
+    deck = tmp_path / "deck.pdf"
+    deck.write_bytes(b"%PDF-1.4")
+
+    service = _service(ingest, tmp_path)
+
+    with pytest.raises(PacificCliApiError) as refused:
+        service.skip_existing(
+            [deck], metadata=service.metadata(labels=["board"], attributes=[])
+        )
+
+    assert refused.value.message.startswith(
+        "524 from GET /public/v1/documents: 524: A timeout occurred"
+    )
+    assert "Nothing was uploaded" in refused.value.message
+    assert [path for path, _ in ingest.calls] == ["/public/v1/documents"]
