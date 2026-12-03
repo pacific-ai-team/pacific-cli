@@ -67,10 +67,10 @@ from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_VERSION_CONFLICT,
 )
 from pacific_cli.policy.types import (
+    PACIFIC_CLI_CALL_KINDS,
     PacificCliAccessKind,
     PacificCliAttachment,
     PacificCliAttachmentList,
-    PACIFIC_CLI_CALL_KINDS,
     PacificCliCallInternalTools,
     PacificCliCallOutcome,
     PacificCliCallPage,
