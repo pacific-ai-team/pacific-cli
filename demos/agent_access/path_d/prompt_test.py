@@ -31,6 +31,11 @@ def test_the_prompt_asks_the_manifests_questions_in_order() -> None:
     ]
 
 
+def test_the_prompt_names_the_policy_the_restriction_edits() -> None:
+    assert f"`{MANIFEST['policy_name']}` policy" in PROMPT
+    assert "labelled `general`" in PROMPT
+
+
 def test_the_prompt_requires_both_arguments_on_every_search() -> None:
     assert f'`pacific__acting_as`: `"{MANIFEST["agent_name"]}"`' in PROMPT
     assert "`pacific__original_user_query`: the question, word for word" in PROMPT

@@ -1,8 +1,8 @@
 """The Path C skill (``.claude/skills/agent-demo``) asks what the manifest asks, as the agent it names.
 
 Claude Code reads the skill; nothing here can run it. These checks keep it in
-step with the files it points at: the agent, the two arguments every search
-must carry, and the demo.sh steps it runs.
+step with the files it points at: the agent, the policy it edits, the two
+arguments every search must carry, and the demo.sh steps it runs.
 """
 
 import re
@@ -48,5 +48,17 @@ def test_each_demo_step_the_skill_runs_exists() -> None:
         re.search(r"^  (.+)\) \"\$1\" ;;$", DEMO, re.MULTILINE).group(1).split(" | ")
     )
 
-    assert steps == {"check", "setup", "restrict", "unrestrict"}
+    assert steps == {"check", "setup", "list", "restrict", "unrestrict"}
     assert steps <= offered
+
+
+def test_the_skill_shows_the_policy_it_edits_and_the_category_of_each_row() -> None:
+    policy = MANIFEST["policy_name"]
+    assert SKILL.count(f"`pacific policy get {policy}`") == 2, (
+        "before and after the edit"
+    )
+    assert "| # | category | question |" in SKILL
+    assert {document["category"] for document in MANIFEST["documents"]} == {
+        "general",
+        "restricted",
+    }

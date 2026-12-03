@@ -2,9 +2,13 @@
 
 Paste everything below the line into Claude Desktop, claude.ai or another MCP
 client connected to Pacific's MCP server (`https://mcp.pacific.app`). Run
-`demos/agent_access/demo.sh setup` in a terminal first. Paste it once before
-`demos/agent_access/demo.sh restrict` and once after, then compare the two
-tables.
+`demos/agent_access/demo.sh setup` in a terminal first; it creates demo_reader
+and the `demo-access` policy that decides what it reads, every document
+labelled `agent-demo`. Paste the prompt once, then run
+`demos/agent_access/demo.sh restrict`, which edits `demo-access` to allow only
+the documents also labelled `general`, and paste it again into a new
+conversation. Compare the two tables: the four `restricted` questions should
+go unanswered the second time.
 
 ---
 

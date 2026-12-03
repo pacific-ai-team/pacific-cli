@@ -112,10 +112,13 @@ cd pacific-cli && claude          # start Claude Code in this repository
 ```
 
 Then type `/agent-demo`. It checks you are signed in (`demo.sh check`), runs
-`demo.sh setup`, asks the eight questions as `demo_reader`, runs
-`demo.sh restrict`, asks them again, and prints a before-and-after table with a
-summary line. Expect 8 of 8 before; after, the 4 general questions answered and
-the 4 restricted ones withheld.
+`demo.sh setup`, shows the eight files with their category labels
+(`demo.sh list`) and the `demo-access` policy (`pacific policy get
+demo-access`), and asks the eight questions as `demo_reader`. Then it edits the
+policy with `demo.sh restrict`, shows the edited statement next to the old one,
+asks the questions again, and prints a before-and-after table by category with
+a summary line. Expect 8 of 8 before; after, the 4 general questions answered
+and the 4 restricted ones withheld.
 
 The first search as `demo_reader` asks you to approve it. Depending on your
 Claude Code version, it shows a dialog offering to open the link, or prints the
@@ -136,10 +139,13 @@ Claude Desktop, claude.ai or any MCP client that signs in with OAuth: add
 Pacific's MCP server (`https://mcp.pacific.app`; on claude.ai and Claude
 Desktop, as a custom connector) and sign in. Run `demo.sh setup` in a terminal,
 paste [`path_d/prompt.md`](path_d/prompt.md) into a new conversation, then run
-`demo.sh restrict` and paste it again into a fresh one. The prompt asks the
-eight questions as `demo_reader` and ends with a table that names the
+`demo.sh restrict`, which edits the `demo-access` policy to allow only the
+documents labelled `general` (`pacific policy get demo-access` shows the
+change), and paste the prompt again into a fresh one. The prompt asks the eight
+questions as `demo_reader` and ends with a table that names the
 `pacific__acting_as` value each call sent. Compare the two tables with the
-manifest's expected answers.
+manifest's expected answers: the `restricted` questions go unanswered the
+second time.
 
 Every client keeps its own approval, so expect one approval link per client.
 As in Path C, the identity rides on the model passing `pacific__acting_as` on

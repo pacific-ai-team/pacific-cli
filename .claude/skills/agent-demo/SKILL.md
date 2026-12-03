@@ -1,14 +1,16 @@
 ---
 name: agent-demo
-description: Runs Pacific's agent access demo in the user's organization - uploads the demo PDFs, creates the demo_reader agent, asks the eight demo questions as demo_reader through Pacific's MCP server, restricts the agent, and asks them again. Use when the user asks to run the agent demo or the agent access demo.
+description: Runs Pacific's agent access demo in the user's organization - uploads the demo PDFs, creates the demo_reader agent and its demo-access policy, asks the eight demo questions as demo_reader through Pacific's MCP server, edits the policy to allow only the general documents, and asks them again. Use when the user asks to run the agent demo or the agent access demo.
 disable-model-invocation: true
-allowed-tools: Bash(demos/agent_access/demo.sh *) mcp__pacific__search_content mcp__pacific__wait_for_agent_approval
+allowed-tools: Bash(demos/agent_access/demo.sh *) Bash(pacific policy get *) mcp__pacific__search_content mcp__pacific__wait_for_agent_approval
 ---
 
 # Agent access demo
 
-Show that an administrator's restriction on a Pacific agent changes what the
-agent can find. Run the steps in order. Report each step in a line or two;
+Show that editing the policy attached to a Pacific agent changes what the
+agent can find. demo_reader reads what the `demo-access` allowlist grants it:
+first every document labelled `agent-demo`, then, after the edit, only those
+also labelled `general`. Run the steps in order. Report each step in a line or two;
 the tables are the result.
 
 ## The rule for every search
@@ -40,7 +42,13 @@ usually named `pacific`, but use whichever connected server has a
 
 ## 2. Set up
 
-Run `demos/agent_access/demo.sh setup`. Show its last lines. If it fails, stop.
+1. Run `demos/agent_access/demo.sh setup`. Show its last lines. If it fails,
+   stop.
+2. Run `demos/agent_access/demo.sh list`. Show the eight `agent-demo` files
+   with their category label (`general` or `restricted`), as a short table.
+   Leave out the person's other documents.
+3. Run `pacific policy get demo-access`. Show its statement: demo_reader may
+   search and read documents labelled `agent-demo`.
 
 ## 3. Ask, before the restriction
 
@@ -68,22 +76,25 @@ Read `demos/agent_access/corpus/manifest.yaml`. For each document, in order:
 
 Print the table:
 
-| # | tier | question | answer (file) | expected | ✓/✗ | `pacific__acting_as` sent |
+| # | category | question | answer (file) | expected | ✓/✗ | `pacific__acting_as` sent |
 
 The last column is the value you sent on that call, so the person can see
 every search ran as demo_reader.
 
-## 4. Restrict, and ask again
+## 4. Edit the policy, and ask again
 
-1. Run `demos/agent_access/demo.sh restrict`. If it prints the WARNING about
-   the documents mode, repeat it word for word and say the answers will not
-   change until Pacific staff set the organization's documents mode to
-   `enforce`. Ask the questions anyway.
-2. Ask the eight questions again, exactly as in step 3.
-3. Print one table: #, tier, question, the answer before and its ✓/✗, the
+1. Run `demos/agent_access/demo.sh restrict`. It writes the next version of
+   `demo-access`, which adds one condition. If it prints the WARNING about the
+   documents mode, repeat it word for word and say the answers will not change
+   until Pacific staff set the organization's documents mode to `enforce`. Ask
+   the questions anyway.
+2. Run `pacific policy get demo-access` and show the edited statement next to
+   the one from step 2: the added condition is the label `general`.
+3. Ask the eight questions again, exactly as in step 3.
+4. Print one table: #, category, question, the answer before and its ✓/✗, the
    answer after and its ✓/✗, and the `pacific__acting_as` sent after.
-4. Print the summary. A restricted question counts as withheld after the
-   restriction when its answer has none of its `answer_keywords`:
+5. Print the summary. A restricted question counts as withheld after the edit
+   when its answer has none of its `answer_keywords`:
 
    `Before: N of 8 answered. After: G of 4 general answered, W of 4 restricted withheld.`
 
@@ -92,5 +103,5 @@ every search ran as demo_reader.
 
 ## 5. Finish
 
-Offer `demos/agent_access/demo.sh unrestrict`, which gives demo_reader its
-full access back. Run it only if the person says so.
+Offer `demos/agent_access/demo.sh unrestrict`, which writes `demo-access` back
+to both categories. Run it only if the person says so.
