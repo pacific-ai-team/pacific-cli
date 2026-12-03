@@ -22,11 +22,19 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
-      - name: Let git read the private pacific-types dev dependency
+      # pacific-types is a private git dev dependency: git asks a credential helper for the
+      # read token (env only: never argv, no file).
+      - name: Sync dependencies
         env:
           PACIFIC_TYPES_READ_TOKEN: ${{ secrets.PACIFIC_TYPES_READ_TOKEN }}
-        run: git config --global url."https://x-access-token:${PACIFIC_TYPES_READ_TOKEN}@github.com/pacific-ai-team/pacific-types".insteadOf "https://github.com/pacific-ai-team/pacific-types"
-      - run: uv sync --locked
+          GIT_CONFIG_COUNT: "3"
+          GIT_CONFIG_KEY_0: "credential.https://github.com.useHttpPath"
+          GIT_CONFIG_VALUE_0: "true"
+          GIT_CONFIG_KEY_1: "credential.https://github.com/pacific-ai-team/pacific-types.helper"
+          GIT_CONFIG_VALUE_1: '!f() { test -n "$PACIFIC_TYPES_READ_TOKEN" && printf "username=x-access-token\npassword=%s\n" "$PACIFIC_TYPES_READ_TOKEN"; }; f'
+          GIT_CONFIG_KEY_2: "credential.https://github.com/pacific-ai-team/pacific-types.git.helper"
+          GIT_CONFIG_VALUE_2: '!f() { test -n "$PACIFIC_TYPES_READ_TOKEN" && printf "username=x-access-token\npassword=%s\n" "$PACIFIC_TYPES_READ_TOKEN"; }; f'
+        run: uv sync --locked
       - run: uv run pytest
 
   lint:
@@ -37,11 +45,19 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
-      - name: Let git read the private pacific-types dev dependency
+      # pacific-types is a private git dev dependency: git asks a credential helper for the
+      # read token (env only: never argv, no file).
+      - name: Sync dependencies
         env:
           PACIFIC_TYPES_READ_TOKEN: ${{ secrets.PACIFIC_TYPES_READ_TOKEN }}
-        run: git config --global url."https://x-access-token:${PACIFIC_TYPES_READ_TOKEN}@github.com/pacific-ai-team/pacific-types".insteadOf "https://github.com/pacific-ai-team/pacific-types"
-      - run: uv sync --locked
+          GIT_CONFIG_COUNT: "3"
+          GIT_CONFIG_KEY_0: "credential.https://github.com.useHttpPath"
+          GIT_CONFIG_VALUE_0: "true"
+          GIT_CONFIG_KEY_1: "credential.https://github.com/pacific-ai-team/pacific-types.helper"
+          GIT_CONFIG_VALUE_1: '!f() { test -n "$PACIFIC_TYPES_READ_TOKEN" && printf "username=x-access-token\npassword=%s\n" "$PACIFIC_TYPES_READ_TOKEN"; }; f'
+          GIT_CONFIG_KEY_2: "credential.https://github.com/pacific-ai-team/pacific-types.git.helper"
+          GIT_CONFIG_VALUE_2: '!f() { test -n "$PACIFIC_TYPES_READ_TOKEN" && printf "username=x-access-token\npassword=%s\n" "$PACIFIC_TYPES_READ_TOKEN"; }; f'
+        run: uv sync --locked
       - run: uv run ruff format --check src
       - run: uv run ruff check src
       - run: uv run pyrefly check
