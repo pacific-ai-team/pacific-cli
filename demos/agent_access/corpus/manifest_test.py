@@ -124,18 +124,41 @@ def test_both_policy_files_are_one_policy_an_allowlist(name: str) -> None:
     assert policy["spec"]["mode"] == "allowlist"
 
 
+def _statements(name: str) -> dict[str, dict]:
+    return {
+        statement["sid"]: statement for statement in _policy(name)["spec"]["statements"]
+    }
+
+
 def test_the_edit_adds_only_the_general_condition() -> None:
     label = {"attr": "resource.metadata.labels", "op": "contains"}
-    (before,) = _policy("demo-access.yaml")["spec"]["statements"]
-    (after,) = _policy("demo-access.general-only.yaml")["spec"]["statements"]
+    before = _statements("demo-access.yaml")
+    after = _statements("demo-access.general-only.yaml")
 
-    assert before["when"] == [{**label, "value": _manifest()["label"]}]
-    assert after["when"] == [*before["when"], {**label, "value": CATEGORIES[0]}]
-    keep = {
-        key: value for key, value in after.items() if key not in ("when", "description")
+    assert before["DemoDocuments"]["when"] == [{**label, "value": _manifest()["label"]}]
+    assert after["DemoDocuments"]["when"] == [
+        *before["DemoDocuments"]["when"],
+        {**label, "value": CATEGORIES[0]},
+    ]
+    unchanged = ("when", "description")
+    assert {k: v for k, v in after["DemoDocuments"].items() if k not in unchanged} == {
+        k: v for k, v in before["DemoDocuments"].items() if k not in unchanged
     }
-    assert keep == {
-        key: value
-        for key, value in before.items()
-        if key not in ("when", "description")
-    }
+    assert after["DemoSearchTool"] == before["DemoSearchTool"]
+
+
+@pytest.mark.parametrize("name", ["demo-access.yaml", "demo-access.general-only.yaml"])
+def test_both_versions_grant_the_search_tool_and_nothing_else_of_tools(
+    name: str,
+) -> None:
+    """An agent reaches only what an allowlist grants, tool calls included."""
+    tools = [
+        statement
+        for statement in _policy(name)["spec"]["statements"]
+        if any(action.startswith("tool:") for action in statement["actions"])
+    ]
+
+    assert tools == [_statements(name)["DemoSearchTool"]]
+    assert tools[0]["effect"] == "allow"
+    assert tools[0]["actions"] == ["tool:Read"]
+    assert tools[0]["resources"] == ["prn:tool:pacific/search_content"]

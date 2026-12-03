@@ -24,3 +24,8 @@ spec:
         - attr: resource.metadata.labels
           op: contains
           value: general
+    - sid: DemoSearchTool
+      description: Call Pacific's search tool; what it finds is limited by the statement above
+      effect: allow
+      actions: ["tool:Read"]
+      resources: ["prn:tool:pacific/search_content"]
