@@ -187,4 +187,24 @@ def test_an_unknown_step_prints_the_steps(tmp_path: Path, step: str) -> None:
 
     assert result.returncode == 2
     assert "demo.sh restrict" in result.stdout
+    assert "demo.sh agent" in result.stdout
     assert "demo.sh teardown" in result.stdout
+
+
+def test_agent_creates_and_attaches_without_uploading(tmp_path: Path) -> None:
+    manifest = _manifest()
+
+    result = _run(tmp_path, "agent")
+
+    assert result.returncode == 0, result.stderr
+    calls = _calls(tmp_path)
+    assert not any(call[:2] == ["documents", "upload"] for call in calls)
+    agent, policy = _applied(tmp_path)
+    assert agent["kind"] == "Agent" and policy["kind"] == "PermissionPolicy"
+    assert calls[-1] == [
+        "policy",
+        "attach",
+        manifest["policy_name"],
+        "agent",
+        manifest["agent_name"],
+    ]
