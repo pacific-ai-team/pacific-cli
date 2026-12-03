@@ -164,7 +164,7 @@ def documents_job(runtime: PacificCliRuntime, job_id: str) -> None:
 def documents_list(
     runtime: PacificCliRuntime, limit: int | None, every: bool, as_json: bool
 ) -> None:
-    """The documents you can read, newest first, with the labels policies match on them."""
+    """The documents you can read, oldest first (the order the server pages them in), with their labels."""
     if every and limit is not None:
         raise click.UsageError("Pass --limit or --all, not both")
     settings = PacificCliDocumentSettings()
@@ -196,6 +196,6 @@ def documents_list(
         click.echo("[]" if separator == "[" else "]")
     if more and not every:
         click.echo(
-            f"Showing the newest {shown}; more exist. Pass --limit N or --all.",
+            f"Showing the oldest {shown}; more exist. Pass --limit N or --all.",
             err=True,
         )

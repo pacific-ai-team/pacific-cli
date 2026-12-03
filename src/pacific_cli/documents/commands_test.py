@@ -19,7 +19,7 @@ BASE = "http://pacific.test"
 
 
 class FakeDocuments:
-    """``GET /public/v1/documents`` over ``size`` documents, newest first."""
+    """``GET /public/v1/documents`` over ``size`` documents, in the order the server pages them."""
 
     def __init__(self, size: int) -> None:
         self.corpus = list(range(size, 0, -1))
@@ -81,7 +81,7 @@ def _ids(output: str) -> list[int]:
     ]
 
 
-def test_without_a_limit_it_shows_the_newest_page_and_says_there_are_more(
+def test_without_a_limit_it_shows_the_first_page_and_says_there_are_more(
     tmp_path: Path,
 ) -> None:
     server = FakeDocuments(10_000)
