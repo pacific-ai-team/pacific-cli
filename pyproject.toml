@@ -38,7 +38,19 @@ Issues = "https://github.com/pacific-ai-team/pacific-cli/issues"
 pacific = "pacific_cli.main:pacific_cli"
 
 [dependency-groups]
-dev = ["pytest>=8", "pyrefly>=0.40", "ruff>=0.12", "types-pyyaml>=6.0"]
+# pacific-types is a test-only dependency: contract_test.py reads the server's public API
+# spec from it. It must never become a runtime dependency (PyPI rejects direct git
+# URLs, and the repository is private), so it lives in this group and nowhere else.
+dev = [
+    "pacific-types",
+    "pytest>=8",
+    "pyrefly>=0.40",
+    "ruff>=0.12",
+    "types-pyyaml>=6.0",
+]
+
+[tool.uv.sources]
+pacific-types = { git = "https://github.com/pacific-ai-team/pacific-types", tag = "v0.2.0", subdirectory = "python" }
 
 [build-system]
 requires = ["hatchling"]
@@ -51,7 +63,7 @@ exclude = ["*_test.py", "recorded/"]
 
 [tool.hatch.build.targets.sdist]
 # The source archive carries what the tests need, and nothing else.
-include = ["src", "openapi", "scripts", "LICENSE", "README.md", "RELEASING.md", "pyproject.toml", "uv.lock"]
+include = ["src", "LICENSE", "README.md", "RELEASING.md", "pyproject.toml", "uv.lock"]
 
 [tool.pytest.ini_options]
 testpaths = ["src"]

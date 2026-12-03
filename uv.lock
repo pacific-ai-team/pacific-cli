@@ -152,6 +152,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "pacific-types" },
     { name = "pyrefly" },
     { name = "pytest" },
     { name = "ruff" },
@@ -171,10 +172,19 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "pacific-types", git = "https://github.com/pacific-ai-team/pacific-types?subdirectory=python&tag=v0.2.0" },
     { name = "pyrefly", specifier = ">=0.40" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.12" },
     { name = "types-pyyaml", specifier = ">=6.0" },
+]
+
+[[package]]
+name = "pacific-types"
+version = "0.2.0"
+source = { git = "https://github.com/pacific-ai-team/pacific-types?subdirectory=python&tag=v0.2.0#081f80cf8e505dcbb2f546ec93d149c59c3561d2" }
+dependencies = [
+    { name = "pydantic" },
 ]
 
 [[package]]

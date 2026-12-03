@@ -188,11 +188,13 @@ uv run pyrefly check
 ```
 
 `src/pacific_cli/contract_test.py` holds every model the CLI parses a response
-with to that route's schema in `openapi/public_api_openapi.json`: the part of
-the server's published public API document this CLI calls. Refresh it from the
-full document with `python scripts/trim_openapi.py <public_api_openapi.json>`.
+with to that route's schema in the server's public API spec, which the
+`pacific-types` dev dependency ships (`pacific_types.specs.public_api_spec()`).
 A server change that renames a field, adds an enum member or wraps a response
-then fails it.
+then fails it once the `pacific-types` tag in `pyproject.toml` is bumped.
+`pacific-types` is a private repository: `uv sync` needs git access to
+`github.com/pacific-ai-team/pacific-types` (your usual GitHub login is enough).
+It is a dev dependency only, so the published wheel does not depend on it.
 
 ## Releasing
 
