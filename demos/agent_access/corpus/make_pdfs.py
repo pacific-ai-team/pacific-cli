@@ -8,7 +8,7 @@
 
 Brindlecove Instruments is a fictional company. Each document holds one fact no
 other document mentions, so a search for it can only be answered from that
-file; ``manifest.yaml`` names the fact, the question it answers and its tier.
+file; ``manifest.yaml`` names the fact, the question it answers and its category.
 The output is deterministic (a fixed creation date, a pinned fpdf2), so running
 this again changes nothing unless the text below changes.
 """
