@@ -6,9 +6,10 @@ wrapped in an envelope (``/test-read`` answers ``{id, data}``, which an earlier
 fake here got wrong). Each route the CLI calls is pinned to the model it parses
 the answer with, and that model is held to the route's response schema:
 every field it reads exists, every field it requires the server requires, and
-every enum agrees member for member. ``openapi/public_api_openapi.json`` is the
-part of the server's published document the CLI calls; refresh it with
-``scripts/trim_openapi.py`` and a server change that breaks the CLI fails here.
+every enum agrees member for member. The document is the server's full public
+API spec, shipped by the ``pacific-types`` dev dependency
+(``pacific_types.specs.public_api_spec()``); bump the pacific-types tag after a
+server change and one that breaks the CLI fails here.
 """
 
 from __future__ import annotations
@@ -18,10 +19,10 @@ import sys
 import types
 from enum import StrEnum
 from functools import cache
-from pathlib import Path
 from typing import Union, get_args, get_origin
 
 import pytest
+from pacific_types.specs import public_api_spec
 from pydantic import BaseModel, JsonValue
 
 from pacific_cli.admin.config import (
@@ -87,9 +88,6 @@ from pacific_cli.policy.types import (
     PacificCliPrincipalPage,
 )
 
-#: The part of the server's public API document this CLI calls; refreshed by
-#: ``scripts/trim_openapi.py``.
-SPEC_PATH = Path(__file__).resolve().parents[2] / "openapi" / "public_api_openapi.json"
 REF_PREFIX = "#/components/schemas/"
 POLICY_OBJECT = "/public/v1/policy/{kind}/{name}"
 ATTACHMENT = "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies/{policy_name}"
@@ -105,6 +103,26 @@ KEY_ROUTES = [
     ("post", KEYS),
     ("delete", KEY),
 ]
+#: Routes the CLI calls that the server's public spec does not carry yet (they are
+#: on server branches that have not merged). Their checks are strict xfails: the
+#: moment a pacific-types release carries the route the xfail turns into a failure,
+#: and deleting the entry here switches the real check on.
+ROUTES_NOT_IN_SPEC = frozenset({CALLS, EFFECTIVE_ACCESS})
+#: The enum schemas of those routes.
+SCHEMAS_NOT_IN_SPEC = frozenset(
+    {"PolicyEffectiveAccessKind", "PolicyCallOutcome", "PolicyCallInternalTools"}
+)
+NOT_IN_SPEC = pytest.mark.xfail(
+    strict=True, reason="not in the public spec of the pinned pacific-types yet"
+)
+
+
+def _pending(*, route: str | None = None, schema: str | None = None) -> list:
+    """The xfail mark for a check on a route or schema the spec lacks, else none."""
+    missing = route in ROUTES_NOT_IN_SPEC or schema in SCHEMAS_NOT_IN_SPEC
+    return [NOT_IN_SPEC] if missing else []
+
+
 DUMMY_USERS = "/public/v1/admin/dummy-users"
 DUMMY_USER = "/public/v1/admin/dummy-users/{user_id}"
 #: Every dummy-user route, each of which answers a refusal in the policy error body.
@@ -218,7 +236,7 @@ MEMBERS: list[tuple[str, str]] = [
 
 @cache
 def _spec() -> JsonValue:
-    return json.loads(SPEC_PATH.read_text(encoding="utf-8"))
+    return public_api_spec()
 
 
 def _schemas() -> dict[str, dict[str, JsonValue]]:
@@ -327,7 +345,10 @@ def _check_enum(enum: type[StrEnum], schema_name: str) -> list[str]:
 
 @pytest.mark.parametrize(
     ("method", "path", "status", "model"),
-    RESPONSES,
+    [
+        pytest.param(method, path, status, model, marks=_pending(route=path))
+        for method, path, status, model in RESPONSES
+    ],
     ids=[f"{method.upper()} {path} {status}" for method, path, status, _ in RESPONSES],
 )
 def test_each_answer_the_cli_parses_matches_its_route(
@@ -356,7 +377,9 @@ def test_each_under_declared_field_is_still_under_declared() -> None:
 
 
 @pytest.mark.parametrize(
-    ("enum", "schema_name"), ENUMS, ids=[name for _, name in ENUMS]
+    ("enum", "schema_name"),
+    [pytest.param(enum, name, marks=_pending(schema=name)) for enum, name in ENUMS],
+    ids=[name for _, name in ENUMS],
 )
 def test_each_enum_matches_the_servers(enum: type[StrEnum], schema_name: str) -> None:
     assert _check_enum(enum, schema_name) == []
@@ -438,11 +461,12 @@ def test_upload_sends_the_fields_the_ingest_routes_read() -> None:
             PACIFIC_CLI_POLICY_PAGE_SIZE,
         ),
         ("put", POLICY_OBJECT, {"activate", "dry_run"}, None),
-        (
+        pytest.param(
             "get",
             CALLS,
             set(PacificCliCallQuery.model_fields),
             PACIFIC_CLI_POLICY_PAGE_SIZE,
+            marks=_pending(route=CALLS),
         ),
     ],
 )
@@ -477,6 +501,7 @@ def _limit_options(parameter: JsonValue) -> list[dict[str, JsonValue]]:
     return [option for option in options if isinstance(option, dict)]
 
 
+@NOT_IN_SPEC
 def test_each_call_record_kind_is_the_one_the_server_maps_to_its_schema() -> None:
     items = _schemas()["PolicyCallPage"]["properties"]["items"]["items"]  # type: ignore[index] -- the documented page
     mapping = items["discriminator"]["mapping"]  # type: ignore[index] -- a tagged union

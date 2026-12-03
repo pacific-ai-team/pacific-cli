@@ -1,7 +1,7 @@
 # Releasing pacific-cli
 
 A release is a version tag. Pushing `vX.Y.Z` runs the `release` workflow
-(`.github/workflows/release.yml`), which tests, builds and publishes
+(`.github/workflows/release.yml`), which builds and publishes
 `pacific-cli` to [PyPI](https://pypi.org/project/pacific-cli/). PyPI trusts
 that workflow directly (trusted publishing), so no API token is stored
 anywhere.
@@ -54,18 +54,23 @@ anywhere.
    and that <https://pypi.org/project/pacific-cli/> shows the new version.
 
 The workflow refuses a tag that does not match `pyproject.toml`'s version, and
-publishes nothing if the tests or the build fail. A refused tag spends no
+publishes nothing if the build fails. It does not run the tests (they need the
+private `pacific-types` dev dependency, which the release job has no token for);
+step 3 is what gates them, so tag only a commit whose CI is green. `pacific-types`
+is a dev dependency only and must stay out of `[project] dependencies`: PyPI
+rejects direct git URLs and public installs cannot read the private repository. A refused tag spends no
 version: delete it (`git push origin :refs/tags/v0.1.1`), fix, and tag again.
 
 ## Before a release that follows a server API change
 
-The contract tests hold the CLI's models to `openapi/public_api_openapi.json`,
-the part of the server's public API document the CLI calls. When the server's
-public API has changed, refresh it from the server's
-`docs/api/public_api_openapi.json` and run the tests:
+The contract tests hold the CLI's models to the server's public API spec, which
+comes from the `pacific-types` dev dependency. When the server's public API has
+changed, the server side runs `make export-types` and cuts a pacific-types
+release; then point the CLI at it and run the tests:
 
 ```bash
-python scripts/trim_openapi.py path/to/public_api_openapi.json
+# edit the tag under [tool.uv.sources] pacific-types in pyproject.toml
+uv lock
 uv run pytest
 ```
 

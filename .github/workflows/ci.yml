@@ -22,6 +22,10 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: ${{ matrix.python }}
+      - name: Let git read the private pacific-types dev dependency
+        env:
+          PACIFIC_TYPES_READ_TOKEN: ${{ secrets.PACIFIC_TYPES_READ_TOKEN }}
+        run: git config --global url."https://x-access-token:${PACIFIC_TYPES_READ_TOKEN}@github.com/pacific-ai-team/pacific-types".insteadOf "https://github.com/pacific-ai-team/pacific-types"
       - run: uv sync --locked
       - run: uv run pytest
 
@@ -33,9 +37,13 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.12"
+      - name: Let git read the private pacific-types dev dependency
+        env:
+          PACIFIC_TYPES_READ_TOKEN: ${{ secrets.PACIFIC_TYPES_READ_TOKEN }}
+        run: git config --global url."https://x-access-token:${PACIFIC_TYPES_READ_TOKEN}@github.com/pacific-ai-team/pacific-types".insteadOf "https://github.com/pacific-ai-team/pacific-types"
       - run: uv sync --locked
-      - run: uv run ruff format --check src scripts
-      - run: uv run ruff check src scripts
+      - run: uv run ruff format --check src
+      - run: uv run ruff check src
       - run: uv run pyrefly check
 
   build:
