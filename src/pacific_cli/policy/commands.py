@@ -91,6 +91,7 @@ def _print_access(access: PacificCliEffectiveAccess) -> None:
         click.echo("Not enforced now: each decision is what the policies would answer.")
     if not access.connectors:
         click.echo("connectors: none")
+    console = Console(markup=False, highlight=False)
     for connector in access.connectors:
         not_connected = "" if connector.connected else ", not connected"
         click.echo(f"\n{connector.name} ({connector.connector_id}{not_connected})")
@@ -101,7 +102,7 @@ def _print_access(access: PacificCliEffectiveAccess) -> None:
             table.add_row(
                 tool.name, declares, tool.decision.replace("_", " "), _why(tool)
             )
-        Console(markup=False, highlight=False).print(table)
+        console.print(table)
 
 
 @click.group("policy")
@@ -343,19 +344,17 @@ def policy_calls(
     pacific policy calls --agent-id research_bot --outcome blocked
     pacific policy calls --user-id alice@acme.com --since 2026-11-25T10:00:00Z
     """
-    query = PacificCliCallQuery(
-        user_id=user_id,
-        agent_id=agent_id,
-        tool=tool,
-        outcome=None if outcome is None else PacificCliCallOutcome(outcome),
-        since=since,
-        internal_tools=(
-            None
-            if internal_tools is None
-            else PacificCliCallInternalTools(internal_tools)
-        ),
-        limit=limit,
-        cursor=cursor,
+    query = PacificCliCallQuery.model_validate(
+        {
+            "user_id": user_id,
+            "agent_id": agent_id,
+            "tool": tool,
+            "outcome": outcome,
+            "since": since,
+            "internal_tools": internal_tools,
+            "limit": limit,
+            "cursor": cursor,
+        }
     )
     reply = PacificCliPolicyService(runtime.client()).calls(query)
     if as_json:

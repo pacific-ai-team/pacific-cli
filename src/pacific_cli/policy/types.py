@@ -288,10 +288,18 @@ class PacificCliConnectorAccess(BaseModel):
     connected: bool = Field(
         ..., description="False when its tools need the person's own connection"
     )
-    read: list[PacificCliToolAccess] = Field(default_factory=list)
-    write: list[PacificCliToolAccess] = Field(default_factory=list)
-    destructive: list[PacificCliToolAccess] = Field(default_factory=list)
-    undeclared: list[PacificCliToolAccess] = Field(default_factory=list)
+    read: list[PacificCliToolAccess] = Field(
+        default_factory=list, description="Tools that declare they only read"
+    )
+    write: list[PacificCliToolAccess] = Field(
+        default_factory=list, description="Tools that declare they write"
+    )
+    destructive: list[PacificCliToolAccess] = Field(
+        default_factory=list, description="Tools that declare they delete or overwrite"
+    )
+    undeclared: list[PacificCliToolAccess] = Field(
+        default_factory=list, description="Tools that declare none of these"
+    )
 
     def tools(self) -> list[tuple[str, PacificCliToolAccess]]:
         """Each tool with what it declares: read, write, destructive or undeclared."""
@@ -349,14 +357,16 @@ class PacificCliCallQuery(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    user_id: str | None = None
-    agent_id: str | None = None
-    tool: str | None = None
-    outcome: PacificCliCallOutcome | None = None
-    since: str | None = None
-    internal_tools: PacificCliCallInternalTools | None = None
-    limit: int | None = None
-    cursor: str | None = None
+    user_id: str | None = Field(None, description="The person's id, or their email")
+    agent_id: str | None = Field(None, description="The agent's agent_id")
+    tool: str | None = Field(None, description="The tool, e.g. <connector>__<tool>")
+    outcome: PacificCliCallOutcome | None = Field(None, description="How calls ended")
+    since: str | None = Field(None, description="Calls at or after this time")
+    internal_tools: PacificCliCallInternalTools | None = Field(
+        None, description="hidden leaves out Pacific's own AI's internal tools"
+    )
+    limit: int | None = Field(None, description="Calls per page")
+    cursor: str | None = Field(None, description="The page to continue from")
 
 
 class PacificCliCallStatement(BaseModel):

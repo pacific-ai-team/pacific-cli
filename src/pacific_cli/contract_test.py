@@ -14,6 +14,7 @@ part of the server's published document the CLI calls; refresh it with
 from __future__ import annotations
 
 import json
+import sys
 import types
 from enum import StrEnum
 from functools import cache
@@ -488,3 +489,37 @@ def test_each_call_record_kind_is_the_one_the_server_maps_to_its_schema() -> Non
     }
     for kind, model in PACIFIC_CLI_CALL_KINDS.items():
         assert model.model_fields["kind"].default == kind
+
+
+class _Leaf(BaseModel):
+    a: str
+
+
+class _Holder(BaseModel):
+    leaf: _Leaf
+
+
+def _union_of(first: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """A holder whose leaf is one of two objects, the first given, the second never ``_Leaf``."""
+    union = {"anyOf": [{"$ref": f"{REF_PREFIX}First"}, {"$ref": f"{REF_PREFIX}Second"}]}
+    return {
+        "Holder": {"properties": {"leaf": union}, "required": ["leaf"]},
+        "First": first,
+        "Second": {"properties": {"b": {"type": "string"}}, "required": ["b"]},
+    }
+
+
+@pytest.mark.parametrize(
+    ("first", "broken"),
+    [
+        ({"properties": {"a": {"type": "string"}}, "required": ["a"]}, False),
+        ({"properties": {"c": {"type": "string"}}, "required": ["c"]}, True),
+        ({"properties": {"a": {"type": "string"}}}, True),
+    ],
+    ids=["one-object-matches", "neither-matches", "nested-field-turned-optional"],
+)
+def test_a_union_passes_only_when_one_of_its_objects_matches(
+    monkeypatch: pytest.MonkeyPatch, first: dict[str, JsonValue], broken: bool
+) -> None:
+    monkeypatch.setattr(sys.modules[__name__], "_schemas", lambda: _union_of(first))
+    assert bool(_check_model(_Holder, "Holder", seen=set())) is broken

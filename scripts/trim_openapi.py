@@ -103,7 +103,7 @@ def trim(*specs: dict) -> dict:
             raise SystemExit(f"No server document has {path}")
         paths[path] = spec["paths"][path]
         for name, schema in _reached(spec, {path: paths[path]}).items():
-            if schemas.setdefault(name, schema) != schema:
+            if _shape(schemas.setdefault(name, schema)) != _shape(schema):
                 raise SystemExit(f"The documents disagree on schema {name}")
     spec = specs[0]
     return {
