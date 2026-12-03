@@ -285,3 +285,30 @@ def test_a_signed_out_profile_says_how_to_sign_in(
 
     with pytest.raises(PacificCliError, match="pacific auth login"):
         client.request(HTTPMethod.GET, path="/public/v1/test-read")
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        "pbpaste | pacific -p prod auth set-key --stdin\npacific auth status",
+        "sk_live_key\n",
+        "",
+    ],
+)
+def test_a_stored_key_that_is_not_one_key_is_refused_without_being_printed(
+    tmp_path: Path, server: FakeServer, stored: str
+) -> None:
+    """A key saved by an older CLI from a pasted block: never sent, never echoed."""
+    client, _ = _client(
+        tmp_path,
+        server,
+        credential=PacificCliApiKeyCredential(api_key=SecretStr(stored)),
+    )
+
+    with pytest.raises(PacificCliError) as refused:
+        client.request(HTTPMethod.GET, path="/public/v1/test-read")
+
+    assert "is not one API key" in refused.value.message
+    assert "auth set-key" in refused.value.message
+    assert not stored or stored.strip() not in refused.value.message
+    assert server.bearers == []
