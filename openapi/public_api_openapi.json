@@ -828,6 +828,204 @@
         }
       }
     },
+    "/public/v1/policy/calls": {
+      "get": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "policy_list_calls",
+        "security": [
+          {
+            "bearer": [
+              "tools:read"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "name": "agent_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Agent Id"
+            }
+          },
+          {
+            "name": "tool",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 256
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tool"
+            }
+          },
+          {
+            "name": "outcome",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PolicyCallOutcome"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Outcome"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 128,
+              "title": "Cursor"
+            }
+          },
+          {
+            "name": "internal_tools",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PolicyCallInternalTools",
+              "default": "shown"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyCallPage"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Policy List Calls"
+                }
+              }
+            }
+          },
+          "429": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/public/v1/policy/principals/me": {
       "get": {
         "tags": [
@@ -3272,6 +3470,130 @@
         ],
         "title": "PolicyAccessRefusalOutcome"
       },
+      "PolicyApiCallRecord": {
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "title": "Call Id"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/PolicyCallOutcome"
+          },
+          "allowed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyCallAllowedBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "user_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Name"
+          },
+          "agent_identity_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Identity Id"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name"
+          },
+          "initiated_by_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initiated By User Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "api_call",
+            "title": "Kind",
+            "default": "api_call"
+          },
+          "request": {
+            "$ref": "#/components/schemas/PolicyCallRequest"
+          }
+        },
+        "type": "object",
+        "required": [
+          "call_id",
+          "at",
+          "outcome",
+          "allowed_by",
+          "request"
+        ],
+        "title": "PolicyApiCallRecord"
+      },
       "PolicyAttachmentList": {
         "properties": {
           "enforcement_scope": {
@@ -3342,6 +3664,240 @@
           "attached_at"
         ],
         "title": "PolicyAttachmentView"
+      },
+      "PolicyCallAllowedBy": {
+        "type": "string",
+        "enum": [
+          "policy",
+          "approval",
+          "own_access"
+        ],
+        "title": "PolicyCallAllowedBy"
+      },
+      "PolicyCallApproval": {
+        "properties": {
+          "approval_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Approval Id"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolPolicyDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decided_by_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By User Id"
+          },
+          "decided_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By Name"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "revoked_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revoked At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "approval_id"
+        ],
+        "title": "PolicyCallApproval"
+      },
+      "PolicyCallDecidingStatement": {
+        "properties": {
+          "policy": {
+            "type": "string",
+            "title": "Policy"
+          },
+          "statement": {
+            "type": "string",
+            "title": "Statement"
+          }
+        },
+        "type": "object",
+        "required": [
+          "policy",
+          "statement"
+        ],
+        "title": "PolicyCallDecidingStatement"
+      },
+      "PolicyCallInternalTools": {
+        "type": "string",
+        "enum": [
+          "shown",
+          "hidden"
+        ],
+        "title": "PolicyCallInternalTools"
+      },
+      "PolicyCallKey": {
+        "type": "string",
+        "enum": [
+          "pat",
+          "agent",
+          "sign_in",
+          "app"
+        ],
+        "title": "PolicyCallKey"
+      },
+      "PolicyCallOutcome": {
+        "type": "string",
+        "enum": [
+          "allowed",
+          "blocked",
+          "failed"
+        ],
+        "title": "PolicyCallOutcome"
+      },
+      "PolicyCallPage": {
+        "properties": {
+          "items": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/PolicyToolCallRecord"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyApiCallRecord"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "api_call": "#/components/schemas/PolicyApiCallRecord",
+                  "tool_call": "#/components/schemas/PolicyToolCallRecord"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PolicyCallPage"
+      },
+      "PolicyCallRequest": {
+        "properties": {
+          "method": {
+            "type": "string",
+            "title": "Method"
+          },
+          "route": {
+            "type": "string",
+            "title": "Route"
+          },
+          "status_code": {
+            "type": "integer",
+            "title": "Status Code"
+          },
+          "credential_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyCallKey"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refusal_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal Reason"
+          },
+          "refusal_message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refusal Message"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "method",
+          "route",
+          "status_code"
+        ],
+        "title": "PolicyCallRequest"
       },
       "PolicyConflictStatementRef": {
         "properties": {
@@ -4226,6 +4782,241 @@
           "decision"
         ],
         "title": "PolicyToolAccessView"
+      },
+      "PolicyToolCallRecord": {
+        "properties": {
+          "call_id": {
+            "type": "string",
+            "title": "Call Id"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/PolicyCallOutcome"
+          },
+          "allowed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyCallAllowedBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Id"
+          },
+          "user_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Name"
+          },
+          "agent_identity_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Identity Id"
+          },
+          "agent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Id"
+          },
+          "agent_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Name"
+          },
+          "initiated_by_user_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Initiated By User Id"
+          },
+          "kind": {
+            "type": "string",
+            "const": "tool_call",
+            "title": "Kind",
+            "default": "tool_call"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "connector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connector"
+          },
+          "route": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route"
+          },
+          "arguments": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arguments"
+          },
+          "decision": {
+            "type": "string",
+            "title": "Decision",
+            "examples": [
+              "ALLOWED",
+              "BLOCKED_NOT_WHITELISTED",
+              "BLOCKED_FEATURE_DISABLED",
+              "BLOCKED_EGRESS",
+              "BLOCKED_BY_POLICY",
+              "BLOCKED_NO_CREDENTIAL",
+              "BLOCKED_NOT_ADMIN",
+              "BLOCKED_MISSING_SCOPE",
+              "BLOCKED_RESERVED_ARGUMENT",
+              "BLOCKED_ASSUMPTION_REFUSED",
+              "BLOCKED_NEEDS_AUTH",
+              "BLOCKED_NEEDS_SELF_APPROVAL",
+              "BLOCKED_NEEDS_ADMIN_APPROVAL",
+              "BLOCKED_KEY_REFUSED",
+              "BLOCKED_NOT_CALLABLE",
+              "UNKNOWN"
+            ]
+          },
+          "policy_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Revision"
+          },
+          "deciding_statements": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyCallDecidingStatement"
+            },
+            "type": "array",
+            "title": "Deciding Statements"
+          },
+          "approval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyCallApproval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pending_approval_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pending Approval Id"
+          },
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "call_id",
+          "at",
+          "outcome",
+          "allowed_by",
+          "tool",
+          "decision"
+        ],
+        "title": "PolicyToolCallRecord"
       },
       "PolicyUpdatedVia": {
         "type": "string",

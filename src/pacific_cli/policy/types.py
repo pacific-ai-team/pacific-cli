@@ -8,8 +8,9 @@ model to the schema of the same name in ``docs/api/public_api_openapi.json``.
 
 from __future__ import annotations
 
+from datetime import datetime
 from enum import StrEnum
-from typing import NewType
+from typing import Annotated, Literal, NewType
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -329,3 +330,105 @@ class PacificCliEffectiveAccess(BaseModel):
     connectors: list[PacificCliConnectorAccess] = Field(
         default_factory=list, description="Every connector of the organization"
     )
+
+
+class PacificCliCallOutcome(StrEnum):
+    """``PolicyCallOutcome``: how a call ended."""
+
+    ALLOWED = "allowed"
+    BLOCKED = "blocked"
+    FAILED = "failed"
+
+
+class PacificCliCallInternalTools(StrEnum):
+    """``PolicyCallInternalTools``: whether call history keeps Pacific's own AI's internal tools."""
+
+    SHOWN = "shown"
+    HIDDEN = "hidden"
+
+
+class PacificCliCallQuery(BaseModel):
+    """The query of ``GET /policy/calls``, each field named as the route names it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    user_id: str | None = None
+    agent_id: str | None = None
+    tool: str | None = None
+    outcome: PacificCliCallOutcome | None = None
+    since: str | None = None
+    internal_tools: PacificCliCallInternalTools | None = None
+    limit: int | None = None
+    cursor: str | None = None
+
+
+class PacificCliCallStatement(BaseModel):
+    """``PolicyCallDecidingStatement``: a statement that decided a call."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    policy: str = Field(..., description="The policy's name")
+    statement: str = Field(..., description="The statement's sid")
+
+
+class PacificCliCallRequest(BaseModel):
+    """``PolicyCallRequest``: the API request an API call row records."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    method: str = Field(..., description="The HTTP method")
+    route: str = Field(..., description="The route called")
+    status_code: int = Field(..., description="The status it answered")
+    refusal_reason: str | None = Field(None, description="Why it was refused")
+    refusal_message: str | None = Field(None, description="The refusal's message")
+
+
+class PacificCliCallRecord(BaseModel):
+    """What every call history row carries: when, how it ended, and who made it.
+
+    ``outcome`` and ``allowed_by`` are kept as text, so a value the server adds still prints.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    call_id: str = Field(..., description="The row's id")
+    at: datetime = Field(..., description="When the call was made")
+    outcome: str = Field(..., description="allowed, blocked or failed")
+    allowed_by: str | None = Field(
+        ..., description="policy, approval or own_access, when allowed"
+    )
+    user_id: str | None = Field(None, description="Whose access the call ran under")
+    user_name: str | None = Field(None, description="That person's name")
+    agent_id: str | None = Field(None, description="The agent that made it, if any")
+
+
+class PacificCliToolCallRecord(PacificCliCallRecord):
+    """``PolicyToolCallRecord``: a tool call, with the decision and what decided it."""
+
+    kind: Literal["tool_call"] = "tool_call"
+    tool: str = Field(..., description="The tool, as named in the call")
+    decision: str = Field(..., description="The decision code, e.g. BLOCKED_BY_POLICY")
+    deciding_statements: list[PacificCliCallStatement] = Field(default_factory=list)
+
+
+class PacificCliApiCallRecord(PacificCliCallRecord):
+    """``PolicyApiCallRecord``: a call to Pacific's API."""
+
+    kind: Literal["api_call"] = "api_call"
+    request: PacificCliCallRequest = Field(
+        ..., description="The request and its answer"
+    )
+
+
+class PacificCliCallPage(BaseModel):
+    """``PolicyCallPage``: one page of call history, newest first."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    items: list[
+        Annotated[
+            PacificCliToolCallRecord | PacificCliApiCallRecord,
+            Field(discriminator="kind"),
+        ]
+    ] = Field(..., description="The calls on this page")
+    next_cursor: str | None = Field(None, description="The next page's cursor")

@@ -69,6 +69,10 @@ from pacific_cli.policy.types import (
     PacificCliAccessKind,
     PacificCliAttachment,
     PacificCliAttachmentList,
+    PacificCliCallInternalTools,
+    PacificCliCallOutcome,
+    PacificCliCallPage,
+    PacificCliCallQuery,
     PacificCliDeleted,
     PacificCliDetached,
     PacificCliEffectiveAccess,
@@ -90,6 +94,7 @@ ATTACHMENT = "/public/v1/policy/principals/{principal_kind}/{principal_id}/polic
 EFFECTIVE_ACCESS = (
     "/public/v1/policy/principals/{principal_kind}/{principal_id}/effective-access"
 )
+CALLS = "/public/v1/policy/calls"
 KEYS = "/public/v1/keys"
 KEY = "/public/v1/keys/{key_id}"
 #: Every key route, each of which refuses a caller that may not manage keys.
@@ -137,6 +142,8 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
     ("delete", ATTACHMENT, "200", PacificCliDetached),
     ("get", EFFECTIVE_ACCESS, "200", PacificCliEffectiveAccess),
     ("get", EFFECTIVE_ACCESS, "404", PacificCliPolicyErrorBody),
+    ("get", CALLS, "200", PacificCliCallPage),
+    ("get", CALLS, "400", PacificCliPolicyErrorBody),
     ("get", KEYS, "200", PacificCliApiKeyList),
     ("post", KEYS, "201", PacificCliCreatedApiKey),
     ("delete", KEY, "200", PacificCliRevoked),
@@ -188,6 +195,8 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
     (PacificCliPolicyKind, "PolicyKindSegment"),
     (PacificCliPrincipalKind, "PolicyPrincipalKind"),
     (PacificCliAccessKind, "PolicyEffectiveAccessKind"),
+    (PacificCliCallOutcome, "PolicyCallOutcome"),
+    (PacificCliCallInternalTools, "PolicyCallInternalTools"),
     (PacificCliKeyLifetime, "ApiKeyLifetime"),
     (PacificCliKeyRefusal, "ApiKeyManagementRefusal"),
 ]
@@ -290,8 +299,10 @@ def _check_model(
                 matching = [ref for ref in targets if "properties" in _schemas()[ref]]
                 if not matching:
                     problems.append(f"{where}: the server's field is not an object")
-                for ref in matching:
-                    problems.extend(_check_model(inner, ref, seen=seen))
+                # A union of objects: each model must match one of its schemas.
+                found = [_check_model(inner, ref, seen=set(seen)) for ref in matching]
+                if found and all(found):
+                    problems.extend(problem for issues in found for problem in issues)
             elif issubclass(inner, StrEnum):
                 enums = [ref for ref in targets if "enum" in _schemas()[ref]]
                 for ref in enums:
@@ -425,6 +436,12 @@ def test_upload_sends_the_fields_the_ingest_routes_read() -> None:
             PACIFIC_CLI_POLICY_PAGE_SIZE,
         ),
         ("put", POLICY_OBJECT, {"activate", "dry_run"}, None),
+        (
+            "get",
+            CALLS,
+            set(PacificCliCallQuery.model_fields),
+            PACIFIC_CLI_POLICY_PAGE_SIZE,
+        ),
     ],
 )
 def test_query_parameters_the_cli_sends_exist_and_pages_fit(

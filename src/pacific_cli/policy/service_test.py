@@ -21,6 +21,11 @@ from pacific_cli.auth.types import (
 from pacific_cli.policy.service import PacificCliPolicyService
 from pacific_cli.policy.types import (
     PacificCliAccessKind,
+    PacificCliApiCallRecord,
+    PacificCliCallInternalTools,
+    PacificCliCallOutcome,
+    PacificCliCallPage,
+    PacificCliCallQuery,
     PacificCliPolicyKind,
     PacificCliPolicyName,
     PacificCliPolicyObject,
@@ -89,7 +94,22 @@ def recorded_replies(operation: str) -> dict[tuple[str, ...], httpx.Response]:
     }
 
 
+def recorded_query_replies(
+    operation: str,
+) -> dict[frozenset[tuple[str, str]], httpx.Response]:
+    """Each recorded answer of ``operation``, by its query."""
+    snippet = json.loads((RECORDED / f"{operation}.json").read_text(encoding="utf-8"))
+    return {
+        frozenset(example["request"]["query"].items()): httpx.Response(
+            example["response"]["status"], json=example["response"]["json"]
+        )
+        for example in snippet["examples"]
+    }
+
+
 EFFECTIVE_ACCESS = recorded_replies("policy_get_effective_access")
+CALLS = recorded_query_replies("policy_list_calls")
+NO_CALLS = httpx.Response(200, json={"items": [], "next_cursor": None})
 
 
 class FakePolicyApi:
@@ -113,6 +133,9 @@ class FakePolicyApi:
                 if query in f"{p['name']} {p['email']}".lower()
             ]
             return httpx.Response(200, json={"items": items, "next_cursor": None})
+        if path == "/calls":
+            self.reads.append(request)
+            return CALLS.get(frozenset(request.url.params.items()), NO_CALLS)
         if path.endswith("/effective-access"):
             self.reads.append(request)
             _, _, kind, principal, _ = path.split("/")
@@ -494,3 +517,58 @@ def test_effective_access_for_an_agent_you_may_not_act_as_is_a_404(
             PacificCliAccessKind.AGENT,
             principal_id=PacificCliPrincipalId("finance_bot"),
         )
+
+
+def test_calls_send_each_filter_by_the_routes_own_name(
+    policies: PacificCliPolicyService, api: FakePolicyApi
+) -> None:
+    reply = policies.calls(
+        PacificCliCallQuery(
+            agent_id="clerk",
+            tool="access-playground-drive__delete_file",
+            outcome=PacificCliCallOutcome.BLOCKED,
+            since="2026-11-25T10:00:00Z",
+            internal_tools=PacificCliCallInternalTools.HIDDEN,
+            limit=20,
+            cursor="page-2",
+        )
+    )
+
+    (read,) = api.reads
+    assert read.url.path == "/public/v1/policy/calls"
+    assert dict(read.url.params) == {
+        "agent_id": "clerk",
+        "tool": "access-playground-drive__delete_file",
+        "outcome": "blocked",
+        "since": "2026-11-25T10:00:00Z",
+        "internal_tools": "hidden",
+        "limit": "20",
+        "cursor": "page-2",
+    }
+    assert reply == {"items": [], "next_cursor": None}
+
+
+def test_calls_name_a_person_by_email(
+    policies: PacificCliPolicyService, api: FakePolicyApi
+) -> None:
+    policies.calls(PacificCliCallQuery(user_id="alice@acme.com"))
+
+    (read,) = api.reads
+    assert dict(read.url.params) == {"user_id": str(ALICE["id"])}
+
+
+def test_a_recorded_page_reads_api_calls_with_their_answer(
+    policies: PacificCliPolicyService,
+) -> None:
+    reply = policies.calls(
+        PacificCliCallQuery(
+            user_id="0197c3a2-5c1e-7b11-9a4d-3f2b6c8d9e01",
+            since="2026-11-25T10:00:00Z",
+        )
+    )
+
+    allowed, refused = PacificCliCallPage.model_validate(reply).items
+    assert isinstance(allowed, PacificCliApiCallRecord)
+    assert isinstance(refused, PacificCliApiCallRecord)
+    assert allowed.allowed_by == "own_access"
+    assert refused.request.refusal_reason == "validation_failed"

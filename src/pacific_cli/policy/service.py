@@ -22,6 +22,7 @@ from pacific_cli.auth.types import PacificCliApiError, PacificCliError
 from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_API_OFF_HINT,
     PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT,
+    PACIFIC_CLI_POLICY_CALLS_PATH,
     PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT,
     PACIFIC_CLI_POLICY_MCP_TOS_HINT,
     PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED,
@@ -36,6 +37,7 @@ from pacific_cli.policy.types import (
     PacificCliAccessKind,
     PacificCliAttachment,
     PacificCliAttachmentList,
+    PacificCliCallQuery,
     PacificCliDeleted,
     PacificCliDetached,
     PacificCliEffectiveAccess,
@@ -254,6 +256,21 @@ class PacificCliPolicyService:
             method=HTTPMethod.GET,
             path=f"{base}/{PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT}",
         )
+
+    def calls(self, query: PacificCliCallQuery) -> JsonValue:
+        """One page of the organization's call history, as the server answers it."""
+        params = query.model_dump(mode="json", exclude_none=True)
+        if query.user_id is not None:
+            params["user_id"] = self.principal_id(
+                PacificCliPrincipalKind.USER, reference=query.user_id
+            )
+        try:
+            response = self._client.request(
+                HTTPMethod.GET, path=PACIFIC_CLI_POLICY_CALLS_PATH, params=params
+            )
+        except PacificCliApiError as exc:
+            raise self._refusal(exc) from exc
+        return _JSON.validate_json(response.content)
 
     def _existing(
         self, kind: PacificCliPolicyKind, *, name: PacificCliPolicyName
