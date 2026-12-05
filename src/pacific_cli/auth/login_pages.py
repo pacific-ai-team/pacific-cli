@@ -80,12 +80,12 @@ PACIFIC_CLI_LOGIN_SUCCESS_PAGE = f"""{_HEAD}<div class="badge">{_CHECK_ICON}</di
 <p class="lede">Your terminal has the session. You can close this tab.</p>
 <ul class="next">
 <li class="label">Next, try</li>
-<li>Copy the sample documents into ./pacific-samples
-<div class="cmd"><code>pacific samples copy</code><button type="button">Copy</button></div></li>
-<li>Upload them and wait until they&rsquo;re searchable
-<div class="cmd"><code>pacific documents upload pacific-samples/*.pdf --wait</code><button type="button">Copy</button></div></li>
+<li>Upload the sample documents and search them
+<div class="cmd"><code>pacific try</code><button type="button">Copy</button></div></li>
+<li>Upload your own and wait until they&rsquo;re searchable
+<div class="cmd"><code>pacific upload &lt;file&gt; --wait</code><button type="button">Copy</button></div></li>
 <li>Search what you can read
-<div class="cmd"><code>pacific search "Helios Ridge Q3 update"</code><button type="button">Copy</button></div></li>
+<div class="cmd"><code>pacific search "..."</code><button type="button">Copy</button></div></li>
 </ul>
 {_TAIL}"""
 
@@ -94,6 +94,6 @@ PACIFIC_CLI_LOGIN_FAILURE_PAGE = f"""{_HEAD}<div class="badge failed">{_CROSS_IC
 <p class="lede">Your terminal says why. Close this tab and sign in again.</p>
 <ul class="next">
 <li class="label">Try again</li>
-<li><div class="cmd"><code>pacific auth login</code><button type="button">Copy</button></div></li>
+<li><div class="cmd"><code>pacific login</code><button type="button">Copy</button></div></li>
 </ul>
 {_TAIL}"""

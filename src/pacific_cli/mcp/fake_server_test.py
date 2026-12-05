@@ -79,7 +79,7 @@ class FakeMcpServer:
         return self._answer(message["id"], self._tool(name, arguments))
 
     def session(self) -> PacificCliOAuthCredential:
-        """A live MCP sign-in, as `auth login --mcp` would store it."""
+        """A live MCP sign-in, as `pacific login --mcp` would store it."""
         access = f"pacific_oat_{secrets.token_hex(4)}"
         refresh = secrets.token_hex(8)
         self.live_tokens.add(access)

@@ -26,7 +26,7 @@ def test_copy_defaults_to_pacific_samples_and_prints_the_upload(
     written = result.stdout.split()
     assert written[0] == "pacific-samples/helios-ridge-q3-2026-update.pdf"
     assert all((tmp_path / path).is_file() for path in written)
-    assert "pacific documents upload pacific-samples/*.pdf --wait" in result.stderr
+    assert "pacific upload pacific-samples/*.pdf --wait" in result.stderr
 
 
 def test_copy_twice_refuses_without_overwrite(tmp_path: Path) -> None:

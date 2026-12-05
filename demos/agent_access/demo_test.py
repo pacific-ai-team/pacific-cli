@@ -1,7 +1,7 @@
 """``demo.sh`` runs the steps every path shares, against a stand-in ``pacific``.
 
 The stand-in records each command, keeps each file ``policy apply`` is given,
-and answers ``auth status`` and ``policy apply`` as the CLI does, so the tests
+and answers ``whoami`` and ``policy apply`` as the CLI does, so the tests
 see what the script really sends: each category uploaded with its label, the
 agent with the admin's id in it, the policy attached to it, and the edit that
 narrows it.
@@ -22,7 +22,7 @@ ADMIN = "0190a1b2-0000-7000-8000-0000000000aa"
 FAKE_PACIFIC = """#!/usr/bin/env bash
 printf '%s\\n' "$*" >>"$PACIFIC_FAKE_LOG"
 case "$1 $2" in
-  "auth status")
+  "whoami ")
     printf 'profile: demo -> https://api.pacific.app\\nuser:    {admin}\\nauth:    oauth\\n'
     ;;
   "policy apply")
@@ -94,7 +94,7 @@ def test_setup_uploads_each_category_with_its_label_then_creates_and_attaches(
 
     assert result.returncode == 0, result.stderr
     calls = _calls(tmp_path)
-    uploads = [call for call in calls if call[:2] == ["documents", "upload"]]
+    uploads = [call for call in calls if call[:1] == ["upload"]]
     by_labels = {}
     for call in uploads:
         labels = tuple(call[index + 1] for index, arg in enumerate(call) if arg == "-l")
@@ -137,7 +137,7 @@ def test_restrict_applies_the_edit_and_warns_without_enforcement(
         "general",
     ]
     assert "documents mode is not 'enforce'" in result.stderr
-    assert not any(call[:2] == ["auth", "status"] for call in _calls(tmp_path)), (
+    assert not any(call[:1] == ["whoami"] for call in _calls(tmp_path)), (
         "a policy file has no {{ADMIN}} to fill"
     )
 
@@ -160,7 +160,7 @@ def test_list_and_generate_run_what_they_say(tmp_path: Path) -> None:
     _run(tmp_path, "generate")
 
     (listed, generated) = _calls(tmp_path)
-    assert listed == ["documents", "list", "--all"]
+    assert listed == ["ls", "--all"]
     assert generated[:2] == ["uv", "run"] and generated[2].endswith(
         "corpus/make_pdfs.py"
     )
@@ -176,8 +176,8 @@ def test_teardown_detaches_then_deletes_the_policy_and_the_agent(
     assert result.returncode == 0, result.stderr
     assert _calls(tmp_path) == [
         ["policy", "detach", manifest["policy_name"], "agent", manifest["agent_name"]],
-        ["policy", "delete", manifest["policy_name"], "--yes"],
-        ["policy", "delete", manifest["agent_name"], "--kind", "agents", "--yes"],
+        ["policy", "rm", manifest["policy_name"], "--yes"],
+        ["policy", "rm", manifest["agent_name"], "--kind", "agents", "--yes"],
     ]
 
 
@@ -198,7 +198,7 @@ def test_agent_creates_and_attaches_without_uploading(tmp_path: Path) -> None:
 
     assert result.returncode == 0, result.stderr
     calls = _calls(tmp_path)
-    assert not any(call[:2] == ["documents", "upload"] for call in calls)
+    assert not any(call[:1] == ["upload"] for call in calls)
     agent, policy = _applied(tmp_path)
     assert agent["kind"] == "Agent" and policy["kind"] == "PermissionPolicy"
     assert calls[-1] == [

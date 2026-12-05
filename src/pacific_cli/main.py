@@ -9,7 +9,15 @@ import httpx
 
 from pacific_cli.admin.commands import admin_group
 from pacific_cli.agents.commands import agents_group
-from pacific_cli.auth.commands import auth_group, profile_group
+from pacific_cli.aliases.commands import pacific_cli_add_hidden_aliases
+from pacific_cli.aliases.config import PACIFIC_CLI_HIDDEN_ALIASES
+from pacific_cli.auth.commands import (
+    auth_group,
+    login_command,
+    logout_command,
+    profile_group,
+    whoami_command,
+)
 from pacific_cli.auth.config import (
     PACIFIC_CLI_HELP,
     PacificCliEnvironment,
@@ -17,11 +25,22 @@ from pacific_cli.auth.config import (
 )
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import PacificCliError
-from pacific_cli.documents.commands import documents_group
+from pacific_cli.documents.commands import (
+    documents_group,
+    job_command,
+    ls_command,
+    upload_command,
+)
 from pacific_cli.keys.commands import keys_group
-from pacific_cli.policy.commands import policy_group
+from pacific_cli.policy.commands import (
+    access_command,
+    activity_command,
+    policy_group,
+    principals_command,
+)
 from pacific_cli.samples.commands import samples_group
 from pacific_cli.search.commands import search_command
+from pacific_cli.tryout.commands import try_command
 
 
 class PacificCliGroup(click.Group):
@@ -55,12 +74,26 @@ def pacific_cli(ctx: click.Context, requested_profile: str | None) -> None:
     )
 
 
-pacific_cli.add_command(profile_group)
-pacific_cli.add_command(auth_group)
-pacific_cli.add_command(documents_group)
-pacific_cli.add_command(policy_group)
-pacific_cli.add_command(keys_group)
-pacific_cli.add_command(admin_group)
-pacific_cli.add_command(search_command)
-pacific_cli.add_command(agents_group)
-pacific_cli.add_command(samples_group)
+for command in (
+    login_command,
+    logout_command,
+    whoami_command,
+    try_command,
+    upload_command,
+    ls_command,
+    job_command,
+    search_command,
+    access_command,
+    activity_command,
+    principals_command,
+    policy_group,
+    keys_group,
+    profile_group,
+    auth_group,
+    admin_group,
+    agents_group,
+    samples_group,
+    documents_group,
+):
+    pacific_cli.add_command(command)
+pacific_cli_add_hidden_aliases(pacific_cli, PACIFIC_CLI_HIDDEN_ALIASES)

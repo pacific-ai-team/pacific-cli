@@ -75,7 +75,7 @@ def test_a_profile_not_signed_in_to_mcp_is_told_how(
 ) -> None:
     runtime = fake_runtime(tmp_path, server, signed_in_to_mcp=False)
 
-    with pytest.raises(PacificCliError, match="auth login --mcp"):
+    with pytest.raises(PacificCliError, match="pacific login --mcp"):
         runtime.mcp_client()
 
 

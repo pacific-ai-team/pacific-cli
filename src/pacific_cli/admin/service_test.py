@@ -247,7 +247,7 @@ def test_admin_read_lists_but_cannot_create(
     assert "403 insufficient_scope: This credential lacks the admin:write scope." in (
         refused.value.message
     )
-    assert "pacific auth login --scope admin:write" in refused.value.message
+    assert "pacific login --scope admin:write" in refused.value.message
     assert "pacific keys create -s admin:write" in refused.value.message
     assert api.dummies == {}
 

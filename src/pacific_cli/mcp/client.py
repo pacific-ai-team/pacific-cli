@@ -141,7 +141,7 @@ class PacificCliMcpClient:
             response = self._send(request)
         if response.status_code == httpx.codes.UNAUTHORIZED:
             raise PacificCliError(
-                f"{self._url} refused the MCP sign-in; run `pacific auth login --mcp`"
+                f"{self._url} refused the MCP sign-in; run `pacific login --mcp`"
             )
         if response.is_error:
             text = response.text.strip()[:500]

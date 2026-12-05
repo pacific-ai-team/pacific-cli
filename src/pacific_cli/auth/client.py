@@ -70,7 +70,7 @@ class PacificCliApiClient:
             case None:
                 profile = self._profile.name or "PACIFIC_BASE_URL"
                 raise PacificCliError(
-                    f"{profile} is signed out; run `pacific auth login` or `pacific auth set-key`"
+                    f"{profile} is signed out; run `pacific login` or `pacific auth set-key`"
                 )
             case PacificCliApiKeyCredential(api_key=api_key):
                 key = api_key.get_secret_value()
@@ -86,7 +86,7 @@ class PacificCliApiClient:
                         f"{where} is not one API key (it is empty or has spaces or "
                         "line breaks), so it was not sent. Replace it: `pacific "
                         f"-p {self._profile.name or 'NAME'} auth set-key`, or sign "
-                        "in with `auth login`."
+                        "in with `pacific login`."
                     )
                 return key
             case PacificCliOAuthCredential() as session:

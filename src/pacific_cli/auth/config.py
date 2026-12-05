@@ -68,13 +68,13 @@ Commands run against Pacific's cloud (https://api.pacific.app) until you pick
 another server with `pacific profile`.
 
 \b
-pacific auth login
-pacific documents upload deck.pdf -l board -a deal_stage=diligence --wait
+pacific login
+pacific try
+pacific upload deck.pdf --wait
+pacific search "board budget"
 pacific policy apply -f board-readers.yaml
 pacific policy attach board-readers user alice@acme.com
 pacific keys create -s documents:write --name "CI deploy" --expires 90d
-pacific admin dummy-users create "Test Analyst"
-pacific search "board deck budget" --as-agent demo_reader
 pacific profile add local --base-url http://localhost:5001 --use
 """
 

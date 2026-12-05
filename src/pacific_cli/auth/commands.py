@@ -1,4 +1,4 @@
-"""``pacific profile`` and ``pacific auth``: which server, as whom, and signing in."""
+"""``pacific profile``, ``pacific auth`` and the sign-in verbs: which server, as whom, and signing in."""
 
 from __future__ import annotations
 
@@ -42,7 +42,10 @@ def _describe(
 
 @click.group("profile")
 def profile_group() -> None:
-    """Servers and identities: one profile per server and person."""
+    """Choose which server and identity to use.
+
+    One profile per server and person.
+    """
 
 
 @profile_group.command("add")
@@ -66,9 +69,9 @@ def profile_add(
     mcp_url: str | None,
     make_current: bool,
 ) -> None:
-    """Add a profile, or point an existing one at another server (which signs it out).
+    """Add a profile, or repoint one.
 
-    Running it again with the same --base-url keeps the sign-in, so it is also
+    Pointing an existing profile at another server signs it out. Running it again with the same --base-url keeps the sign-in, so it is also
     how to add an MCP endpoint to a profile you already use.
     """
     profile = runtime.profiles.add(
@@ -83,17 +86,18 @@ def profile_add(
         )
     if profile.mcp_url is not None:
         click.echo(f"MCP endpoint:  {profile.mcp_url}")
-    click.echo(f"Sign in: pacific -p {name} auth login   (or: auth set-key)")
+    click.echo(f"Sign in: pacific -p {name} login   (or: auth set-key)")
     if profile.mcp_url is not None:
-        click.echo(
-            f"         pacific -p {name} auth login --mcp   (to act as an agent)"
-        )
+        click.echo(f"         pacific -p {name} login --mcp   (to act as an agent)")
 
 
-@profile_group.command("list")
+@profile_group.command("ls")
 @click.pass_obj
-def profile_list(runtime: PacificCliRuntime) -> None:
-    """Every profile, the current one marked; ``prod`` is built in."""
+def profile_ls(runtime: PacificCliRuntime) -> None:
+    """List profiles; the current one is marked.
+
+    ``prod`` is built in.
+    """
     stored = runtime.profiles.config().profiles
     current = runtime.profiles.current()
     credentials = runtime.profiles.credentials().profiles
@@ -113,16 +117,22 @@ def profile_list(runtime: PacificCliRuntime) -> None:
 @click.argument("name")
 @click.pass_obj
 def profile_use(runtime: PacificCliRuntime, name: str) -> None:
-    """Make NAME the profile commands use when none is named."""
+    """Make a profile the current one.
+
+    NAME is then the profile commands use when none is named.
+    """
     runtime.profiles.use(name)
     click.echo(f"Now using {name}")
 
 
-@profile_group.command("remove")
+@profile_group.command("rm")
 @click.argument("name")
 @click.pass_obj
-def profile_remove(runtime: PacificCliRuntime, name: str) -> None:
-    """Sign NAME out (revoking its browser sessions) and forget it."""
+def profile_rm(runtime: PacificCliRuntime, name: str) -> None:
+    """Sign out of a profile and forget it.
+
+    Revokes NAME's browser sessions first.
+    """
     runtime.profiles.require_stored(name)
     click.echo(runtime.sign_out(name))
     mcp = runtime.sign_out_mcp(name)
@@ -135,7 +145,7 @@ def profile_remove(runtime: PacificCliRuntime, name: str) -> None:
 @profile_group.command("show")
 @click.pass_obj
 def profile_show(runtime: PacificCliRuntime) -> None:
-    """The profile this command would run as, and why."""
+    """Show which profile commands use, and why."""
     profile = runtime.resolved()
     click.echo(
         f"profile:    {profile.name or '(none)'}  [chosen by {profile.source.value}]"
@@ -156,10 +166,13 @@ def profile_show(runtime: PacificCliRuntime) -> None:
 
 @click.group("auth")
 def auth_group() -> None:
-    """Sign in, see who you are, and get a token for scripts."""
+    """API keys and bearer tokens for scripts.
+
+    Sign in with `pacific login`; see who you are with `pacific whoami`.
+    """
 
 
-@auth_group.command("login")
+@click.command("login")
 @click.option(
     "--scope",
     "-s",
@@ -181,18 +194,18 @@ def auth_group() -> None:
     help="Sign in to the profile's MCP endpoint instead, to act as an agent",
 )
 @click.pass_obj
-def auth_login(
+def login_command(
     runtime: PacificCliRuntime, scopes: tuple[str, ...], no_browser: bool, to_mcp: bool
 ) -> None:
-    """Sign in in the browser, as you do in the Pacific app.
+    """Sign in in the browser.
 
-    The session is bound to the public API and acts as you, limited to the
+    As you do in the Pacific app. The session is bound to the public API and acts as you, limited to the
     --scope values given (your full access when none is). It refreshes itself,
     and lasts until you sign out or stop using it for the server's refresh
     lifetime.
 
     With --mcp it signs in to the profile's MCP endpoint instead, a separate
-    session that `search --as-agent` and `agents list` use. Approving it accepts
+    session that `search --as` and `agents list` use. Approving it accepts
     the server's MCP terms, as connecting any MCP client does.
     """
     profile = runtime.stored_profile()
@@ -248,7 +261,10 @@ def auth_login(
 )
 @click.pass_obj
 def auth_set_key(runtime: PacificCliRuntime, from_stdin: bool) -> None:
-    """Store an API key (minted in the Pacific app under API keys) on the profile."""
+    """Store an API key on the profile.
+
+    Mint one in the Pacific app under API keys, or with `pacific keys create`.
+    """
     profile = runtime.stored_profile()
     key = (
         sys.stdin.read().strip()
@@ -270,10 +286,13 @@ def auth_set_key(runtime: PacificCliRuntime, from_stdin: bool) -> None:
     click.echo(f"Stored an API key on profile {profile.name}.")
 
 
-@auth_group.command("status")
+@click.command("whoami")
 @click.pass_obj
-def auth_status(runtime: PacificCliRuntime) -> None:
-    """Ask the server who this profile is and which scopes it holds."""
+def whoami_command(runtime: PacificCliRuntime) -> None:
+    """Show who you are signed in as.
+
+    Asks the server who this profile is and which scopes it holds.
+    """
     client = runtime.client()
     profile = client.profile
     click.echo(f"profile: {profile.name or '(PACIFIC_BASE_URL)'} -> {profile.base_url}")
@@ -303,17 +322,23 @@ def auth_status(runtime: PacificCliRuntime) -> None:
 @auth_group.command("token")
 @click.pass_obj
 def auth_token(runtime: PacificCliRuntime) -> None:
-    """Print a bearer token for scripts, refreshed if it was about to expire.
+    """Print a bearer token for scripts.
+
+    Refreshed first if it was about to expire.
 
     curl -H "Authorization: Bearer $(pacific auth token)" "$URL/public/v1/documents"
     """
     click.echo(runtime.client().bearer())
 
 
-@auth_group.command("logout")
+@click.command("logout")
 @click.pass_obj
-def auth_logout(runtime: PacificCliRuntime) -> None:
-    """Revoke the profile's browser sessions (API and MCP) and forget its credential."""
+def logout_command(runtime: PacificCliRuntime) -> None:
+    """Sign out and revoke browser sessions.
+
+    Revokes the profile's browser sessions (API and MCP) and forgets its
+    credential.
+    """
     profile = runtime.stored_profile()
     click.echo(runtime.sign_out(profile.name))
     mcp = runtime.sign_out_mcp(profile.name)

@@ -216,7 +216,7 @@ class PacificCliPolicyService:
             found = "no" if not matches else f"{len(matches)}"
             raise PacificCliError(
                 f"{found} {kind.value} matches {reference!r} exactly; pass its id "
-                f"(`pacific policy principals {kind.value} --query ...` lists them)"
+                f"(`pacific principals {kind.value} --query ...` lists them)"
             )
         return matches[0].id
 

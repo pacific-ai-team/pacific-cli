@@ -1,4 +1,4 @@
-"""``pacific documents``: upload with policy metadata, follow the jobs, list what you can read."""
+"""``pacific upload``, ``ls`` and ``job``: upload with policy metadata, follow the jobs, list what you can read."""
 
 from __future__ import annotations
 
@@ -7,21 +7,24 @@ from pathlib import Path
 
 import click
 from rich.console import Console
-from rich.table import Table
+from rich.table import Column, Table
 
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import PacificCliError
-from pacific_cli.documents.config import PacificCliDocumentSettings
+from pacific_cli.documents.config import (
+    PACIFIC_CLI_NO_DOCUMENTS,
+    PacificCliDocumentSettings,
+)
 from pacific_cli.documents.service import PacificCliDocumentService
 from pacific_cli.documents.types import PacificCliJobId
 
 
-@click.group("documents")
+@click.group("documents", hidden=True)
 def documents_group() -> None:
-    """Upload and list documents, with the labels and attributes access policies check."""
+    """Renamed: use `pacific upload`, `pacific ls` and `pacific job`."""
 
 
-@documents_group.command("upload")
+@click.command("upload")
 @click.argument(
     "files",
     nargs=-1,
@@ -58,7 +61,7 @@ def documents_group() -> None:
 )
 @click.option("--json", "as_json", is_flag=True, help="Print JSON")
 @click.pass_obj
-def documents_upload(
+def upload_command(
     runtime: PacificCliRuntime,
     files: tuple[Path, ...],
     labels: tuple[str, ...],
@@ -67,11 +70,14 @@ def documents_upload(
     skip_existing: bool,
     as_json: bool,
 ) -> None:
-    """Upload FILES, each carrying the same labels and attributes.
+    """Upload files with labels and attributes.
+
+    Every file carries the same labels and attributes, which access policies
+    check.
 
     \b
-    pacific documents upload deck.pdf -l board -l refcode:r100 -a deal_stage=diligence --wait
-    pacific documents upload *.pdf -l demo --skip-existing --wait   # safe to rerun
+    pacific upload deck.pdf -l board -l refcode:r100 -a deal_stage=diligence --wait
+    pacific upload *.pdf -l demo --skip-existing --wait   # safe to rerun
     """
     service = PacificCliDocumentService(
         runtime.client(), settings=PacificCliDocumentSettings()
@@ -109,7 +115,7 @@ def documents_upload(
         for item in started:
             table.add_row(item.file_name, item.job_id)
         Console().print(table)
-        click.echo("Follow one with: pacific documents job JOB_ID")
+        click.echo("Follow one with: pacific job JOB_ID")
         return
     jobs = service.wait_until_searchable([item.job_id for item in started])
     if as_json:
@@ -139,18 +145,18 @@ def documents_upload(
         )
 
 
-@documents_group.command("job")
+@click.command("job")
 @click.argument("job_id")
 @click.pass_obj
-def documents_job(runtime: PacificCliRuntime, job_id: str) -> None:
-    """Where one ingest job is."""
+def job_command(runtime: PacificCliRuntime, job_id: str) -> None:
+    """Show where one upload job is."""
     service = PacificCliDocumentService(
         runtime.client(), settings=PacificCliDocumentSettings()
     )
     click.echo(service.job(PacificCliJobId(job_id)).model_dump_json(indent=2))
 
 
-@documents_group.command("list")
+@click.command("ls")
 @click.option(
     "--limit",
     type=click.IntRange(min=1),
@@ -161,10 +167,13 @@ def documents_job(runtime: PacificCliRuntime, job_id: str) -> None:
 )
 @click.option("--json", "as_json", is_flag=True, help="Print JSON")
 @click.pass_obj
-def documents_list(
+def ls_command(
     runtime: PacificCliRuntime, limit: int | None, every: bool, as_json: bool
 ) -> None:
-    """The documents you can read, oldest first (the order the server pages them in), with their labels."""
+    """List the documents you can read.
+
+    Oldest first (the order the server pages them in), with their labels.
+    """
     if every and limit is not None:
         raise click.UsageError("Pass --limit or --all, not both")
     settings = PacificCliDocumentSettings()
@@ -181,8 +190,16 @@ def documents_list(
                 click.echo(separator + document.model_dump_json(indent=2))
                 separator = ","
             continue
+        if index == 0 and not page.data:
+            click.echo(PACIFIC_CLI_NO_DOCUMENTS)
+            return
         table = Table(
-            "id", "file", "source", "labels", box=None, show_header=index == 0
+            Column("id", overflow="fold"),
+            Column("file", overflow="fold"),
+            "source",
+            "labels",
+            box=None,
+            show_header=index == 0,
         )
         for document in page.data:
             table.add_row(

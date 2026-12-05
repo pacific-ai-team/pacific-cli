@@ -33,8 +33,24 @@ class PacificCliSampleService:
                 f"Already there: {', '.join(map(str, existing))}. "
                 "Pass --overwrite to replace them."
             )
+        return self._write(directory, keep_existing=False)
+
+    def copy_missing(self, directory: Path) -> PacificCliSamplesCopied:
+        """Write each sample not already in ``directory``, keeping the ones that are, so a rerun reuses them."""
+        return self._write(directory, keep_existing=True)
+
+    def _write(
+        self, directory: Path, *, keep_existing: bool
+    ) -> PacificCliSamplesCopied:
         directory.mkdir(parents=True, exist_ok=True)
         source = files(PACIFIC_CLI_SAMPLES_PACKAGE) / PACIFIC_CLI_SAMPLES_RESOURCE_DIR
-        for sample, target in zip(PACIFIC_CLI_SAMPLES, targets, strict=True):
+        targets: list[Path] = []
+        kept: list[Path] = []
+        for sample in PACIFIC_CLI_SAMPLES:
+            target = directory / sample.file_name
+            targets.append(target)
+            if keep_existing and target.exists():
+                kept.append(target)
+                continue
             target.write_bytes((source / sample.file_name).read_bytes())
-        return PacificCliSamplesCopied(directory=directory, files=targets)
+        return PacificCliSamplesCopied(directory=directory, files=targets, kept=kept)

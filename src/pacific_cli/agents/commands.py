@@ -16,10 +16,11 @@ _AGENTS = TypeAdapter(list[PacificCliAssumableAgent])
 
 @click.group("agents")
 def agents_group() -> None:
-    """Agents: who you can act as through the profile's MCP sign-in.
+    """Agents you can act as.
 
-    Create one with `pacific policy apply -f agent.yaml`; act as it with
-    `pacific search --as-agent AGENT_ID`.
+    Through the profile's MCP sign-in (`pacific login --mcp`). Create one with
+    `pacific policy apply -f agent.yaml`; act as it with
+    `pacific search --as AGENT_ID`.
     """
 
 
@@ -27,7 +28,10 @@ def agents_group() -> None:
 @click.option("--json", "as_json", is_flag=True, help="Print JSON")
 @click.pass_obj
 def agents_list(runtime: PacificCliRuntime, as_json: bool) -> None:
-    """The agents you may act as, your own self agent among them."""
+    """List the agents you may act as.
+
+    Your own self agent is among them.
+    """
     agents = pacific_cli_agent_service(runtime, no_browser=True).agents()
     if as_json:
         click.echo(_AGENTS.dump_json(agents, indent=2).decode())

@@ -281,7 +281,7 @@ def test_refresh_rotates_and_the_old_session_is_then_refused(
     assert second.client_id == first.client_id
     assert second.access_token != first.access_token
     assert second.refresh_token != first.refresh_token
-    with pytest.raises(PacificCliError, match="pacific auth login"):
+    with pytest.raises(PacificCliError, match="pacific login"):
         oauth.refresh(first)
 
 
@@ -457,8 +457,8 @@ def test_well_known_documents_sit_after_the_host_before_any_path(
 @pytest.mark.parametrize(
     ("query", "shown"),
     [
-        ({"code": "a-code", "state": "s"}, "pacific samples copy"),
-        ({"error": "access_denied", "state": "s"}, "pacific auth login"),
+        ({"code": "a-code", "state": "s"}, "pacific try"),
+        ({"error": "access_denied", "state": "s"}, "pacific login"),
     ],
 )
 def test_the_browser_lands_on_a_page_naming_the_next_command(

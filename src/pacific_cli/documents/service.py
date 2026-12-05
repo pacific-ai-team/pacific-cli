@@ -243,7 +243,7 @@ class PacificCliDocumentService:
                 raise PacificCliError(
                     f"{len(job_ids) - len(settled)} job(s) not searchable after "
                     f"{self._settings.job_wait_timeout}; check one with "
-                    "`pacific documents job JOB_ID`"
+                    "`pacific job JOB_ID`"
                 )
             time.sleep(self._settings.job_poll_interval.total_seconds())
 

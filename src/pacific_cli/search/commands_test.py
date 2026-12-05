@@ -42,13 +42,13 @@ def test_as_an_agent_it_asks_for_approval_once_and_finds_only_what_the_agent_may
 
     first = runner.invoke(
         search_command,
-        ["board budget", "--as-agent", "demo_reader", "--no-browser"],
+        ["board budget", "--as", "demo_reader", "--no-browser"],
         obj=runtime,
         env={"COLUMNS": "200"},
     )
     again = runner.invoke(
         search_command,
-        ["board budget", "--as-agent", "demo_reader", "--json"],
+        ["board budget", "--as", "demo_reader", "--json"],
         obj=runtime,
     )
 
@@ -71,9 +71,28 @@ def test_searching_as_an_agent_without_an_mcp_sign_in_says_how_to_get_one(
 ) -> None:
     result = CliRunner().invoke(
         search_command,
-        ["board budget", "--as-agent", "demo_reader"],
+        ["board budget", "--as", "demo_reader"],
         obj=fake_runtime(tmp_path, server, signed_in_to_mcp=False),
     )
 
     assert result.exit_code == 1
-    assert "pacific auth login --mcp" in result.output
+    assert "pacific login --mcp" in result.output
+
+
+def test_the_old_as_agent_option_still_searches_as_the_agent_but_is_not_listed(
+    tmp_path: Path, server: FakeMcpServer
+) -> None:
+    runtime = fake_runtime(tmp_path, server)
+    server.agent_files["demo_reader"] = ["memo.pdf"]
+
+    result = CliRunner().invoke(
+        search_command,
+        ["board budget", "--as-agent", "demo_reader", "--no-browser", "--json"],
+        obj=runtime,
+    )
+    shown = CliRunner().invoke(search_command, ["--help"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout)["as_agent"] == "demo_reader"
+    assert "--as AGENT_ID" in shown.output
+    assert "--as-agent" not in shown.output

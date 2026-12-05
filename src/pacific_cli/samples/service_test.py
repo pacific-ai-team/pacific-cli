@@ -50,3 +50,12 @@ def test_overwrite_replaces_what_is_there(tmp_path: Path) -> None:
     assert (tmp_path / "acme-vendor-agreement.pdf").read_bytes() == (
         PACKAGED / "acme-vendor-agreement.pdf"
     ).read_bytes()
+
+
+def test_copy_missing_keeps_what_is_there_and_writes_the_rest(tmp_path: Path) -> None:
+    (tmp_path / "acme-vendor-agreement.pdf").write_bytes(b"mine")
+    copied = PacificCliSampleService().copy_missing(tmp_path)
+    assert copied.kept == [tmp_path / "acme-vendor-agreement.pdf"]
+    assert len(copied.files) == 4
+    assert all(path.is_file() for path in copied.files)
+    assert (tmp_path / "acme-vendor-agreement.pdf").read_bytes() == b"mine"

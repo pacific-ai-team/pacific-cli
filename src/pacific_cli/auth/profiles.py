@@ -140,7 +140,7 @@ class PacificCliProfileService:
         if name == PACIFIC_CLI_DEFAULT_PROFILE_NAME:
             raise PacificCliError(
                 f"{name} is built in and cannot be removed; use "
-                f"`pacific -p {name} auth logout` to sign out of it"
+                f"`pacific -p {name} logout` to sign out of it"
             )
         raise PacificCliError(f"No profile named {name!r}")
 

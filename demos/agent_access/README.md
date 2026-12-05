@@ -47,10 +47,10 @@ output is the same every time.
   demo-access` and its version history show the change.
 
 Each PDF is uploaded with two labels, `agent-demo` and its category, because
-labels are what `pacific documents list` shows and what the policy matches.
+labels are what `pacific ls` shows and what the policy matches.
 The agent file holds the placeholder `{{ADMIN}}` where the admin's Pacific
 user id goes; the server takes a user id there, not an email. `demo.sh`
-replaces it with the id `pacific auth status` prints.
+replaces it with the id `pacific whoami` prints.
 
 ## Before you start
 
@@ -64,8 +64,8 @@ replaces it with the id `pacific auth status` prints.
 
   ```bash
   pacific profile add demo --base-url https://api.pacific.app --mcp-url https://mcp.pacific.app --use
-  pacific auth login          # uploads and policy: the API
-  pacific auth login --mcp    # acting as the agent: MCP
+  pacific login                # uploads and policy: the API
+  pacific login --mcp          # acting as the agent: MCP
   ```
 
 ## The shared steps

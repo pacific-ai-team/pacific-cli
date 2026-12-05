@@ -22,6 +22,9 @@ PACIFIC_CLI_INGEST_METADATA_FIELD = "metadata"
 #: ``--attr`` is ``KEY=VALUE``; a key repeated takes every value given.
 PACIFIC_CLI_ATTRIBUTE_SEPARATOR = "="
 
+#: What ``pacific ls`` prints when the caller can read no documents.
+PACIFIC_CLI_NO_DOCUMENTS = "No documents yet. Try `pacific try`."
+
 
 #: What a proxy in front of the server answers when the server is too slow:
 #: 504 Gateway Timeout, and Cloudflare's 524.
@@ -47,7 +50,7 @@ class PacificCliDocumentSettings(BaseSettings):
     documents_list_limit: int = Field(
         50,
         ge=1,
-        description="How many `documents list` shows without --limit or --all: "
+        description="How many `pacific ls` shows without --limit or --all: "
         "an organization can hold more than anyone wants to wait for",
     )
     job_poll_interval: timedelta = Field(

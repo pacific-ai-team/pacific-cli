@@ -8,7 +8,7 @@
 #
 # {{ADMIN}} stands for that admin's Pacific user id (a UUID), which the server
 # requires here: `prn:user:<email>` is refused as unresolved. demo.sh replaces
-# every {{ADMIN}} with the id `pacific auth status` prints as `user` before it
+# every {{ADMIN}} with the id `pacific whoami` prints as `user` before it
 # applies this file. Creating an agent accepts the Pacific MCP terms, so it is
 # applied with --accept-mcp-terms.
 api_version: policy.pacific.app/v1alpha1

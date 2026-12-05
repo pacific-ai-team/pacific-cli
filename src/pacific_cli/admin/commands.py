@@ -15,23 +15,24 @@ from pacific_cli.auth.runtime import PacificCliRuntime
 
 @click.group("admin")
 def admin_group() -> None:
-    """Organization administration, for a current administrator of the organization.
+    """Organization administration, for administrators.
 
-    The server checks that you administer the organization on every call, and
-    refuses agent keys. It also needs a credential holding admin:read to read
-    or admin:write to change: a full-access browser sign-in (`pacific auth
-    login`) holds both, and a key or a scoped sign-in holds them only if it
-    named them.
+    For a current administrator of the organization. The server checks that
+    you administer the organization on every call, and refuses agent keys. It
+    also needs a credential holding admin:read to read or admin:write to
+    change: a full-access browser sign-in (`pacific login`) holds both, and a
+    key or a scoped sign-in holds them only if it named them.
     """
 
 
 @admin_group.group("dummy-users")
 def dummy_users_group() -> None:
-    """Test members to try access policies on: create, list and remove them.
+    """Test members to try policies on.
 
-    A dummy user is a member at LOCAL_PART-SUFFIX@your-domain with no access of
-    its own and no way to sign in. Grant it what a real member would get, test
-    through an agent that acts as it, then remove it.
+    Create, list and remove them. A dummy user is a member at
+    LOCAL_PART-SUFFIX@your-domain with no access of its own and no way to sign
+    in. Grant it what a real member would get, test through an agent that acts
+    as it, then remove it.
     """
 
 
@@ -53,10 +54,10 @@ def dummy_users_create(
     email_local_part: str | None,
     as_json: bool,
 ) -> None:
-    """Create a dummy user named NAME (needs admin:write).
+    """Create a dummy user (needs admin:write).
 
-    Running it again with the same name and address gives back the same dummy
-    user, so a setup script can rerun it.
+    Named NAME. Running it again with the same name and address gives back the
+    same dummy user, so a setup script can rerun it.
 
     \b
     pacific admin dummy-users create "Test Analyst"
@@ -77,7 +78,10 @@ def dummy_users_create(
 @click.option("--json", "as_json", is_flag=True, help="Print JSON")
 @click.pass_obj
 def dummy_users_list(runtime: PacificCliRuntime, as_json: bool) -> None:
-    """The organization's dummy users, oldest first (needs admin:read)."""
+    """List dummy users (needs admin:read).
+
+    The organization's dummy users, oldest first.
+    """
     dummies = PacificCliDummyUserService(runtime.client()).list_dummies()
     if as_json:
         click.echo(dummies.model_dump_json(indent=2))
@@ -119,7 +123,9 @@ def dummy_users_remove(
     yes: bool,
     as_json: bool,
 ) -> None:
-    """Remove dummy users (needs admin:write). Agents acting as them are switched off.
+    """Remove dummy users (needs admin:write).
+
+    Agents acting as them are switched off.
 
     \b
     pacific admin dummy-users remove "Test Analyst"

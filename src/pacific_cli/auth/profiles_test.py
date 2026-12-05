@@ -186,7 +186,7 @@ def test_the_built_in_prod_cannot_be_removed(tmp_path: Path) -> None:
     profiles = _service(tmp_path)
     profiles.save_credential("prod", credential=_session())
 
-    with pytest.raises(PacificCliError, match="built in.*auth logout"):
+    with pytest.raises(PacificCliError, match="built in.*pacific -p prod logout"):
         profiles.remove("prod")
     assert profiles.credentials().profiles, "nothing was signed out"
 

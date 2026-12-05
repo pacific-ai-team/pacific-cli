@@ -19,9 +19,14 @@ class PacificCliSample(BaseModel):
 
 
 class PacificCliSamplesCopied(BaseModel):
-    """Where ``copy`` wrote the samples."""
+    """Where the samples were copied to."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     directory: Path = Field(..., description="The directory they were written to")
-    files: list[Path] = Field(..., description="Each file written, in catalog order")
+    files: list[Path] = Field(
+        ..., description="Every sample file in the directory, in catalog order"
+    )
+    kept: list[Path] = Field(
+        ..., description="The ones already there, left as they were (not written)"
+    )
