@@ -3,8 +3,9 @@
 They follow the Pacific app's sign-in screens (pacific-site's ``AuthPageShell``):
 its off-white page, black type, grey secondary text, hairline borders, Roboto
 and the Pacific wordmark, drawn inline so a page needs nothing from the server
-it just signed in to. Every byte is fixed text; nothing from the callback is
-written into a page.
+it just signed in to. Roboto comes from Google Fonts, sent no referrer; the page
+falls back to system fonts without it. Every byte is fixed text; nothing from
+the callback is written into a page.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ _HEAD = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; script-src 'unsafe-inline'">
 <title>Pacific CLI</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500&family=Roboto+Mono&display=swap">
@@ -60,6 +62,8 @@ document.querySelectorAll(".cmd button").forEach(function (button) {
     navigator.clipboard.writeText(text).then(function () {
       button.textContent = "Copied";
       setTimeout(function () { button.textContent = "Copy"; }, 1500);
+    }).catch(function () {
+      button.textContent = "Copy failed \u2014 select text";
     });
   });
 });
