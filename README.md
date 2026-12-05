@@ -68,7 +68,7 @@ needs no files of your own. No sign-in is needed to copy them.
 ```bash
 pacific samples list                    # each file and what it is
 pacific samples copy                    # into ./pacific-samples (or: copy DIR)
-pacific documents upload pacific-samples/*.pdf -l board -a deal_stage=diligence --wait
+pacific documents upload pacific-samples/*.pdf --wait
 ```
 
 `copy` refuses before writing anything when a sample file is already there;

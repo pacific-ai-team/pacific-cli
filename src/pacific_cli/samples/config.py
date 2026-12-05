@@ -13,8 +13,8 @@ PACIFIC_CLI_SAMPLES_RESOURCE_DIR = "files"
 #: Where ``pacific samples copy`` writes when no directory is given.
 PACIFIC_CLI_SAMPLES_DEFAULT_DIR = Path("pacific-samples")
 
-#: The documents docs.pacific.app uses (its public/samples, also offered there as
-#: pacific-samples.zip). Every file in ``files/`` is listed here, and only those.
+#: The same files as the docs site's /samples (pacific-docs public/samples).
+#: Every file in ``files/`` is listed here, and only those.
 PACIFIC_CLI_SAMPLES: tuple[PacificCliSample, ...] = (
     PacificCliSample(
         file_name="helios-ridge-q3-2026-update.pdf",

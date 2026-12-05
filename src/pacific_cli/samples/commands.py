@@ -57,7 +57,6 @@ def samples_copy(directory: Path, overwrite: bool) -> None:
     for path in copied.files:
         click.echo(path)
     upload = (
-        f"pacific documents upload {shlex.quote(str(copied.directory))}/*.pdf "
-        "-l board -a deal_stage=diligence --wait"
+        f"pacific documents upload {shlex.quote(str(copied.directory))}/*.pdf --wait"
     )
     click.echo(f"\nUpload them with:\n\n  {upload}", err=True)
