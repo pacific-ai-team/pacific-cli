@@ -8,7 +8,11 @@ from pathlib import Path
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from pacific_cli.auth.types import PacificCliBaseUrl, PacificCliProfileName
+from pacific_cli.auth.types import (
+    PacificCliBaseUrl,
+    PacificCliProfile,
+    PacificCliProfileName,
+)
 
 PACIFIC_CLI_CONFIG_DIR_NAME = "pacific"
 PACIFIC_CLI_CONFIG_FILE_NAME = "config.json"
@@ -21,6 +25,14 @@ PACIFIC_CLI_CREDENTIALS_LOCK_FILE_NAME = "credentials.lock"
 PACIFIC_CLI_CREDENTIALS_FILE_MODE = 0o600
 PACIFIC_CLI_CONFIG_FILE_MODE = 0o600
 PACIFIC_CLI_CONFIG_DIR_MODE = 0o700
+
+#: Pacific's cloud: the profile a command runs as when nothing else chooses one,
+#: so a new install can sign in without adding a profile first. A stored profile
+#: of the same name replaces it.
+PACIFIC_CLI_DEFAULT_PROFILE_NAME = "prod"
+PACIFIC_CLI_DEFAULT_PROFILE = PacificCliProfile(
+    base_url="https://api.pacific.app", mcp_url="https://mcp.pacific.app"
+)
 
 #: RFC 8252 loopback redirect. An IP literal rather than ``localhost``, which a
 #: resolver can point elsewhere.
@@ -49,11 +61,13 @@ PACIFIC_CLI_OAUTH_STATE_ENTROPY_BYTES = 32
 PACIFIC_CLI_OAUTH_INVALID_GRANT = "invalid_grant"
 
 #: The root command's help; ``\b`` keeps click from rewrapping the examples.
-PACIFIC_CLI_HELP = """Upload documents with the metadata access policies match, and write,
-list and attach those policies, against a Pacific server's public API.
+PACIFIC_CLI_HELP = """Upload documents, write access policies, and attach them to people and
+agents on Pacific.
+
+Commands run against Pacific's cloud (https://api.pacific.app) until you pick
+another server with `pacific profile`.
 
 \b
-pacific profile add local --base-url http://localhost:5001 --use
 pacific auth login
 pacific documents upload deck.pdf -l board -a deal_stage=diligence --wait
 pacific policy apply -f board-readers.yaml
@@ -61,16 +75,8 @@ pacific policy attach board-readers user alice@acme.com
 pacific keys create -s documents:write --name "CI deploy" --expires 90d
 pacific admin dummy-users create "Test Analyst"
 pacific search "board deck budget" --as-agent demo_reader
+pacific profile add local --base-url http://localhost:5001 --use
 """
-
-PACIFIC_CLI_LOGIN_SUCCESS_PAGE = (
-    "<!doctype html><title>Pacific CLI</title>"
-    "<p>Signed in. You can close this tab and return to your terminal.</p>"
-)
-PACIFIC_CLI_LOGIN_FAILURE_PAGE = (
-    "<!doctype html><title>Pacific CLI</title>"
-    "<p>Sign-in did not complete. Your terminal says why.</p>"
-)
 
 
 class PacificCliSettings(BaseSettings):

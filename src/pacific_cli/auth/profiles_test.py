@@ -54,17 +54,51 @@ def _session() -> PacificCliOAuthCredential:
     )
 
 
-def test_the_first_profile_added_becomes_current(tmp_path: Path) -> None:
+def test_with_nothing_chosen_a_command_runs_as_the_built_in_prod(
+    tmp_path: Path,
+) -> None:
     profiles = _service(tmp_path)
-    profiles.add("local", base_url=f"{LOCAL}/", make_current=False)
-    profiles.add("prod", base_url=PROD, make_current=False)
+    profiles.save_credential("prod", credential=_session())
 
     resolved = profiles.resolve(None)
 
-    assert resolved.name == "local"
-    assert resolved.source is PacificCliProfileSource.CURRENT
+    assert resolved.name == "prod"
+    assert resolved.source is PacificCliProfileSource.DEFAULT
+    assert resolved.base_url == PROD
+    assert resolved.mcp_url == "https://mcp.pacific.app"
+    assert resolved.credential is not None, "a sign-in is kept on the built-in name"
+    assert not (tmp_path / PACIFIC_CLI_CONFIG_FILE_NAME).exists(), (
+        "the default lives in code, not config.json"
+    )
+
+
+def test_adding_a_profile_without_use_keeps_the_default(tmp_path: Path) -> None:
+    profiles = _service(tmp_path)
+    profiles.add("local", base_url=f"{LOCAL}/", make_current=False)
+
+    assert profiles.resolve(None).name == "prod"
+
+    profiles.add("local", base_url=f"{LOCAL}/", make_current=True)
+    resolved = profiles.resolve(None)
+
+    assert (resolved.name, resolved.source) == (
+        "local",
+        PacificCliProfileSource.CURRENT,
+    )
     assert resolved.base_url == LOCAL, "the trailing slash is normalized away"
     assert resolved.credential is None
+
+
+def test_the_built_in_prod_can_be_used_by_name_and_replaced(tmp_path: Path) -> None:
+    profiles = _service(tmp_path)
+    profiles.add("local", base_url=LOCAL, make_current=True)
+
+    profiles.use("prod")
+    assert profiles.resolve(None).source is PacificCliProfileSource.CURRENT
+    assert profiles.resolve(None).base_url == PROD
+
+    profiles.add("prod", base_url=LOCAL, make_current=False)
+    assert profiles.resolve(None).base_url == LOCAL, "a stored prod wins"
 
 
 def test_flag_beats_environment_beats_current(tmp_path: Path) -> None:
@@ -119,9 +153,50 @@ def test_base_url_variable_stands_in_for_a_profile_when_none_exists(
     assert resolved.credential_from_environment
 
 
-def test_no_profile_and_no_base_url_says_how_to_add_one(tmp_path: Path) -> None:
-    with pytest.raises(PacificCliError, match="pacific profile add"):
-        _service(tmp_path).resolve(None)
+def test_replacing_the_built_in_prod_with_another_server_signs_it_out(
+    tmp_path: Path,
+) -> None:
+    profiles = _service(tmp_path)
+    profiles.save_credential("prod", credential=_session())
+    profiles.save_session("prod", slot=PacificCliSessionSlot.MCP, session=_session())
+
+    profiles.add("prod", base_url=LOCAL, make_current=False)
+    resolved = profiles.resolve(None)
+
+    assert resolved.base_url == LOCAL
+    assert resolved.credential is None, "prod's sign-in must not go to another server"
+    assert resolved.mcp_session is None
+    assert resolved.mcp_url is None, "prod's MCP endpoint is not carried over"
+
+
+def test_replacing_the_built_in_prod_on_its_server_keeps_its_mcp_and_sign_in(
+    tmp_path: Path,
+) -> None:
+    profiles = _service(tmp_path)
+    profiles.save_credential("prod", credential=_session())
+
+    profiles.add("prod", base_url=PROD, make_current=False)
+    resolved = profiles.resolve(None)
+
+    assert resolved.mcp_url == "https://mcp.pacific.app"
+    assert resolved.credential is not None
+
+
+def test_the_built_in_prod_cannot_be_removed(tmp_path: Path) -> None:
+    profiles = _service(tmp_path)
+    profiles.save_credential("prod", credential=_session())
+
+    with pytest.raises(PacificCliError, match="built in.*auth logout"):
+        profiles.remove("prod")
+    assert profiles.credentials().profiles, "nothing was signed out"
+
+
+def test_a_current_profile_beats_the_base_url_variable(tmp_path: Path) -> None:
+    _service(tmp_path).add("local", base_url=LOCAL, make_current=True)
+
+    resolved = _service(tmp_path, base_url=PROD).resolve(None)
+
+    assert (resolved.name, resolved.base_url) == ("local", LOCAL)
 
 
 def test_an_unknown_profile_names_what_chose_it(tmp_path: Path) -> None:

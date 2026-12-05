@@ -25,8 +25,6 @@ from pydantic import SecretStr, ValidationError
 
 from pacific_cli.auth.config import (
     PACIFIC_CLI_CALLBACK_PATH,
-    PACIFIC_CLI_LOGIN_FAILURE_PAGE,
-    PACIFIC_CLI_LOGIN_SUCCESS_PAGE,
     PACIFIC_CLI_LOOPBACK_HOST,
     PACIFIC_CLI_OAUTH_CLIENT_NAME,
     PACIFIC_CLI_OAUTH_DISCOVERY_PATH,
@@ -39,6 +37,10 @@ from pacific_cli.auth.config import (
     PACIFIC_CLI_PKCE_METHOD,
     PACIFIC_CLI_PROTECTED_RESOURCE_PATH,
     PacificCliSettings,
+)
+from pacific_cli.auth.login_pages import (
+    PACIFIC_CLI_LOGIN_FAILURE_PAGE,
+    PACIFIC_CLI_LOGIN_SUCCESS_PAGE,
 )
 from pacific_cli.auth.types import (
     PacificCliBrowserOpener,

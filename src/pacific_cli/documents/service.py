@@ -1,4 +1,4 @@
-"""Uploads with the metadata access policies match, the jobs they start, and the documents list."""
+"""Document uploads, the jobs they start, and the documents list."""
 
 from __future__ import annotations
 
