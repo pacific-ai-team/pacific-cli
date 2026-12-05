@@ -198,6 +198,39 @@ def test_root_group_keeps_profiles_in_the_configured_directory(tmp_path: Path) -
     assert "No profile named 'staging' (chosen by --profile)" in other.output
 
 
+def test_adding_a_profile_without_use_says_the_current_one_and_how_to_switch(
+    tmp_path: Path,
+) -> None:
+    env = {
+        "PACIFIC_CLI_CONFIG_DIR": str(tmp_path),
+        "PACIFIC_PROFILE": "",
+        "PACIFIC_API_KEY": "",
+        "PACIFIC_BASE_URL": "",
+    }
+
+    added = CliRunner().invoke(
+        pacific_cli,
+        ["profile", "add", "local", "--base-url", "http://localhost:5001"],
+        env=env,
+    )
+
+    assert added.exit_code == 0, added.output
+    assert (
+        "Current profile is still prod; pass --use or run "
+        "`pacific profile use local` to switch." in added.output
+    )
+
+
+def test_removing_the_built_in_prod_refuses_before_signing_out(
+    runtime: PacificCliRuntime,
+) -> None:
+    removed = CliRunner().invoke(profile_group, ["remove", "prod"], obj=runtime)
+
+    assert removed.exit_code == 1
+    assert "prod is built in" in removed.output
+    assert "signed out" not in removed.output.lower()
+
+
 def test_an_empty_config_lists_and_runs_as_the_built_in_prod(tmp_path: Path) -> None:
     runner = CliRunner()
     env = {

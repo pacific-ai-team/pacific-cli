@@ -75,6 +75,12 @@ def profile_add(
         name, base_url=base_url, mcp_url=mcp_url, make_current=make_current
     )
     click.echo(f"Profile {name} -> {profile.base_url}")
+    current = runtime.profiles.current()
+    if current != name:
+        click.echo(
+            f"Current profile is still {current}; pass --use or run "
+            f"`pacific profile use {name}` to switch."
+        )
     if profile.mcp_url is not None:
         click.echo(f"MCP endpoint:  {profile.mcp_url}")
     click.echo(f"Sign in: pacific -p {name} auth login   (or: auth set-key)")
@@ -117,6 +123,7 @@ def profile_use(runtime: PacificCliRuntime, name: str) -> None:
 @click.pass_obj
 def profile_remove(runtime: PacificCliRuntime, name: str) -> None:
     """Sign NAME out (revoking its browser sessions) and forget it."""
+    runtime.profiles.require_stored(name)
     click.echo(runtime.sign_out(name))
     mcp = runtime.sign_out_mcp(name)
     if mcp is not None:

@@ -111,10 +111,16 @@ class PacificCliProfileService:
         ``mcp_url`` out keeps the one it had.
         """
         config = self.config()
-        previous = config.profiles.get(name)
-        if mcp_url is None and previous is not None:
-            mcp_url = previous.mcp_url
+        previous = self.profiles().get(name)
         profile = PacificCliProfile(base_url=base_url, mcp_url=mcp_url)
+        if (
+            mcp_url is None
+            and previous is not None
+            and (name in config.profiles or previous.base_url == profile.base_url)
+        ):
+            # The built-in prod's MCP endpoint belongs to its server, so it
+            # carries over only while the replacement keeps that server.
+            profile = profile.model_copy(update={"mcp_url": previous.mcp_url})
         if previous is not None and previous.base_url != profile.base_url:
             self.clear_credential(name)
         if previous is not None and previous.mcp_url != profile.mcp_url:
@@ -127,10 +133,20 @@ class PacificCliProfileService:
         )
         return profile
 
+    def require_stored(self, name: PacificCliProfileName) -> None:
+        """Raise unless ``name`` is a stored profile, before anything is signed out or removed."""
+        if name in self.config().profiles:
+            return
+        if name == PACIFIC_CLI_DEFAULT_PROFILE_NAME:
+            raise PacificCliError(
+                f"{name} is built in and cannot be removed; use "
+                f"`pacific -p {name} auth logout` to sign out of it"
+            )
+        raise PacificCliError(f"No profile named {name!r}")
+
     def remove(self, name: PacificCliProfileName) -> None:
+        self.require_stored(name)
         config = self.config()
-        if name not in config.profiles:
-            raise PacificCliError(f"No profile named {name!r}")
         self.clear_credential(name)
         self.clear_session(name, slot=PacificCliSessionSlot.MCP)
         remaining = {

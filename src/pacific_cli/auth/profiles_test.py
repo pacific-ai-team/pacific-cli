@@ -153,6 +153,44 @@ def test_base_url_variable_stands_in_for_a_profile_when_none_exists(
     assert resolved.credential_from_environment
 
 
+def test_replacing_the_built_in_prod_with_another_server_signs_it_out(
+    tmp_path: Path,
+) -> None:
+    profiles = _service(tmp_path)
+    profiles.save_credential("prod", credential=_session())
+    profiles.save_session("prod", slot=PacificCliSessionSlot.MCP, session=_session())
+
+    profiles.add("prod", base_url=LOCAL, make_current=False)
+    resolved = profiles.resolve(None)
+
+    assert resolved.base_url == LOCAL
+    assert resolved.credential is None, "prod's sign-in must not go to another server"
+    assert resolved.mcp_session is None
+    assert resolved.mcp_url is None, "prod's MCP endpoint is not carried over"
+
+
+def test_replacing_the_built_in_prod_on_its_server_keeps_its_mcp_and_sign_in(
+    tmp_path: Path,
+) -> None:
+    profiles = _service(tmp_path)
+    profiles.save_credential("prod", credential=_session())
+
+    profiles.add("prod", base_url=PROD, make_current=False)
+    resolved = profiles.resolve(None)
+
+    assert resolved.mcp_url == "https://mcp.pacific.app"
+    assert resolved.credential is not None
+
+
+def test_the_built_in_prod_cannot_be_removed(tmp_path: Path) -> None:
+    profiles = _service(tmp_path)
+    profiles.save_credential("prod", credential=_session())
+
+    with pytest.raises(PacificCliError, match="built in.*auth logout"):
+        profiles.remove("prod")
+    assert profiles.credentials().profiles, "nothing was signed out"
+
+
 def test_a_current_profile_beats_the_base_url_variable(tmp_path: Path) -> None:
     _service(tmp_path).add("local", base_url=LOCAL, make_current=True)
 
