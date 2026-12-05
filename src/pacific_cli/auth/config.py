@@ -78,15 +78,6 @@ pacific search "board deck budget" --as-agent demo_reader
 pacific profile add local --base-url http://localhost:5001 --use
 """
 
-PACIFIC_CLI_LOGIN_SUCCESS_PAGE = (
-    "<!doctype html><title>Pacific CLI</title>"
-    "<p>Signed in. You can close this tab and return to your terminal.</p>"
-)
-PACIFIC_CLI_LOGIN_FAILURE_PAGE = (
-    "<!doctype html><title>Pacific CLI</title>"
-    "<p>Sign-in did not complete. Your terminal says why.</p>"
-)
-
 
 class PacificCliSettings(BaseSettings):
     """Tunables of the CLI itself, as ``PACIFIC_CLI_*`` variables."""
