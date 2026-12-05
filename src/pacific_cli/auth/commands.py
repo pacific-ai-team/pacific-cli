@@ -87,14 +87,15 @@ def profile_add(
 @profile_group.command("list")
 @click.pass_obj
 def profile_list(runtime: PacificCliRuntime) -> None:
-    """Every profile, the current one marked."""
-    config = runtime.profiles.config()
+    """Every profile, the current one marked; ``prod`` is built in."""
+    stored = runtime.profiles.config().profiles
+    current = runtime.profiles.current()
     credentials = runtime.profiles.credentials().profiles
     table = Table("", "profile", "server", "credential", box=None)
-    for name, profile in sorted(config.profiles.items()):
+    for name, profile in sorted(runtime.profiles.profiles().items()):
         table.add_row(
-            "*" if name == config.current_profile else "",
-            name,
+            "*" if name == current else "",
+            name if name in stored else f"{name} (built-in)",
             profile.base_url,
             _describe(credentials.get(name), from_environment=False),
         )

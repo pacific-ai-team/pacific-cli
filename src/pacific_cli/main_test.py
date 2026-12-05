@@ -184,18 +184,38 @@ def test_root_group_keeps_profiles_in_the_configured_directory(tmp_path: Path) -
 
     added = runner.invoke(
         pacific_cli,
-        ["profile", "add", "local", "--base-url", "http://localhost:5001/"],
+        ["profile", "add", "local", "--base-url", "http://localhost:5001/", "--use"],
         env=env,
     )
     shown = runner.invoke(pacific_cli, ["profile", "show"], env=env)
-    other = runner.invoke(pacific_cli, ["-p", "prod", "profile", "show"], env=env)
+    other = runner.invoke(pacific_cli, ["-p", "staging", "profile", "show"], env=env)
 
     assert added.exit_code == 0, added.output
     assert "Profile local -> http://localhost:5001" in added.output
     assert "chosen by current profile" in shown.output
     assert "signed out" in shown.output
     assert other.exit_code == 1
-    assert "No profile named 'prod' (chosen by --profile)" in other.output
+    assert "No profile named 'staging' (chosen by --profile)" in other.output
+
+
+def test_an_empty_config_lists_and_runs_as_the_built_in_prod(tmp_path: Path) -> None:
+    runner = CliRunner()
+    env = {
+        "PACIFIC_CLI_CONFIG_DIR": str(tmp_path),
+        "PACIFIC_PROFILE": "",
+        "PACIFIC_API_KEY": "",
+        "PACIFIC_BASE_URL": "",
+    }
+
+    listed = runner.invoke(pacific_cli, ["profile", "list"], env=env)
+    shown = runner.invoke(pacific_cli, ["profile", "show"], env=env)
+
+    assert re.search(
+        r"\*\s+prod \(built-in\)\s+https://api\.pacific\.app\s+signed out",
+        listed.output,
+    ), listed.output
+    assert "profile:    prod  [chosen by built-in default]" in shown.output
+    assert "mcp:        https://mcp.pacific.app" in shown.output
 
 
 def test_an_unreachable_server_is_one_line_not_a_traceback(tmp_path: Path) -> None:
