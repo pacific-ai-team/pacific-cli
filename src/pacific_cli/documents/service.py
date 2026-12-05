@@ -240,10 +240,11 @@ class PacificCliDocumentService:
             if len(settled) == len(job_ids):
                 return [settled[job_id] for job_id in job_ids]
             if time.monotonic() >= deadline:
+                pending = [job_id for job_id in job_ids if job_id not in settled]
                 raise PacificCliError(
-                    f"{len(job_ids) - len(settled)} job(s) not searchable after "
-                    f"{self._settings.job_wait_timeout}; check one with "
-                    "`pacific job JOB_ID`"
+                    f"{len(pending)} job(s) not searchable after "
+                    f"{self._settings.job_wait_timeout}: {', '.join(pending)}. "
+                    "Check one with `pacific job JOB_ID`"
                 )
             time.sleep(self._settings.job_poll_interval.total_seconds())
 
