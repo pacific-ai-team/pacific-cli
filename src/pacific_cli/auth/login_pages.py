@@ -80,12 +80,12 @@ PACIFIC_CLI_LOGIN_SUCCESS_PAGE = f"""{_HEAD}<div class="badge">{_CHECK_ICON}</di
 <p class="lede">Your terminal has the session. You can close this tab.</p>
 <ul class="next">
 <li class="label">Next, try</li>
-<li>Upload a document and wait until it&rsquo;s searchable
-<div class="cmd"><code>pacific documents upload deck.pdf --wait</code><button type="button">Copy</button></div></li>
+<li>Copy the sample documents into ./pacific-samples
+<div class="cmd"><code>pacific samples copy</code><button type="button">Copy</button></div></li>
+<li>Upload them and wait until they&rsquo;re searchable
+<div class="cmd"><code>pacific documents upload pacific-samples/*.pdf --wait</code><button type="button">Copy</button></div></li>
 <li>Search what you can read
-<div class="cmd"><code>pacific search "board deck budget"</code><button type="button">Copy</button></div></li>
-<li>See who you&rsquo;re signed in as
-<div class="cmd"><code>pacific auth status</code><button type="button">Copy</button></div></li>
+<div class="cmd"><code>pacific search "Helios Ridge Q3 update"</code><button type="button">Copy</button></div></li>
 </ul>
 {_TAIL}"""
 

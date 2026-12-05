@@ -457,7 +457,7 @@ def test_well_known_documents_sit_after_the_host_before_any_path(
 @pytest.mark.parametrize(
     ("query", "shown"),
     [
-        ({"code": "a-code", "state": "s"}, "pacific documents upload deck.pdf --wait"),
+        ({"code": "a-code", "state": "s"}, "pacific samples copy"),
         ({"error": "access_denied", "state": "s"}, "pacific auth login"),
     ],
 )
