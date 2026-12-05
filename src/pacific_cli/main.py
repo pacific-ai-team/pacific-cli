@@ -20,6 +20,7 @@ from pacific_cli.auth.types import PacificCliError
 from pacific_cli.documents.commands import documents_group
 from pacific_cli.keys.commands import keys_group
 from pacific_cli.policy.commands import policy_group
+from pacific_cli.samples.commands import samples_group
 from pacific_cli.search.commands import search_command
 
 
@@ -62,3 +63,4 @@ pacific_cli.add_command(keys_group)
 pacific_cli.add_command(admin_group)
 pacific_cli.add_command(search_command)
 pacific_cli.add_command(agents_group)
+pacific_cli.add_command(samples_group)
