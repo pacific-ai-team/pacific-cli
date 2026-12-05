@@ -1,8 +1,7 @@
 # pacific — the command line for Pacific
 
-Upload documents with the labels and attributes access policies match, and
-write, list and attach those policies, over a Pacific server's public API
-(`/public/v1`).
+Upload documents, write access policies, and attach them to people and agents
+on Pacific, over its public API (`/public/v1`).
 
 ```bash
 uv tool install pacific-cli    # or: pipx install pacific-cli
@@ -14,10 +13,14 @@ Python 3.12 or later (`uv tool` and `pipx` fetch one if you need it).
 
 ## Profiles: which server, as whom
 
+Out of the box the CLI talks to Pacific's cloud through a built-in `prod`
+profile (`https://api.pacific.app`, MCP `https://mcp.pacific.app`), so
+`pacific auth login` works straight after install.
+
 ```bash
-pacific profile add local --base-url http://localhost:5001 --use
-pacific profile add prod --base-url https://api.pacific.app --mcp-url https://mcp.pacific.app
-pacific -p prod auth set-key            # paste an API key from the app
+pacific auth login                      # signs in to prod, the built-in default
+pacific profile add local --base-url http://localhost:5001 --use   # a local server
+pacific profile use prod                # back to Pacific's cloud
 pacific profile list                    # * marks the current profile
 pacific profile show                    # what this command would run as, and why
 ```
@@ -25,7 +28,8 @@ pacific profile show                    # what this command would run as, and wh
 A command runs as `--profile`, then `$PACIFIC_PROFILE`, then the current
 profile. `$PACIFIC_API_KEY` replaces that profile's credential, and
 `$PACIFIC_BASE_URL` stands in for a profile when none is selected, so a CI job
-needs no config file. Profiles live in `$PACIFIC_CLI_CONFIG_DIR`, else
+needs no config file. With none of these, it runs as the built-in `prod`
+profile; adding a profile named `prod` replaces it. Profiles live in `$PACIFIC_CLI_CONFIG_DIR`, else
 `$XDG_CONFIG_HOME/pacific`, else `~/.config/pacific`: `config.json` holds the
 servers and `credentials.json` (mode 0600) the keys and sessions.
 
@@ -68,7 +72,7 @@ pacific documents upload deck.pdf memo.docx \
   -a deal_stage=diligence -a region=emea -a region=us \
   --wait                                # until each is searchable; prints its id
 pacific documents upload *.pdf -l demo --skip-existing --wait   # safe to rerun
-pacific documents list                  # oldest 50, with the labels policies match
+pacific documents list                  # oldest 50, with their labels
 pacific documents list --limit 200      # or --all, printed a page at a time
 pacific documents job JOB_ID
 ```
@@ -149,7 +153,7 @@ pacific search "board deck budget" --as-agent demo_reader --json   # files, best
 As you, `search` calls the public API's `/search/content` with the profile's
 key or browser session. As an agent, it calls the same search as the MCP tool
 `search_content`, through a separate sign-in to the profile's MCP endpoint
-(`--mcp-url`; `https://mcp.pacific.app` for Pacific's cloud), and the agent's
+(`--mcp-url`; the built-in `prod` profile has `https://mcp.pacific.app`), and the agent's
 rules decide what it finds. Approving that sign-in accepts the server's MCP
 terms of service, as connecting any MCP client does.
 

@@ -18,7 +18,7 @@ from pacific_cli.documents.types import PacificCliJobId
 
 @click.group("documents")
 def documents_group() -> None:
-    """Upload documents with the labels and attributes access policies match."""
+    """Upload and list documents, with the labels and attributes access policies check."""
 
 
 @documents_group.command("upload")
