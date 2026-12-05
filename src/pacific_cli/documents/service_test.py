@@ -1,6 +1,7 @@
 import json
 import re
 from collections.abc import Iterator
+from datetime import timedelta
 from pathlib import Path
 
 import httpx
@@ -133,7 +134,11 @@ def ingest() -> FakeIngest:
 
 
 def _service(
-    ingest: FakeIngest, tmp_path: Path, *, batch: int = 100
+    ingest: FakeIngest,
+    tmp_path: Path,
+    *,
+    batch: int = 100,
+    wait_timeout: timedelta = timedelta(minutes=15),
 ) -> PacificCliDocumentService:
     settings = PacificCliSettings(config_dir=tmp_path)
     http = httpx.Client(transport=httpx.MockTransport(ingest.handle))
@@ -158,7 +163,10 @@ def _service(
     return PacificCliDocumentService(
         client,
         settings=PacificCliDocumentSettings(
-            upload_batch_size=batch, documents_page_size=2, job_poll_interval=0
+            upload_batch_size=batch,
+            documents_page_size=2,
+            job_poll_interval=0,
+            job_wait_timeout=wait_timeout,
         ),
     )
 
@@ -352,3 +360,12 @@ def test_a_listing_too_slow_for_the_proxy_stops_skip_existing_before_any_upload(
     )
     assert "Nothing was uploaded" in refused.value.message
     assert [path for path, _ in ingest.calls] == ["/public/v1/documents"]
+
+
+def test_a_wait_that_runs_out_names_the_jobs_still_going(
+    ingest: FakeIngest, tmp_path: Path
+) -> None:
+    service = _service(ingest, tmp_path, wait_timeout=timedelta(0))
+
+    with pytest.raises(PacificCliError, match=r"1 job\(s\) not searchable.*: job-a"):
+        service.wait_until_searchable([PacificCliJobId("job-a")])

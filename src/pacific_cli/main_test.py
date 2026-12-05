@@ -14,13 +14,13 @@ import pytest
 from click.testing import CliRunner
 from pydantic import JsonValue, SecretStr
 
-from pacific_cli.auth.commands import auth_group, profile_group
+from pacific_cli.auth.commands import auth_group, profile_group, whoami_command
 from pacific_cli.auth.config import PacificCliEnvironment, PacificCliSettings
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import PacificCliApiKeyCredential
-from pacific_cli.documents.commands import documents_group
+from pacific_cli.documents.commands import upload_command
 from pacific_cli.main import pacific_cli
-from pacific_cli.policy.commands import policy_group
+from pacific_cli.policy.commands import policy_group, principals_command
 
 BASE = "http://pacific.test"
 ALICE_ID = "0190a1b2-0000-7000-8000-000000000001"
@@ -184,18 +184,71 @@ def test_root_group_keeps_profiles_in_the_configured_directory(tmp_path: Path) -
 
     added = runner.invoke(
         pacific_cli,
-        ["profile", "add", "local", "--base-url", "http://localhost:5001/"],
+        ["profile", "add", "local", "--base-url", "http://localhost:5001/", "--use"],
         env=env,
     )
     shown = runner.invoke(pacific_cli, ["profile", "show"], env=env)
-    other = runner.invoke(pacific_cli, ["-p", "prod", "profile", "show"], env=env)
+    other = runner.invoke(pacific_cli, ["-p", "staging", "profile", "show"], env=env)
 
     assert added.exit_code == 0, added.output
     assert "Profile local -> http://localhost:5001" in added.output
     assert "chosen by current profile" in shown.output
     assert "signed out" in shown.output
     assert other.exit_code == 1
-    assert "No profile named 'prod' (chosen by --profile)" in other.output
+    assert "No profile named 'staging' (chosen by --profile)" in other.output
+
+
+def test_adding_a_profile_without_use_says_the_current_one_and_how_to_switch(
+    tmp_path: Path,
+) -> None:
+    env = {
+        "PACIFIC_CLI_CONFIG_DIR": str(tmp_path),
+        "PACIFIC_PROFILE": "",
+        "PACIFIC_API_KEY": "",
+        "PACIFIC_BASE_URL": "",
+    }
+
+    added = CliRunner().invoke(
+        pacific_cli,
+        ["profile", "add", "local", "--base-url", "http://localhost:5001"],
+        env=env,
+    )
+
+    assert added.exit_code == 0, added.output
+    assert (
+        "Current profile is still prod; pass --use or run "
+        "`pacific profile use local` to switch." in added.output
+    )
+
+
+def test_removing_the_built_in_prod_refuses_before_signing_out(
+    runtime: PacificCliRuntime,
+) -> None:
+    removed = CliRunner().invoke(profile_group, ["rm", "prod"], obj=runtime)
+
+    assert removed.exit_code == 1
+    assert "prod is built in" in removed.output
+    assert "signed out" not in removed.output.lower()
+
+
+def test_an_empty_config_lists_and_runs_as_the_built_in_prod(tmp_path: Path) -> None:
+    runner = CliRunner()
+    env = {
+        "PACIFIC_CLI_CONFIG_DIR": str(tmp_path),
+        "PACIFIC_PROFILE": "",
+        "PACIFIC_API_KEY": "",
+        "PACIFIC_BASE_URL": "",
+    }
+
+    listed = runner.invoke(pacific_cli, ["profile", "ls"], env=env)
+    shown = runner.invoke(pacific_cli, ["profile", "show"], env=env)
+
+    assert re.search(
+        r"\*\s+prod \(built-in\)\s+https://api\.pacific\.app\s+signed out",
+        listed.output,
+    ), listed.output
+    assert "profile:    prod  [chosen by built-in default]" in shown.output
+    assert "mcp:        https://mcp.pacific.app" in shown.output
 
 
 def test_an_unreachable_server_is_one_line_not_a_traceback(tmp_path: Path) -> None:
@@ -208,7 +261,7 @@ def test_an_unreachable_server_is_one_line_not_a_traceback(tmp_path: Path) -> No
         "no_proxy": "*",
     }
 
-    result = CliRunner().invoke(pacific_cli, ["auth", "status"], env=env)
+    result = CliRunner().invoke(pacific_cli, ["whoami"], env=env)
 
     assert result.exit_code == 1
     assert "Could not reach http://127.0.0.1:9/public/v1/test-read" in result.output
@@ -224,7 +277,7 @@ def test_upload_write_and_attach_journey(
     policy = tmp_path / "board-readers.yaml"
     policy.write_text(POLICY_YAML, encoding="utf-8")
 
-    status = runner.invoke(auth_group, ["status"], obj=runtime)
+    status = runner.invoke(whoami_command, [], obj=runtime)
     assert status.exit_code == 0, status.output
     assert f"user:    {ALICE_ID}" in status.output
 
@@ -232,8 +285,8 @@ def test_upload_write_and_attach_journey(
     assert token.output.strip() == "sk_live_admin"
 
     uploaded = runner.invoke(
-        documents_group,
-        ["upload", str(deck), "-l", "Board", "-a", "deal_stage=diligence", "--wait"],
+        upload_command,
+        [str(deck), "-l", "Board", "-a", "deal_stage=diligence", "--wait"],
         obj=runtime,
     )
     assert uploaded.exit_code == 0, uploaded.output
@@ -272,7 +325,7 @@ def test_attaching_to_someone_who_is_not_there_changes_nothing(
 def test_profile_list_marks_the_current_profile_and_hides_secrets(
     runtime: PacificCliRuntime,
 ) -> None:
-    result = CliRunner().invoke(profile_group, ["list"], obj=runtime)
+    result = CliRunner().invoke(profile_group, ["ls"], obj=runtime)
 
     assert re.search(r"\*\s+local\s+http://pacific\.test\s+API key", result.output), (
         result.output
@@ -308,3 +361,18 @@ def test_set_key_refuses_what_is_not_one_key_and_keeps_the_old_one(
     assert refused.exit_code != 0
     assert "not an API key" in refused.output
     assert runtime.profiles.credentials() == stored
+
+
+@pytest.mark.parametrize("kind", ["user", "users"])
+def test_principals_takes_a_kind_singular_or_plural(
+    runtime: PacificCliRuntime, kind: str
+) -> None:
+    result = CliRunner().invoke(
+        principals_command,
+        [kind, "--query", "alice@acme.com"],
+        obj=runtime,
+        env={"COLUMNS": "200"},
+    )
+
+    assert result.exit_code == 0, result.output
+    assert ALICE_PRN in result.output

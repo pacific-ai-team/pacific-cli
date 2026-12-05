@@ -17,7 +17,7 @@ import pytest
 from pydantic import BaseModel
 
 from pacific_cli.auth.config import PacificCliSettings
-from pacific_cli.auth.oauth import PacificCliOAuthService
+from pacific_cli.auth.oauth import PacificCliLoopbackListener, PacificCliOAuthService
 from pacific_cli.auth.types import PacificCliError, PacificCliOAuthCredential
 
 BASE = "http://pacific.test"
@@ -281,7 +281,7 @@ def test_refresh_rotates_and_the_old_session_is_then_refused(
     assert second.client_id == first.client_id
     assert second.access_token != first.access_token
     assert second.refresh_token != first.refresh_token
-    with pytest.raises(PacificCliError, match="pacific auth login"):
+    with pytest.raises(PacificCliError, match="pacific login"):
         oauth.refresh(first)
 
 
@@ -452,3 +452,29 @@ def test_well_known_documents_sit_after_the_host_before_any_path(
         )
         == expected
     )
+
+
+@pytest.mark.parametrize(
+    ("query", "shown"),
+    [
+        ({"code": "a-code", "state": "s"}, "pacific try"),
+        ({"error": "access_denied", "state": "s"}, "pacific login"),
+    ],
+)
+def test_the_browser_lands_on_a_page_naming_the_next_command(
+    query: dict[str, str], shown: str
+) -> None:
+    pages: list[httpx.Response] = []
+    with PacificCliLoopbackListener() as listener:
+        url = f"{listener.redirect_uri}?{urlencode(query)}"
+        browser = threading.Thread(
+            target=lambda: pages.append(httpx.Client(trust_env=False).get(url)),
+            daemon=True,
+        )
+        browser.start()
+        listener.wait(timeout=timedelta(seconds=10))
+    browser.join(timeout=10)
+
+    (page,) = pages
+    assert page.headers["content-type"] == "text/html; charset=utf-8"
+    assert f"<code>{shown}</code>" in page.text

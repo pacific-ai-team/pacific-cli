@@ -11,5 +11,5 @@ PACIFIC_CLI_VERSION = version("pacific-cli")
 PACIFIC_CLI_PUBLIC_API_PREFIX = "/public/v1"
 
 #: A read the public API answers for any credential that may read documents, with
-#: who the caller is: what ``auth status`` asks and ``auth login`` checks with.
+#: who the caller is: what ``whoami`` asks and ``login`` checks with.
 PACIFIC_CLI_PROBE_PATH = f"{PACIFIC_CLI_PUBLIC_API_PREFIX}/test-read"

@@ -290,7 +290,7 @@ def test_a_signed_out_profile_says_how_to_sign_in(
 ) -> None:
     client, _ = _client(tmp_path, server, credential=None)
 
-    with pytest.raises(PacificCliError, match="pacific auth login"):
+    with pytest.raises(PacificCliError, match="pacific login"):
         client.request(HTTPMethod.GET, path="/public/v1/test-read")
 
 

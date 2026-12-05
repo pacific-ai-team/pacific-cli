@@ -68,6 +68,19 @@ class PacificCliPrincipalKind(StrEnum):
     SERVICE = "service"
 
 
+class PacificCliPrincipalKindPlural(StrEnum):
+    """A principal kind written as a plural, as ``pacific principals users`` takes it."""
+
+    USERS = "users"
+    GROUPS = "groups"
+    AGENTS = "agents"
+    SERVICES = "services"
+
+    @property
+    def principal(self) -> PacificCliPrincipalKind:
+        return PacificCliPrincipalKind(self.value.removesuffix("s"))
+
+
 class PacificCliAccessKind(StrEnum):
     """``PolicyEffectiveAccessKind``: who effective access is shown for."""
 

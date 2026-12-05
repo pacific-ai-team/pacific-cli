@@ -31,10 +31,10 @@ run() {
 
 admin_id() {
   local id
-  id="$(pacific auth status | awk '$1 == "user:" { print $2 }')"
+  id="$(pacific whoami | awk '$1 == "user:" { print $2 }')"
   if [ -z "$id" ]; then
-    echo "Could not read your user id from 'pacific auth status'. Sign in with" >&2
-    echo "'pacific auth login' (a session that can read documents) and try again." >&2
+    echo "Could not read your user id from 'pacific whoami'. Sign in with" >&2
+    echo "'pacific login' (a session that can read documents) and try again." >&2
     exit 1
   fi
   printf '%s' "$id"
@@ -69,7 +69,7 @@ apply() {
 
 check() {
   run pacific profile show
-  run pacific auth status
+  run pacific whoami
   run pacific agents list
 }
 
@@ -78,13 +78,13 @@ generate() {
 }
 
 setup() {
-  run pacific documents upload \
+  run pacific upload \
     "$CORPUS/office-relocation.pdf" \
     "$CORPUS/holiday-calendar.pdf" \
     "$CORPUS/tern-sensor-faq.pdf" \
     "$CORPUS/travel-policy.pdf" \
     -l "$LABEL" -l general --skip-existing --wait
-  run pacific documents upload \
+  run pacific upload \
     "$CORPUS/board-minutes.pdf" \
     "$CORPUS/executive-compensation.pdf" \
     "$CORPUS/acquisition-plan.pdf" \
@@ -102,11 +102,11 @@ agent() {
   run pacific policy attach "$POLICY" agent "$AGENT"
   echo >&2
   echo "Next: search as the agent (it asks you to approve it once):" >&2
-  echo "  pacific search \"Larkspur Yard\" --as-agent $AGENT --json" >&2
+  echo "  pacific search \"Larkspur Yard\" --as $AGENT --json" >&2
 }
 
 list() {
-  run pacific documents list --all
+  run pacific ls --all
 }
 
 restrict() {
@@ -119,8 +119,8 @@ unrestrict() {
 
 teardown() {
   run pacific policy detach "$POLICY" agent "$AGENT"
-  run pacific policy delete "$POLICY" --yes
-  run pacific policy delete "$AGENT" --kind agents --yes
+  run pacific policy rm "$POLICY" --yes
+  run pacific policy rm "$AGENT" --kind agents --yes
   echo "The PDFs stay: the public API deletes no documents. A rerun of setup skips them." >&2
 }
 

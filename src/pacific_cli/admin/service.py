@@ -182,8 +182,8 @@ class PacificCliDummyUserService:
         ):
             lines.append(
                 f"  This credential does not hold {refusal.required}. A full-access "
-                "browser sign-in does (`pacific auth login`), as does "
-                f"`pacific auth login --scope {refusal.required}` or a key made with "
+                "browser sign-in does (`pacific login`), as does "
+                f"`pacific login --scope {refusal.required}` or a key made with "
                 f"`pacific keys create -s {refusal.required}`."
             )
         return PacificCliApiError(

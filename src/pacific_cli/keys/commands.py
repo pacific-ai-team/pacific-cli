@@ -6,7 +6,7 @@ import webbrowser
 
 import click
 from rich.console import Console
-from rich.table import Table
+from rich.table import Column, Table
 
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.keys.service import PacificCliKeyService
@@ -32,24 +32,26 @@ def _expiry(value: object) -> str:
 
 @click.group("keys")
 def keys_group() -> None:
-    """Your own API keys: create them for scripts and CI, list and revoke them.
+    """Create, list and revoke your API keys.
 
-    Keys are managed from a browser sign-in that asked for keys:manage (never
+    Your own keys, for scripts and CI. Keys are managed from a browser sign-in that asked for keys:manage (never
     with a key). If this profile's sign-in did not ask, or is too old to create
     a key, the command signs you in once more and revokes that sign-in after.
     """
 
 
-@keys_group.command("list")
+@keys_group.command("ls")
 @click.option("--json", "as_json", is_flag=True, help="Print JSON")
 @click.pass_obj
-def keys_list(runtime: PacificCliRuntime, as_json: bool) -> None:
-    """Your keys, without their values."""
+def keys_ls(runtime: PacificCliRuntime, as_json: bool) -> None:
+    """List your keys, without their values."""
     keys = _service(runtime).list_keys()
     if as_json:
         click.echo(keys.model_dump_json(indent=2))
         return
-    table = Table("id", "name", "prefix", "scopes", "expires", box=None)
+    table = Table(
+        Column("id", overflow="fold"), "name", "prefix", "scopes", "expires", box=None
+    )
     for key in keys.data:
         table.add_row(
             key.key_id,
@@ -88,7 +90,9 @@ def keys_create(
     expires: str,
     as_json: bool,
 ) -> None:
-    """Create a key for yourself; its value is printed once.
+    """Create a key; its value prints once.
+
+    The key is yours, with scopes within the session that creates it.
 
     \b
     pacific keys create -s documents:write -s tools:read --name "CI deploy" --expires 90d
@@ -112,6 +116,9 @@ def keys_create(
 @click.argument("key_id")
 @click.pass_obj
 def keys_revoke(runtime: PacificCliRuntime, key_id: str) -> None:
-    """Revoke one of your keys. Calls already using it may succeed for up to a minute."""
+    """Revoke one of your keys.
+
+    Calls already using it may succeed for up to a minute.
+    """
     _service(runtime).revoke_key(PacificCliKeyId(key_id))
     click.echo(f"Revoked {key_id}")

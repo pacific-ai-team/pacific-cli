@@ -1,12 +1,12 @@
 # pacific — the command line for Pacific
 
-Upload documents with the labels and attributes access policies match, and
-write, list and attach those policies, over a Pacific server's public API
-(`/public/v1`).
+Upload documents, write access policies, and attach them to people and agents
+on Pacific, over its public API (`/public/v1`).
 
 ```bash
 uv tool install pacific-cli    # or: pipx install pacific-cli
-pacific --help
+pacific login                  # sign in to Pacific's cloud in the browser
+pacific try                    # upload the sample documents and search them
 ```
 
 The package is `pacific-cli`; the command it installs is `pacific`. It needs
@@ -14,18 +14,23 @@ Python 3.12 or later (`uv tool` and `pipx` fetch one if you need it).
 
 ## Profiles: which server, as whom
 
+Out of the box the CLI talks to Pacific's cloud through a built-in `prod`
+profile (`https://api.pacific.app`, MCP `https://mcp.pacific.app`), so
+`pacific login` works straight after install.
+
 ```bash
-pacific profile add local --base-url http://localhost:5001 --use
-pacific profile add prod --base-url https://api.pacific.app --mcp-url https://mcp.pacific.app
-pacific -p prod auth set-key            # paste an API key from the app
-pacific profile list                    # * marks the current profile
+pacific login                           # signs in to prod, the built-in default
+pacific profile add local --base-url http://localhost:5001 --use   # a local server
+pacific profile use prod                # back to Pacific's cloud
+pacific profile ls                      # * marks the current profile
 pacific profile show                    # what this command would run as, and why
 ```
 
 A command runs as `--profile`, then `$PACIFIC_PROFILE`, then the current
 profile. `$PACIFIC_API_KEY` replaces that profile's credential, and
 `$PACIFIC_BASE_URL` stands in for a profile when none is selected, so a CI job
-needs no config file. Profiles live in `$PACIFIC_CLI_CONFIG_DIR`, else
+needs no config file. With none of these, it runs as the built-in `prod`
+profile; adding a profile named `prod` replaces it. Profiles live in `$PACIFIC_CLI_CONFIG_DIR`, else
 `$XDG_CONFIG_HOME/pacific`, else `~/.config/pacific`: `config.json` holds the
 servers and `credentials.json` (mode 0600) the keys and sessions.
 
@@ -35,7 +40,7 @@ servers and `credentials.json` (mode 0600) the keys and sessions.
   it was minted with (`documents:write` to upload, `tools:read`/`tools:write`
   for policy, `admin:read`/`admin:write` for dummy users), so it is how to give
   a profile less than your full access.
-- **Browser** — `pacific auth login` opens the server's sign-in page and waits
+- **Browser** — `pacific login` opens the server's sign-in page and waits
   on a loopback port, as Claude Code does (RFC 8252: discovery, a client
   registered for that one redirect, PKCE S256, the token bound to the public
   API). The session refreshes itself. `--no-browser` prints the link instead.
@@ -44,7 +49,7 @@ servers and `credentials.json` (mode 0600) the keys and sessions.
   scopes limit it; with none it acts with your full access:
 
   ```bash
-  pacific auth login --scope documents:write --scope tools:read
+  pacific login --scope documents:write --scope tools:read
   ```
 
   The server refuses a scope it does not define before you sign in. A server
@@ -54,23 +59,45 @@ servers and `credentials.json` (mode 0600) the keys and sessions.
   and says to use a key.
 
 ```bash
-pacific auth status                     # who the server says you are, your scopes
+pacific whoami                          # who the server says you are, your scopes
                                         # (asks with documents:read)
 curl -H "Authorization: Bearer $(pacific auth token)" "$URL/public/v1/documents"
-pacific auth logout                     # revokes the browser sessions (API and MCP)
+pacific logout                          # revokes the browser sessions (API and MCP)
 ```
+
+## Trying it, and the sample documents
+
+`pacific try` is the quickstart in one command: it copies the sample documents
+into `./pacific-samples` (or `try DIR`), uploads them and waits until they are
+searchable, searches them, and prints what to do next. It is safe to rerun:
+samples already on disk are reused, and ones already uploaded (same name, no
+labels) are skipped, so a rerun only searches again. Only hits in the samples
+are shown; when there are none yet, it prints the search to retry once
+indexing catches up.
+
+The CLI ships the sample documents docs.pacific.app uses, so the quickstart
+needs no files of your own. No sign-in is needed to copy them.
+
+```bash
+pacific samples list                    # each file and what it is
+pacific samples copy                    # into ./pacific-samples (or: copy DIR)
+pacific upload pacific-samples/*.pdf --wait
+```
+
+`copy` refuses before writing anything when a sample file is already there;
+`--overwrite` replaces it.
 
 ## Uploading with policy metadata
 
 ```bash
-pacific documents upload deck.pdf memo.docx \
+pacific upload deck.pdf memo.docx \
   -l board -l refcode:r100 \
   -a deal_stage=diligence -a region=emea -a region=us \
   --wait                                # until each is searchable; prints its id
-pacific documents upload *.pdf -l demo --skip-existing --wait   # safe to rerun
-pacific documents list                  # oldest 50, with the labels policies match
-pacific documents list --limit 200      # or --all, printed a page at a time
-pacific documents job JOB_ID
+pacific upload *.pdf -l demo --skip-existing --wait   # safe to rerun
+pacific ls                              # oldest 50, with their labels
+pacific ls --limit 200                  # or --all, printed a page at a time
+pacific job JOB_ID
 ```
 
 `--skip-existing` reads the documents you can read once, skips a file already
@@ -89,9 +116,9 @@ file goes to `/ingest`; more go to `/ingest/bulk` in batches of
 ```bash
 pacific policy apply -f board-readers.yaml --dry-run   # the server's verdict, nothing written
 pacific policy apply -f board-readers.yaml             # create, or write the next version
-pacific policy list                                    # --kind agents|services|resource-sets
+pacific policy ls                                      # --kind agents|services|resource-sets
 pacific policy get board-readers > board-readers.json  # edit, then apply it back
-pacific policy principals user --query alice
+pacific principals user --query alice
 pacific policy attach board-readers user alice@acme.com
 pacific policy attach board-readers group "Investment Committee"
 pacific policy attached user alice@acme.com
@@ -99,10 +126,10 @@ pacific policy detach board-readers user alice@acme.com
 pacific policy me
 pacific policy simulate --as alice@acme.com                          # what she can search now
 pacific policy simulate --as alice@acme.com --candidate restrict.yaml # and after a change
-pacific policy access agent research_bot                # each connector's tools, and what the policies answer
-pacific policy access user alice@acme.com               # --json for the server's answer
-pacific policy calls --agent-id research_bot --outcome blocked   # call history, newest first
-pacific policy calls --user-id alice@acme.com --since 2026-11-25T10:00:00Z
+pacific access agent research_bot                      # each connector's tools, and what the policies answer
+pacific access user alice@acme.com                     # --json for the server's answer
+pacific activity --agent-id research_bot --outcome blocked  # call history, newest first
+pacific activity --user-id alice@acme.com --since 2026-11-25T10:00:00Z
 ```
 
 `simulate` judges documents for a person without writing anything: a sample of
@@ -129,7 +156,7 @@ and the agents they may act as; an administrator about anyone. When the
 organization does not enforce tool-call policies yet, it says so and each
 decision is what the policies would answer.
 
-`calls` prints the organization's recent tool calls and API calls, newest
+`activity` prints the organization's recent tool calls and API calls, newest
 first, one per line: when, how it ended, who, what was called, and what decided
 it. Filter with `--agent-id`, `--user-id` (an id or an email), `--tool`,
 `--outcome` and `--since`; `--internal-tools hidden` leaves out the tools
@@ -140,22 +167,22 @@ cursor to pass back with `--cursor`. `--json` prints the server's reply.
 
 ```bash
 pacific search "board deck budget"                       # as you
-pacific auth login --mcp                                 # once: sign in to the MCP endpoint
+pacific login --mcp                                      # once: sign in to the MCP endpoint
 pacific agents list                                      # who you may act as
-pacific search "board deck budget" --as-agent demo_reader
-pacific search "board deck budget" --as-agent demo_reader --json   # files, best first
+pacific search "board deck budget" --as demo_reader
+pacific search "board deck budget" --as demo_reader --json   # files, best first
 ```
 
 As you, `search` calls the public API's `/search/content` with the profile's
 key or browser session. As an agent, it calls the same search as the MCP tool
 `search_content`, through a separate sign-in to the profile's MCP endpoint
-(`--mcp-url`; `https://mcp.pacific.app` for Pacific's cloud), and the agent's
+(`--mcp-url`; the built-in `prod` profile has `https://mcp.pacific.app`), and the agent's
 rules decide what it finds. Approving that sign-in accepts the server's MCP
 terms of service, as connecting any MCP client does.
 
 A person's session acts as an agent one call at a time: each call names the
 agent in `pacific__acting_as`, and a call that names none runs as you. The CLI
-adds it to every call it makes with `--as-agent`, so none can leave it out.
+adds it to every call it makes with `--as`, so none can leave it out.
 The first search as an agent (and the first after an approval lapses) prints
 an approval link and opens it; the CLI waits until you approve, up to
 `$PACIFIC_CLI_AGENT_APPROVAL_TIMEOUT` (ten minutes), then runs the search.
@@ -192,7 +219,7 @@ refuses agent keys. Listing needs `admin:read`, and creating and removing
 holds both; a key or a scoped sign-in holds them only if it named them:
 
 ```bash
-pacific auth login --scope admin:write --scope tools:write
+pacific login --scope admin:write --scope tools:write
 pacific keys create -s admin:write -s tools:write --name "policy tests" --expires 7d
 ```
 
@@ -200,7 +227,7 @@ pacific keys create -s admin:write -s tools:write --name "policy tests" --expire
 
 ```bash
 pacific keys create -s documents:write -s tools:read --name "CI deploy" --expires 90d
-pacific keys list                       # without their values
+pacific keys ls                         # without their values
 pacific keys revoke api_key_...
 ```
 
@@ -221,8 +248,22 @@ asking for `keys:manage` alone, makes the request, and revokes that sign-in.
 To keep a session that may list and revoke without signing in each time:
 
 ```bash
-pacific auth login --scope keys:manage
+pacific login --scope keys:manage
 ```
+
+## Old command names
+
+Commands renamed to short top-level verbs keep their old names as hidden
+aliases: they run the same command but are left out of `--help`.
+
+| Old | New |
+|---|---|
+| `auth login`, `auth logout`, `auth status` | `login`, `logout`, `whoami` |
+| `documents upload`, `documents list`, `documents job` | `upload`, `ls`, `job` |
+| `policy access`, `policy calls`, `policy principals` | `access`, `activity`, `principals` |
+| `policy list`, `policy delete` | `policy ls`, `policy rm` |
+| `keys list`, `profile list`, `profile remove` | `keys ls`, `profile ls`, `profile rm` |
+| `search --as-agent` | `search --as` |
 
 ## Developing
 

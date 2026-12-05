@@ -192,6 +192,8 @@ class PacificCliProfileSource(StrEnum):
     FLAG = "--profile"
     ENVIRONMENT = "PACIFIC_PROFILE"
     CURRENT = "current profile"
+    #: No profile chosen and no PACIFIC_BASE_URL: Pacific's cloud.
+    DEFAULT = "built-in default"
     ENVIRONMENT_ONLY = "PACIFIC_BASE_URL"
     #: A sign-in made for one command and revoked after it (``pacific keys``).
     ONE_OFF_SIGN_IN = "one-off sign-in"

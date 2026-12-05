@@ -4,7 +4,7 @@ Each path uploads what ``manifest.yaml`` lists, asks its questions, and scores
 an answer by its keywords. That only works if each keyword is in its own PDF
 and in no other, so a correct answer can only have come from the document the
 agent was allowed to read. A document's category is a label, so
-``pacific documents list`` shows it and the demo-access policy can match it;
+``pacific ls`` shows it and the demo-access policy can match it;
 the policy's edit must narrow it to the ``general`` category and nothing else.
 """
 

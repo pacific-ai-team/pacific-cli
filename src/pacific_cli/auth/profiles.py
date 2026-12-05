@@ -4,6 +4,11 @@ Two files under the configuration directory. ``config.json`` names each profile'
 server and the current profile; ``credentials.json`` holds each profile's API key
 or browser session and is owner-only. Splitting them keeps the file a person
 edits or shares free of secrets, as the AWS and GitHub CLIs do.
+
+Beside the stored profiles there is always ``prod``, Pacific's cloud, which a
+command runs as when nothing else chooses a profile. It lives in code, not in
+``config.json``, so a new install signs in without adding one; a stored profile
+named ``prod`` replaces it.
 """
 
 from __future__ import annotations
@@ -23,6 +28,8 @@ from pacific_cli.auth.config import (
     PACIFIC_CLI_CREDENTIALS_FILE_MODE,
     PACIFIC_CLI_CREDENTIALS_FILE_NAME,
     PACIFIC_CLI_CREDENTIALS_LOCK_FILE_NAME,
+    PACIFIC_CLI_DEFAULT_PROFILE,
+    PACIFIC_CLI_DEFAULT_PROFILE_NAME,
     PacificCliEnvironment,
     PacificCliSettings,
 )
@@ -69,6 +76,17 @@ class PacificCliProfileService:
             or PacificCliConfig()
         )
 
+    def profiles(self) -> dict[PacificCliProfileName, PacificCliProfile]:
+        """Every profile a command can run as: the stored ones, over the built-in default."""
+        return {
+            PACIFIC_CLI_DEFAULT_PROFILE_NAME: PACIFIC_CLI_DEFAULT_PROFILE,
+            **self.config().profiles,
+        }
+
+    def current(self) -> PacificCliProfileName:
+        """The profile used when none is named: the stored choice, else the built-in default."""
+        return self.config().current_profile or PACIFIC_CLI_DEFAULT_PROFILE_NAME
+
     def credentials(self) -> PacificCliCredentials:
         return (
             self._read(
@@ -93,19 +111,21 @@ class PacificCliProfileService:
         ``mcp_url`` out keeps the one it had.
         """
         config = self.config()
-        previous = config.profiles.get(name)
-        if mcp_url is None and previous is not None:
-            mcp_url = previous.mcp_url
+        previous = self.profiles().get(name)
         profile = PacificCliProfile(base_url=base_url, mcp_url=mcp_url)
+        if (
+            mcp_url is None
+            and previous is not None
+            and (name in config.profiles or previous.base_url == profile.base_url)
+        ):
+            # The built-in prod's MCP endpoint belongs to its server, so it
+            # carries over only while the replacement keeps that server.
+            profile = profile.model_copy(update={"mcp_url": previous.mcp_url})
         if previous is not None and previous.base_url != profile.base_url:
             self.clear_credential(name)
         if previous is not None and previous.mcp_url != profile.mcp_url:
             self.clear_session(name, slot=PacificCliSessionSlot.MCP)
-        current = (
-            name
-            if make_current or config.current_profile is None
-            else config.current_profile
-        )
+        current = name if make_current else config.current_profile
         self._write_config(
             PacificCliConfig(
                 current_profile=current, profiles={**config.profiles, name: profile}
@@ -113,10 +133,20 @@ class PacificCliProfileService:
         )
         return profile
 
+    def require_stored(self, name: PacificCliProfileName) -> None:
+        """Raise unless ``name`` is a stored profile, before anything is signed out or removed."""
+        if name in self.config().profiles:
+            return
+        if name == PACIFIC_CLI_DEFAULT_PROFILE_NAME:
+            raise PacificCliError(
+                f"{name} is built in and cannot be removed; use "
+                f"`pacific -p {name} logout` to sign out of it"
+            )
+        raise PacificCliError(f"No profile named {name!r}")
+
     def remove(self, name: PacificCliProfileName) -> None:
+        self.require_stored(name)
         config = self.config()
-        if name not in config.profiles:
-            raise PacificCliError(f"No profile named {name!r}")
         self.clear_credential(name)
         self.clear_session(name, slot=PacificCliSessionSlot.MCP)
         remaining = {
@@ -128,12 +158,11 @@ class PacificCliProfileService:
         )
 
     def use(self, name: PacificCliProfileName) -> None:
-        config = self.config()
-        if name not in config.profiles:
+        if name not in self.profiles():
             raise PacificCliError(
                 f"No profile named {name!r}; add it with `pacific profile add {name} --base-url URL`"
             )
-        self._write_config(config.model_copy(update={"current_profile": name}))
+        self._write_config(self.config().model_copy(update={"current_profile": name}))
 
     @contextmanager
     def credentials_locked(self) -> Generator[None]:
@@ -264,29 +293,24 @@ class PacificCliProfileService:
         """The profile a command runs as: ``--profile``, then ``PACIFIC_PROFILE``, then the current one.
 
         With none of those, ``PACIFIC_BASE_URL`` (and ``PACIFIC_API_KEY``) stand
-        in for a profile, which is how a CI job runs without a config file.
+        in for a profile, which is how a CI job runs without a config file; and
+        without that, the built-in ``prod`` profile.
         ``PACIFIC_API_KEY`` replaces whichever profile's credential is chosen.
         """
         environment = self._environment
         config = self.config()
-        if requested is not None:
-            source, name = PacificCliProfileSource.FLAG, requested
-        elif environment.profile is not None:
-            source, name = PacificCliProfileSource.ENVIRONMENT, environment.profile
-        else:
-            source, name = PacificCliProfileSource.CURRENT, config.current_profile
         env_credential = (
             PacificCliApiKeyCredential(api_key=environment.api_key)
             if environment.api_key is not None
             else None
         )
-        if name is None:
-            if environment.base_url is None:
-                raise PacificCliError(
-                    "No profile selected. Add one with "
-                    "`pacific profile add NAME --base-url URL`, or set "
-                    "PACIFIC_BASE_URL and PACIFIC_API_KEY."
-                )
+        if requested is not None:
+            source, name = PacificCliProfileSource.FLAG, requested
+        elif environment.profile is not None:
+            source, name = PacificCliProfileSource.ENVIRONMENT, environment.profile
+        elif config.current_profile is not None:
+            source, name = PacificCliProfileSource.CURRENT, config.current_profile
+        elif environment.base_url is not None:
             return PacificCliResolvedProfile(
                 name=None,
                 source=PacificCliProfileSource.ENVIRONMENT_ONLY,
@@ -295,7 +319,12 @@ class PacificCliProfileService:
                 credential_from_environment=env_credential is not None,
                 mcp_url=environment.mcp_url,
             )
-        profile = config.profiles.get(name)
+        else:
+            source, name = (
+                PacificCliProfileSource.DEFAULT,
+                PACIFIC_CLI_DEFAULT_PROFILE_NAME,
+            )
+        profile = self.profiles().get(name)
         if profile is None:
             raise PacificCliError(
                 f"No profile named {name!r} (chosen by {source.value}); "

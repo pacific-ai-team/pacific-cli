@@ -13,7 +13,7 @@ from pydantic import SecretStr
 from pacific_cli.auth.config import PacificCliEnvironment, PacificCliSettings
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import PacificCliApiKeyCredential
-from pacific_cli.documents.commands import documents_group
+from pacific_cli.documents.commands import ls_command, upload_command
 
 BASE = "http://pacific.test"
 
@@ -86,9 +86,7 @@ def test_without_a_limit_it_shows_the_first_page_and_says_there_are_more(
 ) -> None:
     server = FakeDocuments(10_000)
 
-    listed = CliRunner().invoke(
-        documents_group, ["list"], obj=_runtime(tmp_path, server)
-    )
+    listed = CliRunner().invoke(ls_command, [], obj=_runtime(tmp_path, server))
 
     assert listed.exit_code == 0, listed.output
     assert _ids(listed.stdout) == list(range(10_000, 9_950, -1))
@@ -100,8 +98,8 @@ def test_all_prints_every_page_as_it_arrives(tmp_path: Path) -> None:
     server = FakeDocuments(45)
 
     listed = CliRunner().invoke(
-        documents_group,
-        ["list", "--all"],
+        ls_command,
+        ["--all"],
         obj=_runtime(tmp_path, server),
         env={"PACIFIC_CLI_DOCUMENTS_PAGE_SIZE": "20"},
     )
@@ -117,8 +115,8 @@ def test_json_is_one_array_however_many_pages(
     tmp_path: Path, size: int, expected: list[int]
 ) -> None:
     listed = CliRunner().invoke(
-        documents_group,
-        ["list", "--limit", "3", "--json"],
+        ls_command,
+        ["--limit", "3", "--json"],
         obj=_runtime(tmp_path, FakeDocuments(size)),
     )
 
@@ -130,8 +128,8 @@ def test_a_limit_and_all_together_are_refused(tmp_path: Path) -> None:
     server = FakeDocuments(5)
 
     listed = CliRunner().invoke(
-        documents_group,
-        ["list", "--limit", "3", "--all"],
+        ls_command,
+        ["--limit", "3", "--all"],
         obj=_runtime(tmp_path, server),
     )
 
@@ -181,8 +179,8 @@ def _upload(tmp_path: Path, uploads: FakeUploads, *extra: str):
         path.write_bytes(b"%PDF-1.4")
         files.append(str(path))
     return CliRunner().invoke(
-        documents_group,
-        ["upload", *files, "--wait", *extra],
+        upload_command,
+        [*files, "--wait", *extra],
         obj=_runtime(tmp_path / "config", FakeDocuments(0), handle=uploads.handle),
         env={"PACIFIC_CLI_JOB_POLL_INTERVAL": "PT0S"},
     )
@@ -274,8 +272,8 @@ def _upload_skipping(tmp_path: Path, library: FakeLibrary, *extra: str) -> Resul
         path.write_bytes(b"%PDF-1.4")
         files.append(str(path))
     return CliRunner().invoke(
-        documents_group,
-        ["upload", *files, "-l", "Demo", "-l", "tier:general", *extra],
+        upload_command,
+        [*files, "-l", "Demo", "-l", "tier:general", *extra],
         obj=_runtime(tmp_path / "config", FakeDocuments(0), handle=library.handle),
     )
 
@@ -342,3 +340,12 @@ def test_without_the_flag_nothing_is_listed_and_every_file_is_sent(
     assert result.exit_code == 0, result.output
     assert ("GET", "/public/v1/documents") not in library.calls
     assert library.sent == ["a.pdf", "b.pdf"]
+
+
+def test_an_empty_listing_says_so_and_what_to_try(tmp_path: Path) -> None:
+    listed = CliRunner().invoke(
+        ls_command, [], obj=_runtime(tmp_path, FakeDocuments(0))
+    )
+
+    assert listed.exit_code == 0, listed.output
+    assert listed.output == "No documents yet. Try `pacific try`.\n"

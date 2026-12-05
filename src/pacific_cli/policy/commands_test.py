@@ -18,7 +18,7 @@ from pydantic import SecretStr
 from pacific_cli.auth.config import PacificCliEnvironment, PacificCliSettings
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import PacificCliApiKeyCredential
-from pacific_cli.policy.commands import policy_group
+from pacific_cli.policy.commands import access_command, activity_command, policy_group
 from pacific_cli.policy.service_test import (
     CALLS,
     EFFECTIVE_ACCESS,
@@ -166,9 +166,7 @@ def runtime(tmp_path: Path) -> PacificCliRuntime:
 def test_access_lists_each_tool_with_its_decision_and_why(
     runtime: PacificCliRuntime,
 ) -> None:
-    result = CliRunner().invoke(
-        policy_group, ["access", "agent", "research_bot"], obj=runtime
-    )
+    result = CliRunner().invoke(access_command, ["agent", "research_bot"], obj=runtime)
 
     assert result.exit_code == 0, result.output
     assert "agent research_bot, acting as user 0196f0a2-8a40" in result.output
@@ -186,7 +184,7 @@ def test_access_lists_each_tool_with_its_decision_and_why(
 def test_access_names_held_steps_and_unconnected_connectors(
     runtime: PacificCliRuntime,
 ) -> None:
-    result = CliRunner().invoke(policy_group, ["access", "user", ME], obj=runtime)
+    result = CliRunner().invoke(access_command, ["user", ME], obj=runtime)
 
     assert result.exit_code == 0, result.output
     assert f"user {ME}" in result.output
@@ -200,7 +198,7 @@ def test_access_names_held_steps_and_unconnected_connectors(
 
 def test_access_json_is_the_servers_answer(runtime: PacificCliRuntime) -> None:
     result = CliRunner().invoke(
-        policy_group, ["access", "agent", "research_bot", "--json"], obj=runtime
+        access_command, ["agent", "research_bot", "--json"], obj=runtime
     )
 
     assert result.exit_code == 0, result.output
@@ -211,9 +209,7 @@ def test_access_json_is_the_servers_answer(runtime: PacificCliRuntime) -> None:
 def test_access_to_an_agent_you_may_not_act_as_says_so(
     runtime: PacificCliRuntime,
 ) -> None:
-    result = CliRunner().invoke(
-        policy_group, ["access", "agent", "finance_bot"], obj=runtime
-    )
+    result = CliRunner().invoke(access_command, ["agent", "finance_bot"], obj=runtime)
 
     assert result.exit_code == 1
     assert "404 not_found: No such principal" in result.output
@@ -223,8 +219,8 @@ def test_calls_print_each_blocked_call_with_what_decided_it(
     runtime: PacificCliRuntime,
 ) -> None:
     result = CliRunner().invoke(
-        policy_group,
-        ["calls", "--agent-id", "clerk", "--outcome", "blocked"],
+        activity_command,
+        ["--agent-id", "clerk", "--outcome", "blocked"],
         obj=runtime,
     )
 
@@ -237,9 +233,7 @@ def test_calls_print_each_blocked_call_with_what_decided_it(
 
 
 def test_calls_say_what_allowed_a_call(runtime: PacificCliRuntime) -> None:
-    result = CliRunner().invoke(
-        policy_group, ["calls", "--agent-id", "clerk"], obj=runtime
-    )
+    result = CliRunner().invoke(activity_command, ["--agent-id", "clerk"], obj=runtime)
 
     assert result.exit_code == 0, result.output
     assert "ALLOWED by policy agents-read-only/DriveReads" in result.output
@@ -247,8 +241,8 @@ def test_calls_say_what_allowed_a_call(runtime: PacificCliRuntime) -> None:
 
 def test_calls_print_api_calls_with_their_answer(runtime: PacificCliRuntime) -> None:
     result = CliRunner().invoke(
-        policy_group,
-        ["calls", "--user-id", ADA, "--since", "2026-11-25T10:00:00Z"],
+        activity_command,
+        ["--user-id", ADA, "--since", "2026-11-25T10:00:00Z"],
         obj=runtime,
     )
 
@@ -262,11 +256,11 @@ def test_calls_print_the_cursor_to_continue_and_take_it_back(
     runtime: PacificCliRuntime,
 ) -> None:
     first = CliRunner().invoke(
-        policy_group, ["calls", "--agent-id", "clerk", "--limit", "1"], obj=runtime
+        activity_command, ["--agent-id", "clerk", "--limit", "1"], obj=runtime
     )
     rest = CliRunner().invoke(
-        policy_group,
-        ["calls", "--agent-id", "clerk", "--limit", "1", "--cursor", NEXT],
+        activity_command,
+        ["--agent-id", "clerk", "--limit", "1", "--cursor", NEXT],
         obj=runtime,
     )
 
@@ -278,7 +272,7 @@ def test_calls_print_the_cursor_to_continue_and_take_it_back(
 
 def test_calls_json_is_the_servers_reply(runtime: PacificCliRuntime) -> None:
     result = CliRunner().invoke(
-        policy_group, ["calls", "--agent-id", "clerk", "--json"], obj=runtime
+        activity_command, ["--agent-id", "clerk", "--json"], obj=runtime
     )
 
     assert result.exit_code == 0, result.output
@@ -294,9 +288,7 @@ def test_access_folds_long_names_and_prints_brackets_as_written(
     long_access = httpx.Response(200, json=reply)
     runtime.http = httpx.Client(transport=httpx.MockTransport(lambda _: long_access))
 
-    result = CliRunner().invoke(
-        policy_group, ["access", "agent", "research_bot"], obj=runtime
-    )
+    result = CliRunner().invoke(access_command, ["agent", "research_bot"], obj=runtime)
 
     assert result.exit_code == 0, result.output
     assert "…" not in result.output
@@ -312,7 +304,7 @@ def test_calls_print_a_row_of_an_unknown_kind_by_its_common_fields(
     )
     runtime.http = httpx.Client(transport=httpx.MockTransport(lambda _: page))
 
-    result = CliRunner().invoke(policy_group, ["calls"], obj=runtime)
+    result = CliRunner().invoke(activity_command, [], obj=runtime)
 
     assert result.exit_code == 0, result.output
     assert "blocked  agent clerk  (approval)" in result.output

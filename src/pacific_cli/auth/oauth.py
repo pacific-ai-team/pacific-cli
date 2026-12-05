@@ -25,8 +25,6 @@ from pydantic import SecretStr, ValidationError
 
 from pacific_cli.auth.config import (
     PACIFIC_CLI_CALLBACK_PATH,
-    PACIFIC_CLI_LOGIN_FAILURE_PAGE,
-    PACIFIC_CLI_LOGIN_SUCCESS_PAGE,
     PACIFIC_CLI_LOOPBACK_HOST,
     PACIFIC_CLI_OAUTH_CLIENT_NAME,
     PACIFIC_CLI_OAUTH_DISCOVERY_PATH,
@@ -39,6 +37,10 @@ from pacific_cli.auth.config import (
     PACIFIC_CLI_PKCE_METHOD,
     PACIFIC_CLI_PROTECTED_RESOURCE_PATH,
     PacificCliSettings,
+)
+from pacific_cli.auth.login_pages import (
+    PACIFIC_CLI_LOGIN_FAILURE_PAGE,
+    PACIFIC_CLI_LOGIN_SUCCESS_PAGE,
 )
 from pacific_cli.auth.types import (
     PacificCliBrowserOpener,
@@ -121,7 +123,7 @@ class PacificCliLoopbackListener:
         while self._server.callback is None:
             if time.monotonic() >= deadline:
                 raise PacificCliError(
-                    "Timed out waiting for the browser sign-in; run `pacific auth login` again"
+                    "Timed out waiting for the browser sign-in; run `pacific login` again"
                 )
             self._server.handle_request()
         return self._server.callback
@@ -395,7 +397,7 @@ class PacificCliOAuthService:
         if callback.state is None or not hmac.compare_digest(callback.state, state):
             raise PacificCliError(
                 "The browser returned a response to a different sign-in; run "
-                "`pacific auth login` again"
+                "`pacific login` again"
             )
         # RFC 9207: compared as strings with the issuer the document named.
         if callback.iss is not None and callback.iss != server.issuer:
@@ -419,7 +421,7 @@ class PacificCliOAuthService:
         error = self._oauth_error(response)
         if error is not None and error.error == PACIFIC_CLI_OAUTH_INVALID_GRANT:
             raise PacificCliSessionEndedError(
-                "Your session has ended; sign in again with `pacific auth login`"
+                "Your session has ended; sign in again with `pacific login`"
             )
         self._raise_for_error(response, step="get a token")
         token = PacificCliTokenResponse.model_validate_json(response.content)

@@ -148,7 +148,7 @@ class PacificCliAssumableAgent(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    agent_id: PacificCliAgentId = Field(..., description="What --as-agent takes")
+    agent_id: PacificCliAgentId = Field(..., description="What search --as takes")
     name: str = Field(..., description="Its display name")
     description: str | None = Field(None, description="What it is for")
     acts_as: str | None = Field(None, description="Whose access it runs under")

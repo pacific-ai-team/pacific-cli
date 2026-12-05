@@ -1,1 +1,1 @@
-"""Uploading documents with the labels and attributes access policies match, and listing them."""
+"""Uploading documents, with the labels and attributes access policies check, and listing them."""

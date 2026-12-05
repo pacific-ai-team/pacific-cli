@@ -2,7 +2,7 @@
 #
 # Every demo path reads this file. Each document is uploaded with its labels:
 # `agent-demo` on all of them, and its category, `general` or `restricted`.
-# Labels are what `pacific documents list` shows and what the demo-access
+# Labels are what `pacific ls` shows and what the demo-access
 # policy matches (policies/). Each document holds one fact no other document
 # mentions: `question` asks for it, `answer` is what a correct reply says, and
 # every string in `answer_keywords` must appear in that reply (compared

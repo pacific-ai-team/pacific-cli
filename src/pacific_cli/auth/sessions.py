@@ -86,5 +86,5 @@ class PacificCliSessionRenewer:
             case PacificCliSessionSlot.MCP:
                 return (
                     f"{name} was signed out of its MCP endpoint while this command "
-                    "ran; run `pacific auth login --mcp` and try again"
+                    "ran; run `pacific login --mcp` and try again"
                 )

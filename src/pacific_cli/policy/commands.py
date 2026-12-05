@@ -1,4 +1,4 @@
-"""``pacific policy``: write permissions, list them, and attach them to principals."""
+"""``pacific policy``, ``access``, ``activity`` and ``principals``: write permissions, attach them, and see what they decide."""
 
 from __future__ import annotations
 
@@ -27,6 +27,7 @@ from pacific_cli.policy.types import (
     PacificCliPolicyKind,
     PacificCliPolicyName,
     PacificCliPrincipalKind,
+    PacificCliPrincipalKindPlural,
     PacificCliSimulatedVerdict,
     PacificCliSimulation,
     PacificCliToolAccess,
@@ -110,7 +111,10 @@ def _print_access(access: PacificCliEffectiveAccess) -> None:
 
 @click.group("policy")
 def policy_group() -> None:
-    """Access policies: write them, list them, attach them to people, groups, agents and services."""
+    """Write, list and attach access policies.
+
+    Attach them to people, groups, agents and services.
+    """
 
 
 def _verdict(verdict: PacificCliSimulatedVerdict) -> str:
@@ -162,7 +166,10 @@ def _print_simulation(simulation: PacificCliSimulation) -> None:
 @policy_group.command("me")
 @click.pass_obj
 def policy_me(runtime: PacificCliRuntime) -> None:
-    """Who you are to the policy engine: your groups, admin standing and what applies to you."""
+    """Who you are to the policy engine.
+
+    Your groups, admin standing and what applies to you.
+    """
     me = PacificCliPolicyService(runtime.client()).me()
     click.echo(
         f"{me.principal.name} <{me.principal.email or me.principal.id}>  {me.principal.prn}"
@@ -172,12 +179,16 @@ def policy_me(runtime: PacificCliRuntime) -> None:
     _print_attachments(me.policies)
 
 
-@policy_group.command("list")
+@policy_group.command("ls")
 @_KIND
 @click.option("--json", "as_json", is_flag=True, help="Print JSON")
 @click.pass_obj
-def policy_list(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None:
-    """List the organization's policies (or agents, services, resource sets with --kind)."""
+def policy_ls(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None:
+    """List policies, agents, services or resource sets.
+
+    The organization's policies, or with --kind its agents, services or
+    resource sets.
+    """
     objects = list(
         PacificCliPolicyService(runtime.client()).objects(PacificCliPolicyKind(segment))
     )
@@ -189,7 +200,10 @@ def policy_list(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None
             )
         )
         return
-    table = Table("name", "version", "active", "description", box=None)
+    # The name is what `get`, `rm` and `attach` take: wrapped, never cut short.
+    table = Table(
+        Column("name", overflow="fold"), "version", "active", "description", box=None
+    )
     for item in objects:
         table.add_row(
             item.metadata.name,
@@ -205,7 +219,10 @@ def policy_list(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None
 @_KIND
 @click.pass_obj
 def policy_get(runtime: PacificCliRuntime, name: str, segment: str) -> None:
-    """Print one object as JSON: edit it and `policy apply` it back."""
+    """Print one object as JSON.
+
+    Edit it and `pacific policy apply` it back.
+    """
     item = PacificCliPolicyService(runtime.client()).object(
         PacificCliPolicyKind(segment), name=PacificCliPolicyName(name)
     )
@@ -248,7 +265,10 @@ def policy_apply(
     overwrite: bool,
     accepts_mcp_tos: bool,
 ) -> None:
-    """Create a policy from a file, or write its next version (as an administrator)."""
+    """Create or update a policy from a file.
+
+    Creates it, or writes its next version (as an administrator).
+    """
     service = PacificCliPolicyService(runtime.client())
     result = service.apply(
         service.read_document(path),
@@ -306,9 +326,9 @@ def policy_simulate(
     limit: int | None,
     as_json: bool,
 ) -> None:
-    """Which documents a person could reach, without writing anything (as an administrator).
+    """Which documents a person could reach.
 
-    Each document is judged under the active policies and, with --candidate,
+    Writes nothing (as an administrator). Each document is judged under the active policies and, with --candidate,
     under those plus policies you have not saved yet: a dry run of a change.
 
     \b
@@ -329,33 +349,59 @@ def policy_simulate(
     _print_simulation(simulation)
 
 
-@policy_group.command("delete")
+@policy_group.command("rm")
 @click.argument("name")
 @_KIND
 @click.confirmation_option(prompt="Delete it? Attachments must be removed first.")
 @click.pass_obj
-def policy_delete(runtime: PacificCliRuntime, name: str, segment: str) -> None:
-    """Delete an object (as an administrator)."""
+def policy_rm(runtime: PacificCliRuntime, name: str, segment: str) -> None:
+    """Delete a policy or other object.
+
+    As an administrator; --kind picks agents, services or resource sets.
+    """
     deleted = PacificCliPolicyService(runtime.client()).delete(
         PacificCliPolicyKind(segment), name=PacificCliPolicyName(name)
     )
     click.echo(f"Deleted {deleted.kind} {deleted.name}")
 
 
-@policy_group.command("principals")
-@_PRINCIPAL_KIND
+@click.command("principals")
+@click.argument(
+    "principal_kind",
+    metavar="KIND",
+    type=click.Choice(
+        [kind.value for kind in PacificCliPrincipalKind]
+        + [kind.value for kind in PacificCliPrincipalKindPlural]
+    ),
+)
 @click.option(
     "--query", "-q", help="Match a name, or (as an administrator) a user's email"
 )
 @click.pass_obj
-def policy_principals(
+def principals_command(
     runtime: PacificCliRuntime, principal_kind: str, query: str | None
 ) -> None:
-    """List users, groups, agents or services, with the ids policies name them by."""
-    principals = PacificCliPolicyService(runtime.client()).principals(
-        PacificCliPrincipalKind(principal_kind), query=query
+    """List users, groups, agents or services.
+
+    With the ids policies name them by. KIND is user, group, agent or service,
+    singular or plural (users, groups, agents, services).
+
+    \b
+    pacific principals users --query alice
+    """
+    kind = (
+        PacificCliPrincipalKind(principal_kind)
+        if principal_kind in PacificCliPrincipalKind
+        else PacificCliPrincipalKindPlural(principal_kind).principal
     )
-    table = Table("id", "name", "email", "prn", box=None)
+    principals = PacificCliPolicyService(runtime.client()).principals(kind, query=query)
+    table = Table(
+        Column("id", overflow="fold"),
+        "name",
+        Column("email", overflow="fold"),
+        Column("prn", overflow="fold"),
+        box=None,
+    )
     for principal in principals:
         table.add_row(
             principal.id, principal.name, principal.email or "", principal.prn
@@ -370,7 +416,9 @@ def policy_principals(
 def policy_attached(
     runtime: PacificCliRuntime, principal_kind: str, principal: str
 ) -> None:
-    """The policies that apply to a principal, and what each comes through.
+    """Policies that apply to a principal.
+
+    And what each comes through.
 
     \b
     pacific policy attached user alice@acme.com
@@ -420,7 +468,7 @@ def _print_calls(page: PacificCliCallPage) -> None:
         click.echo(f"More: pass --cursor {page.next_cursor}")
 
 
-@policy_group.command("calls")
+@click.command("activity")
 @click.option("--agent-id", help="Only calls this agent made (its agent_id)")
 @click.option("--user-id", help="Only calls run as this person (their id or email)")
 @click.option("--tool", help="Only calls of this tool, e.g. <connector>__<tool>")
@@ -444,7 +492,7 @@ def _print_calls(page: PacificCliCallPage) -> None:
 @click.option("--cursor", help="Continue from the cursor a previous page printed")
 @click.option("--json", "as_json", is_flag=True, help="Print the server's reply")
 @click.pass_obj
-def policy_calls(
+def activity_command(
     runtime: PacificCliRuntime,
     agent_id: str | None,
     user_id: str | None,
@@ -456,11 +504,13 @@ def policy_calls(
     cursor: str | None,
     as_json: bool,
 ) -> None:
-    """The organization's recent tool calls and API calls, newest first.
+    """Recent tool and API calls, newest first.
+
+    The organization's tool calls and API calls, and what decided each.
 
     \b
-    pacific policy calls --agent-id research_bot --outcome blocked
-    pacific policy calls --user-id alice@acme.com --since 2026-11-25T10:00:00Z
+    pacific activity --agent-id research_bot --outcome blocked
+    pacific activity --user-id alice@acme.com --since 2026-11-25T10:00:00Z
     """
     query = PacificCliCallQuery.model_validate(
         {
@@ -481,21 +531,24 @@ def policy_calls(
     _print_calls(PacificCliCallPage.model_validate(reply))
 
 
-@policy_group.command("access")
+@click.command("access")
 @click.argument(
     "access_kind", type=click.Choice([kind.value for kind in PacificCliAccessKind])
 )
 @_PRINCIPAL
 @click.option("--json", "as_json", is_flag=True, help="Print the server's reply")
 @click.pass_obj
-def policy_access(
+def access_command(
     runtime: PacificCliRuntime, access_kind: str, principal: str, as_json: bool
 ) -> None:
-    """What a person, or an agent you may act as, can do with each connector's tools.
+    """What someone can do with each tool.
+
+    What a person, or an agent you may act as, can do with each connector's
+    tools.
 
     \b
-    pacific policy access agent research_bot
-    pacific policy access user alice@acme.com
+    pacific access agent research_bot
+    pacific access user alice@acme.com
     """
     service = PacificCliPolicyService(runtime.client())
     kind = PacificCliAccessKind(access_kind)
@@ -516,7 +569,9 @@ def policy_access(
 def policy_attach(
     runtime: PacificCliRuntime, policy: str, principal_kind: str, principal: str
 ) -> None:
-    """Attach POLICY to a user, group, agent or service (as an administrator).
+    """Attach a policy to a principal.
+
+    Attaches POLICY to a user, group, agent or service (as an administrator).
 
     \b
     pacific policy attach board-readers user alice@acme.com
@@ -541,7 +596,10 @@ def policy_attach(
 def policy_detach(
     runtime: PacificCliRuntime, policy: str, principal_kind: str, principal: str
 ) -> None:
-    """Detach POLICY from a user, group, agent or service (as an administrator)."""
+    """Detach a policy from a principal.
+
+    Detaches POLICY from a user, group, agent or service (as an administrator).
+    """
     service = PacificCliPolicyService(runtime.client())
     kind = PacificCliPrincipalKind(principal_kind)
     detached = service.detach(

@@ -77,7 +77,7 @@ class PacificCliRuntime:
         if profile.name is None or profile.mcp_session is None:
             raise PacificCliError(
                 f"{label} is not signed in to {profile.mcp_url}; run "
-                "`pacific auth login --mcp`"
+                "`pacific login --mcp`"
             )
         return PacificCliMcpClient(
             profile.mcp_url,
