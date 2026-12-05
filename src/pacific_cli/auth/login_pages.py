@@ -25,7 +25,7 @@ _HEAD = """<!doctype html>
 @media (prefers-color-scheme:dark){:root{--bg:#111110;--card:#1a1a19;--text:#f3f3f1;--muted:#a1a19b;--border:#2e2e2c;--code:#232321;--accent:#86a6f2;--accent-soft:#1d2740;--danger:#f08a8a;--danger-soft:#3a1d1d}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:40px 16px;background:var(--bg);color:var(--text);font:14px/1.5 Roboto,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
-main{width:100%;max-width:500px;display:flex;flex-direction:column;align-items:center;gap:28px}
+main{width:100%;max-width:560px;display:flex;flex-direction:column;align-items:center;gap:28px}
 .wordmark{width:132px;height:auto;color:var(--text)}
 .card{width:100%;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:36px 28px 28px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.04)}
 .badge{width:44px;height:44px;margin:0 auto 20px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--accent-soft);color:var(--accent)}
