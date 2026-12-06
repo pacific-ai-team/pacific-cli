@@ -56,7 +56,7 @@ def _change(edit: PacificCliSchemaEdit) -> str:
     return ", ".join(parts) or "description"
 
 
-@click.group("schemas")
+@click.group("schemas", short_help="Define the types Pacific extracts.")
 def schemas_group() -> None:
     """Entity schemas: the types Pacific extracts, and their attributes.
 

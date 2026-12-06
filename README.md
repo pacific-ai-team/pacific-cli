@@ -1,7 +1,7 @@
 # pacific — the command line for Pacific
 
-Upload documents, write access policies, and attach them to people and agents
-on Pacific, over its public API (`/public/v1`).
+Use Pacific to manage access and context for your team and their AI agents
+from the command line, over its public API (`/public/v1`).
 
 ```bash
 uv tool install pacific-cli    # or: pipx install pacific-cli
@@ -16,12 +16,15 @@ Python 3.12 or later (`uv tool` and `pipx` fetch one if you need it).
 
 Out of the box the CLI talks to Pacific's cloud through a built-in `prod`
 profile (`https://api.pacific.app`, MCP `https://mcp.pacific.app`), so
-`pacific login` works straight after install.
+`pacific login` works straight after install. A built-in `local` profile
+(`http://localhost:5001`, MCP `http://localhost:8001`) points at a
+pacific-server running on your machine.
 
 ```bash
 pacific login                           # signs in to prod, the built-in default
-pacific profile add local --base-url http://localhost:5001 --use   # a local server
+pacific profile use local               # a server on this machine
 pacific profile use prod                # back to Pacific's cloud
+pacific profile add staging --base-url https://pacific.example.com --use   # any other server
 pacific profile ls                      # * marks the current profile
 pacific profile show                    # what this command would run as, and why
 ```
@@ -30,7 +33,7 @@ A command runs as `--profile`, then `$PACIFIC_PROFILE`, then the current
 profile. `$PACIFIC_API_KEY` replaces that profile's credential, and
 `$PACIFIC_BASE_URL` stands in for a profile when none is selected, so a CI job
 needs no config file. With none of these, it runs as the built-in `prod`
-profile; adding a profile named `prod` replaces it. Profiles live in `$PACIFIC_CLI_CONFIG_DIR`, else
+profile; adding a profile named `prod` or `local` replaces the built-in. Profiles live in `$PACIFIC_CLI_CONFIG_DIR`, else
 `$XDG_CONFIG_HOME/pacific`, else `~/.config/pacific`: `config.json` holds the
 servers and `credentials.json` (mode 0600) the keys and sessions.
 

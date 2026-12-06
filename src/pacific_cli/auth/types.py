@@ -19,6 +19,7 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    RootModel,
     SecretStr,
     StringConstraints,
     field_serializer,
@@ -150,6 +151,12 @@ class PacificCliProfile(BaseModel):
         description="The server's MCP endpoint, such as https://mcp.pacific.app; "
         "what acting as an agent goes through",
     )
+
+
+class PacificCliProfiles(RootModel[dict[PacificCliProfileName, PacificCliProfile]]):
+    """Profiles by name."""
+
+    model_config = ConfigDict(frozen=True)
 
 
 class PacificCliConfig(BaseModel):
