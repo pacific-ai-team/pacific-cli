@@ -96,7 +96,7 @@ def profile_add(
 def profile_ls(runtime: PacificCliRuntime) -> None:
     """List profiles; the current one is marked.
 
-    ``prod`` is built in.
+    ``prod`` (Pacific's cloud, the default) and ``local`` are built in.
     """
     stored = runtime.profiles.config().profiles
     current = runtime.profiles.current()

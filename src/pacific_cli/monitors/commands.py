@@ -117,7 +117,7 @@ def _request(
     )
 
 
-@click.group("monitors")
+@click.group("monitors", short_help="Watch extracted values for a condition.")
 def monitors_group() -> None:
     """Monitors: watch extracted values for a condition and email subscribers.
 
