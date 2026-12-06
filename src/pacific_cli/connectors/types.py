@@ -13,6 +13,12 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from pacific_cli.connectors.config import (
+    PACIFIC_CLI_CONNECTION_REASON_MAX_CHARS,
+    PACIFIC_CLI_CONNECTION_REASON_MIN_CHARS,
+    PACIFIC_CLI_POLICY_REQUEST_REASON_MIN_CHARS,
+)
+
 
 class PacificCliConnectorPurpose(StrEnum):
     """``ConnectorPurpose``: what a connection is for."""
@@ -86,7 +92,10 @@ class PacificCliConnectionRequestCreate(BaseModel):
         ..., description="The work waiting on access; reuse it to retry that work"
     )
     reason: str = Field(
-        ..., min_length=1, max_length=500, description="What connecting enables"
+        ...,
+        min_length=PACIFIC_CLI_CONNECTION_REASON_MIN_CHARS,
+        max_length=PACIFIC_CLI_CONNECTION_REASON_MAX_CHARS,
+        description="What connecting enables",
     )
     connector_id: str = Field(..., min_length=1, description="The catalog slug")
     purposes: list[PacificCliConnectorPurpose] | None = Field(
@@ -144,7 +153,10 @@ class PacificCliConnectionPolicyRequestCreate(BaseModel):
     connector_id: str = Field(..., min_length=1, description="The catalog slug")
     purpose: PacificCliConnectorPurpose = Field(..., description="What to allow")
     reason: str = Field(
-        ..., min_length=3, max_length=500, description="The task, in your words"
+        ...,
+        min_length=PACIFIC_CLI_POLICY_REQUEST_REASON_MIN_CHARS,
+        max_length=PACIFIC_CLI_CONNECTION_REASON_MAX_CHARS,
+        description="The task, in your words",
     )
 
 

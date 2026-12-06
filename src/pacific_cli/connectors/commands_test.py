@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import httpx
+import pytest
 from click.testing import CliRunner, Result
 from pydantic import SecretStr
 
@@ -87,7 +88,7 @@ def test_connect_prints_the_consent_link_then_requests_and_cancel(
     opened = _run(
         runtime,
         "connect",
-        "gmail",
+        "google-drive",
         "--purpose",
         "mcp",
         "--reason",
@@ -109,7 +110,7 @@ def test_connect_without_json_points_at_the_consent_url(tmp_path: Path) -> None:
     opened = _run(
         _runtime(tmp_path, FakeConnectorsApi(), bearer="sk_member"),
         "connect",
-        "gmail",
+        "google-drive",
         "--reason",
         "Read my inbox",
     )
@@ -119,17 +120,60 @@ def test_connect_without_json_points_at_the_consent_url(tmp_path: Path) -> None:
     assert "to connect: MCP" in opened.output
 
 
-def test_a_blank_reason_is_a_usage_error(tmp_path: Path) -> None:
-    result = _run(
+def test_connect_to_a_connected_connector_says_it_is_ready(tmp_path: Path) -> None:
+    opened = _run(
         _runtime(tmp_path, FakeConnectorsApi(), bearer="sk_member"),
         "connect",
         "gmail",
         "--reason",
-        "  ",
+        "Read my inbox",
+    )
+
+    assert opened.exit_code == 0, opened.output
+    assert "Nothing to connect: it is ready." in opened.output
+    assert "open:" not in opened.output
+
+
+def test_connect_with_no_consent_links_points_at_the_request_url(
+    tmp_path: Path,
+) -> None:
+    api = FakeConnectorsApi()
+    api.consent_links = False
+
+    opened = _run(
+        _runtime(tmp_path, api, bearer="sk_member"),
+        "connect",
+        "google-drive",
+        "--reason",
+        "Read my files",
+    )
+
+    assert opened.exit_code == 0, opened.output
+    assert "open: https://pacific.test/connect/" in opened.output
+    assert "consent" not in opened.output
+
+
+@pytest.mark.parametrize(
+    ("command", "reason", "message"),
+    [
+        (("connect", "gmail"), "  ", "at least 1 characters"),
+        (("connect", "gmail"), "x" * 501, "at most 500 characters"),
+        (("ask-admin", "linear", "--purpose", "MCP"), "ab", "at least 3 characters"),
+        (("ask-admin", "linear", "--purpose", "MCP"), "x" * 501, "at most 500"),
+    ],
+)
+def test_a_reason_the_route_would_refuse_is_a_usage_error(
+    tmp_path: Path, command: tuple[str, ...], reason: str, message: str
+) -> None:
+    api = FakeConnectorsApi()
+
+    result = _run(
+        _runtime(tmp_path, api, bearer="sk_member"), *command, "--reason", reason
     )
 
     assert result.exit_code == 2
-    assert "must not be empty" in result.output
+    assert message in result.output
+    assert api.bodies == []
 
 
 def test_ask_admin_then_allow(tmp_path: Path) -> None:

@@ -99,6 +99,8 @@ class FakeConnectorsApi:
             FakeConnection("sharepoint", mcp=None, index="denied", connected=False),
         ]
         self.requests: dict[UUID, dict[str, JsonValue]] = {}
+        #: False answers a request with no consent links, as when one client covers it.
+        self.consent_links = True
         self.asked: set[tuple[str, str]] = set()
         self.params: list[dict[str, str]] = []
         self.bodies: list[JsonValue] = []
@@ -169,6 +171,9 @@ class FakeConnectorsApi:
     def _connect(self, body: JsonValue) -> httpx.Response:
         assert isinstance(body, dict)
         request_id = uuid4()
+        ready = any(
+            c.connected and c.connector_id == body["connector_id"] for c in self.catalog
+        )
         row: dict[str, JsonValue] = {
             "id": str(request_id),
             "requested_work_id": body["requested_work_id"],
@@ -180,7 +185,7 @@ class FakeConnectorsApi:
             "connect_url": f"https://pacific.test/connect/{request_id}",
             "authorization_ready": False,
             "usable_purposes": [],
-            "missing_purposes": body.get("purposes") or ["MCP"],
+            "missing_purposes": [] if ready else body.get("purposes") or ["MCP"],
             "grants": [],
             "indexing": {"state": "not_requested"},
         }
@@ -191,7 +196,8 @@ class FakeConnectorsApi:
             "connector_ids": [body["connector_id"]],
             "grouping": "single",
         }
-        return httpx.Response(200, json={**row, "consent_links": [link]})
+        links = [link] if self.consent_links and not ready else []
+        return httpx.Response(200, json={**row, "consent_links": links})
 
     def _ask(self, body: JsonValue, *, admin: bool) -> httpx.Response:
         assert isinstance(body, dict)
@@ -309,7 +315,7 @@ def test_connect_opens_a_request_with_consent_links_and_cancel_ends_it(
         PacificCliConnectionRequestCreate(
             requested_work_id=work_id,
             reason="Summarize my inbox",
-            connector_id="gmail",
+            connector_id="google-drive",
             purposes=[PacificCliConnectorPurpose.MCP],
         )
     ).parsed
@@ -319,10 +325,10 @@ def test_connect_opens_a_request_with_consent_links_and_cancel_ends_it(
     assert api.bodies[0] == {
         "requested_work_id": str(work_id),
         "reason": "Summarize my inbox",
-        "connector_id": "gmail",
+        "connector_id": "google-drive",
         "purposes": ["MCP"],
     }
-    assert [link.connector_ids for link in opened.consent_links] == [["gmail"]]
+    assert [link.connector_ids for link in opened.consent_links] == [["google-drive"]]
     assert listed == [opened.id]
     assert cancelled.state == "cancelled"
 

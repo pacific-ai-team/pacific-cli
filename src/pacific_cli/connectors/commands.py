@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from uuid import UUID, uuid4
 
 import click
+from click.decorators import FC
 from rich.console import Console
 from rich.table import Column, Table
 
@@ -14,6 +16,9 @@ from pacific_cli.connectors.config import (
     PACIFIC_CLI_CONNECTION_ALLOWED,
     PACIFIC_CLI_CONNECTION_CALLER_CAN_ALLOW,
     PACIFIC_CLI_CONNECTION_DENIED,
+    PACIFIC_CLI_CONNECTION_REASON_MAX_CHARS,
+    PACIFIC_CLI_CONNECTION_REASON_MIN_CHARS,
+    PACIFIC_CLI_POLICY_REQUEST_REASON_MIN_CHARS,
 )
 from pacific_cli.connectors.service import PacificCliConnectorService
 from pacific_cli.connectors.types import (
@@ -36,16 +41,25 @@ _PURPOSE_CHOICE = click.Choice(
 )
 
 
-def _nonblank(_ctx: click.Context, param: click.Parameter, value: str) -> str:
-    """Refuse an empty value at the command line, where it is a usage error, not a traceback."""
-    if not value.strip():
-        raise click.BadParameter("must not be empty", param=param)
-    return value
+def _reason(min_chars: int) -> Callable[[FC], FC]:
+    """``--reason``, held at the command line to the lengths the route takes."""
 
+    def checked(_ctx: click.Context, param: click.Parameter, value: str) -> str:
+        length = len(value.strip())
+        if length < min_chars:
+            raise click.BadParameter(
+                f"must be at least {min_chars} characters", param=param
+            )
+        if len(value) > PACIFIC_CLI_CONNECTION_REASON_MAX_CHARS:
+            raise click.BadParameter(
+                f"must be at most {PACIFIC_CLI_CONNECTION_REASON_MAX_CHARS} characters",
+                param=param,
+            )
+        return value
 
-_REASON = click.option(
-    "--reason", required=True, callback=_nonblank, help="The task it is for"
-)
+    return click.option(
+        "--reason", required=True, callback=checked, help="The task it is for"
+    )
 
 
 def _status(capability: PacificCliConnectionCapability | None) -> str:
@@ -64,12 +78,6 @@ def _status(capability: PacificCliConnectionCapability | None) -> str:
     if reason == PACIFIC_CLI_CONNECTION_DENIED:
         return "not allowed"
     return reason
-
-
-def _purpose(
-    connector: PacificCliConnector, purpose: PacificCliConnectorPurpose
-) -> PacificCliConnectionCapability | None:
-    return next((c for c in connector.capabilities if c.purpose == purpose.value), None)
 
 
 def _print_connector(connector: PacificCliConnector) -> None:
@@ -130,11 +138,12 @@ def connectors_list(runtime: PacificCliRuntime, connected: bool, as_json: bool) 
     )
     for reply in connectors:
         connector = reply.parsed
+        by_purpose = {c.purpose: c for c in connector.capabilities}
         table.add_row(
             connector.connector_id,
             connector.display_name,
-            _status(_purpose(connector, PacificCliConnectorPurpose.MCP)),
-            _status(_purpose(connector, PacificCliConnectorPurpose.INDEX)),
+            _status(by_purpose.get(PacificCliConnectorPurpose.MCP.value)),
+            _status(by_purpose.get(PacificCliConnectorPurpose.INDEX.value)),
         )
     Console().print(table)
 
@@ -167,7 +176,7 @@ def connectors_show(
     type=_PURPOSE_CHOICE,
     help="Connect it for this (repeatable; default: every purpose open to you)",
 )
-@_REASON
+@_reason(PACIFIC_CLI_CONNECTION_REASON_MIN_CHARS)
 @click.option(
     "--work-id",
     type=click.UUID,
@@ -263,7 +272,7 @@ def connectors_cancel(
 @click.option(
     "--purpose", required=True, type=_PURPOSE_CHOICE, help="What to allow it for"
 )
-@_REASON
+@_reason(PACIFIC_CLI_POLICY_REQUEST_REASON_MIN_CHARS)
 @_JSON_OPTION
 @click.pass_obj
 def connectors_ask_admin(

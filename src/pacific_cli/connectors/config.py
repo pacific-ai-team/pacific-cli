@@ -29,3 +29,10 @@ PACIFIC_CLI_TOOLS_WRITE_SCOPE = "tools:write"
 PACIFIC_CLI_CONNECTION_ALLOWED = "allowed"
 PACIFIC_CLI_CONNECTION_CALLER_CAN_ALLOW = "caller_can_allow"
 PACIFIC_CLI_CONNECTION_DENIED = "denied"
+
+#: The reason lengths the server takes: ``ConnectorConnectionRequestCreate.reason``
+#: and ``ConnectionPolicyRequestCreate.reason`` both stop at 500; asking an admin
+#: needs at least three characters, connecting at least one.
+PACIFIC_CLI_CONNECTION_REASON_MAX_CHARS = 500
+PACIFIC_CLI_CONNECTION_REASON_MIN_CHARS = 1
+PACIFIC_CLI_POLICY_REQUEST_REASON_MIN_CHARS = 3
