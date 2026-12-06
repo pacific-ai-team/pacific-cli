@@ -76,7 +76,9 @@ def test_apply_get_edit_and_history_journey(
     newest, oldest = (line.strip() for line in history.output.splitlines()[1:])
     assert newest.endswith("+Interest Coverage")
     assert oldest.endswith("created")
-    assert "Company" in listed.output and "3" in listed.output
+    # The list answers the definition in use; the draft's third attribute
+    # is not in it until a FindAll runs the edit.
+    assert "Company" in listed.output and " 2 " in listed.output
 
 
 def test_every_read_prints_the_servers_json(

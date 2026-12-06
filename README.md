@@ -226,9 +226,11 @@ To pin what it chose, pass the preview's ids to `create` with
 `--entity-schema-id` and `--entity-id`, or watch a FindAll's entities with
 `--findall-id`. `--disabled` creates it switched off.
 
-Reading and `preview` need `monitors:read`. `create` and `delete` need
-`monitors:write` and `entities:write`, because a monitor can add an attribute to
-its type:
+Reading needs `monitors:read`, and `preview` needs `entities:read` as well,
+because it reads the entity types and entities a create would use. `create` and
+`delete` need `monitors:write` and `entities:write`, because a monitor can add an
+attribute to its type; `subscribe` needs `monitors:write`. Each write scope
+includes its read, so this covers every monitor command:
 
 ```bash
 pacific login --scope monitors:write --scope entities:write

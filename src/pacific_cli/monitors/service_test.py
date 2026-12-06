@@ -9,7 +9,7 @@ deleted monitor is a ``monitor_not_found``, and refusals carry
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -37,6 +37,7 @@ class FakeMonitorsApi:
     callers: dict[str, frozenset[str]] = {
         "sk_writer": frozenset({"monitors:write", "entities:write"}),
         "sk_monitors_only": frozenset({"monitors:write"}),
+        "sk_monitors_read": frozenset({"monitors:read"}),
     }
 
     def __init__(self, *, page_size: int = 50) -> None:
@@ -55,6 +56,21 @@ class FakeMonitorsApi:
             request.method == "POST"
             and not request.url.path.endswith(("/preview", "/subscribers"))
         )
+        if (
+            request.method == "POST"
+            and request.url.path.endswith("/preview")
+            and not scopes & {"entities:read", "entities:write"}
+        ):
+            return httpx.Response(
+                403,
+                json={
+                    "detail": {
+                        "reason": "insufficient_scope",
+                        "message": "This credential lacks the entities:read scope.",
+                        "required": "entities:read",
+                    }
+                },
+            )
         if writes and "entities:write" not in scopes:
             return httpx.Response(
                 403,
@@ -247,9 +263,7 @@ def test_preview_create_list_events_and_delete(
 ) -> None:
     monitors = _service(api, tmp_path)
 
-    preview = monitors.preview(
-        _request(name=PacificCliMonitorService.preview_name(CONDITION))
-    ).parsed
+    preview = monitors.preview(_request(name="preview")).parsed
     assert api.monitors == {}, "a preview stores nothing"
     created = monitors.create(
         _request(
@@ -261,7 +275,9 @@ def test_preview_create_list_events_and_delete(
     listed = [reply.parsed for reply in monitors.monitors()]
     events = [
         reply.parsed
-        for reply in monitors.events(created.monitor_id, since=datetime(2026, 12, 1))
+        for reply in monitors.events(
+            created.monitor_id, since=datetime(2026, 12, 1, tzinfo=UTC)
+        )
     ]
     monitors.delete(created.monitor_id)
 
@@ -271,7 +287,7 @@ def test_preview_create_list_events_and_delete(
     assert [s.email for s in created.subscribers] == ["analyst@example.com"]
     assert [m.monitor_id for m in listed] == [created.monitor_id]
     assert events[0].matches[0].observed.display_value == "6.4x"
-    assert api.params[-2] == {"since": "2026-12-01T00:00:00"}
+    assert api.params[-2] == {"since": "2026-12-01T00:00:00+00:00"}
     assert api.monitors == {}
     # Fields left unset are not sent, so the server's own defaults apply.
     create_body = api.bodies[1]
@@ -341,5 +357,10 @@ def test_list_walks_every_page(tmp_path: Path) -> None:
     assert [reply.parsed.name for reply in monitors.monitors()] == ["m0", "m1", "m2"]
 
 
-def test_a_preview_name_fits_the_routes_limit() -> None:
-    assert len(PacificCliMonitorService.preview_name("x" * 200)) == 64
+def test_a_preview_without_entities_read_names_that_scope(
+    api: FakeMonitorsApi, tmp_path: Path
+) -> None:
+    with pytest.raises(PacificCliApiError) as refused:
+        _service(api, tmp_path, bearer="sk_monitors_read").preview(_request())
+
+    assert "pacific keys create -s entities:read" in refused.value.message

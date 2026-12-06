@@ -25,7 +25,6 @@ from pacific_cli.schemas.config import (
     PACIFIC_CLI_SCHEMAS_PATH,
 )
 from pacific_cli.schemas.types import (
-    PacificCliAttributeWrite,
     PacificCliEntitySchema,
     PacificCliEntitySchemaEdit,
     PacificCliEntitySchemaReceipt,
@@ -107,7 +106,7 @@ class PacificCliEntitySchemaService:
         """A schema file (JSON, or YAML by its suffix): an entity type, its description and attributes."""
         try:
             text = path.read_text(encoding="utf-8")
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             raise PacificCliError(f"Could not read {path}: {exc}") from exc
         try:
             if path.suffix.lower() in PACIFIC_CLI_SCHEMA_YAML_SUFFIXES:
@@ -168,7 +167,11 @@ class PacificCliEntitySchemaService:
             schema_id=existing.id,
             entity_type=current.entity_type,
             created=False,
-            added=self._new_labels(attributes),
+            added=[
+                attribute.display_name
+                for attribute in attributes
+                if attribute.id is None
+            ],
             removed=[
                 attribute.display_name
                 for attribute in current.attributes
@@ -177,12 +180,6 @@ class PacificCliEntitySchemaService:
             draft=saved.parsed.draft,
             raw=saved.raw,
         )
-
-    @staticmethod
-    def _new_labels(attributes: list[PacificCliAttributeWrite]) -> list[str]:
-        return [
-            attribute.display_name for attribute in attributes if attribute.id is None
-        ]
 
     def _by_entity_type(self, entity_type: str) -> PacificCliEntitySchema | None:
         wanted = entity_type.casefold()

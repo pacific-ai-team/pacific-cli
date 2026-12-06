@@ -3,9 +3,9 @@
 A monitor watches an entity type's extracted values for a condition written in
 plain language, which the server compiles into typed conditions (adding an
 attribute to the type when the condition names one it lacks), and emails its
-subscribers when a document makes the condition true. Reads and preview need
-``monitors:read``; create and delete need ``monitors:write`` and
-``entities:write``.
+subscribers when a document makes the condition true. Reads need
+``monitors:read`` and preview ``entities:read`` as well; create and delete need
+``monitors:write`` and ``entities:write``; subscribe needs ``monitors:write``.
 """
 
 from __future__ import annotations
@@ -21,7 +21,6 @@ from pacific_cli.auth.client import PacificCliApiClient, PacificCliQueryParams
 from pacific_cli.auth.types import PacificCliApiError, PacificCliReply
 from pacific_cli.monitors.config import (
     PACIFIC_CLI_MONITOR_EVENTS_SEGMENT,
-    PACIFIC_CLI_MONITOR_NAME_MAX_CHARS,
     PACIFIC_CLI_MONITOR_PREVIEW_PATH,
     PACIFIC_CLI_MONITOR_SUBSCRIBERS_SEGMENT,
     PACIFIC_CLI_MONITORS_PATH,
@@ -57,11 +56,6 @@ class PacificCliMonitorService:
             path=PACIFIC_CLI_MONITOR_PREVIEW_PATH,
             json_body=request.model_dump(mode="json", exclude_none=True),
         )
-
-    @staticmethod
-    def preview_name(query: str) -> str:
-        """The name a preview is sent: the route requires one and stores nothing, so the condition, cut to fit."""
-        return query[:PACIFIC_CLI_MONITOR_NAME_MAX_CHARS]
 
     def create(
         self, request: PacificCliCreateMonitorRequest

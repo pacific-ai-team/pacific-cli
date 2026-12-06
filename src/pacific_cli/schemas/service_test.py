@@ -2,7 +2,9 @@
 
 The fake server keeps attributes the way ``PATCH /public/v1/entity-schemas/{id}``
 does: an attribute is kept only when sent with its id, one without an id is new,
-and a new one whose label files to an existing attribute's key is refused.
+and a new one whose label files to an existing attribute's key is refused. An
+edit is saved as a draft beside the definition in use, which only
+``?draft=true`` reads back.
 """
 
 from __future__ import annotations
@@ -54,7 +56,10 @@ class FakeEntitySchemasApi:
 
     def __init__(self, *, page_size: int = 50) -> None:
         self.page_size = page_size
+        #: The definition in use, per schema; what the list and a plain read answer.
         self.schemas: dict[UUID, dict[str, JsonValue]] = {}
+        #: The newest unrun edit, per schema; only ``?draft=true`` answers it.
+        self.drafts: dict[UUID, dict[str, JsonValue]] = {}
         self.history: dict[UUID, list[dict[str, JsonValue]]] = {}
         #: attribute id -> the monitors watching it.
         self.watched: dict[UUID, list[UUID]] = {}
@@ -86,7 +91,9 @@ class FakeEntitySchemasApi:
             case "POST", []:
                 return self._create(body)
             case "GET", [schema_id]:
-                return self._read(UUID(schema_id))
+                return self._read(
+                    UUID(schema_id), draft=request.url.params.get("draft") == "true"
+                )
             case "PATCH", [schema_id]:
                 return self._edit(UUID(schema_id), body)
             case "GET", [schema_id, "history"]:
@@ -147,16 +154,22 @@ class FakeEntitySchemasApi:
             200, json={"id": str(schema_id), "created_at": "2026-12-05T00:00:00Z"}
         )
 
-    def _read(self, schema_id: UUID) -> httpx.Response:
+    def _read(self, schema_id: UUID, *, draft: bool) -> httpx.Response:
         if schema_id not in self.schemas:
             return httpx.Response(
                 404, json={"detail": {"reason": "entity_schema_not_found"}}
             )
-        return httpx.Response(200, json=self.schemas[schema_id])
+        return httpx.Response(
+            200, json=self.newest(schema_id) if draft else self.schemas[schema_id]
+        )
+
+    def newest(self, schema_id: UUID) -> dict[str, JsonValue]:
+        """The definition an edit lands on: the waiting draft, else the one in use."""
+        return self.drafts.get(schema_id, self.schemas[schema_id])
 
     def _edit(self, schema_id: UUID, body: JsonValue) -> httpx.Response:
         assert isinstance(body, dict)
-        schema = self.schemas[schema_id]
+        schema = dict(self.newest(schema_id))
         current = schema["attributes"]
         assert isinstance(current, list)
         by_id = {UUID(str(a["id"])): a for a in current if isinstance(a, dict)}
@@ -196,6 +209,7 @@ class FakeEntitySchemasApi:
         schema["attributes"] = kept
         schema["description"] = body.get("description", schema["description"])
         schema["draft"] = True
+        self.drafts[schema_id] = schema
         self.history[schema_id].append(
             {
                 "edited_at": "2026-12-05T01:00:00Z",
@@ -307,11 +321,16 @@ def test_apply_creates_then_edits_by_label_keeping_ids(
     assert edited.removed == ["Sector"]
     assert edited.draft
     after = {
-        a["display_name"]: a["id"] for a in api.schemas[created.schema_id]["attributes"]
+        a["display_name"]: a["id"] for a in api.newest(created.schema_id)["attributes"]
     }  # type: ignore[union-attr,index]
     # Matched by label in any case, so its extracted values keep their attribute.
     assert after["net leverage"] == before["Net Leverage"]
     assert len(api.schemas) == 1
+    # The definition in use is untouched until a FindAll runs the draft.
+    assert (
+        api.schemas[created.schema_id]["description"]
+        == "A company we lend to or invest in"
+    )
 
 
 def test_history_lists_the_create_and_each_edit_newest_first(
@@ -432,3 +451,62 @@ def test_an_unknown_name_is_an_error_naming_the_list_command(
         _service(api, tmp_path).schema_id("Nope")
 
     assert "pacific schemas list" in refused.value.message
+
+
+def test_apply_takes_ids_from_the_waiting_draft_not_the_definition_in_use(
+    api: FakeEntitySchemasApi, tmp_path: Path
+) -> None:
+    """A second edit before any FindAll run must keep the draft's attributes.
+
+    Here the draft re-created Sector under a new id; matching against the
+    definition in use would send that stale id, which the server refuses.
+    """
+    schemas = _service(api, tmp_path)
+    created = schemas.apply(schemas.read_document(_file(tmp_path, COMPANY_YAML)))
+    in_use = api.schemas[created.schema_id]
+    draft_sector = uuid4()
+    api.drafts[created.schema_id] = {
+        **in_use,
+        "draft": True,
+        "attributes": [
+            *[a for a in in_use["attributes"] if a["display_name"] != "Sector"],  # type: ignore[union-attr,index]
+            {
+                "id": str(draft_sector),
+                "display_name": "Sector",
+                "description": "d",
+                "value_type": "text",
+            },
+        ],
+    }
+
+    edited = schemas.apply(schemas.read_document(_file(tmp_path, COMPANY_YAML)))
+
+    sent = api.bodies[-1]
+    assert isinstance(sent, dict) and isinstance(sent["attributes"], list)
+    ids = {a["display_name"]: a["id"] for a in sent["attributes"]}  # type: ignore[index]
+    assert ids["Sector"] == str(draft_sector)
+    assert edited.added == [] and edited.removed == []
+
+
+def test_a_file_that_is_not_utf8_is_a_one_line_error(
+    api: FakeEntitySchemasApi, tmp_path: Path
+) -> None:
+    path = tmp_path / "company.yaml"
+    path.write_bytes(b"entity_type: Caf\xe9\n")
+
+    with pytest.raises(PacificCliError) as refused:
+        PacificCliEntitySchemaService.read_document(path)
+
+    assert refused.value.message.startswith(f"Could not read {path}")
+    assert api.calls == []
+
+
+def test_an_empty_page_that_leaves_data_out_is_an_empty_page(tmp_path: Path) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"has_more": False, "next_cursor": "end"})
+
+    schemas = PacificCliEntitySchemaService(
+        _client(handle, tmp_path, bearer="sk_writer")
+    )
+
+    assert list(schemas.schemas()) == []

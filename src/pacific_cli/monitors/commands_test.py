@@ -131,6 +131,46 @@ def test_delete_json_names_what_was_deleted(
     }
 
 
+@pytest.mark.parametrize(
+    "args",
+    [
+        ("create", CONDITION, "--name", ""),
+        ("create", CONDITION, "--name", "L", "--subscriber", " "),
+        ("preview", ""),
+        ("subscribe", "01a248fb-df33-7102-9f59-0520893222f7", "--subscriber", ""),
+    ],
+    ids=["blank name", "blank subscriber", "blank condition", "blank subscribe"],
+)
+def test_a_blank_value_is_a_usage_error_before_anything_is_sent(
+    tmp_path: Path, api: FakeMonitorsApi, args: tuple[str, ...]
+) -> None:
+    refused = _run(_runtime(tmp_path, api), *args)
+
+    assert refused.exit_code == 2, refused.output
+    assert "must not be empty" in refused.output
+    assert api.calls == []
+
+
+def test_since_is_sent_as_utc(tmp_path: Path, api: FakeMonitorsApi) -> None:
+    runtime = _runtime(tmp_path, api)
+    monitor_id = json.loads(
+        _run(runtime, "create", CONDITION, "--name", "L", "--json").output
+    )["monitor_id"]
+
+    _run(runtime, "events", monitor_id, "--since", "2026-12-01")
+
+    assert api.params[-1] == {"since": "2026-12-01T00:00:00+00:00"}
+
+
+def test_preview_sends_the_condition_as_its_name_cut_to_fit(
+    tmp_path: Path, api: FakeMonitorsApi
+) -> None:
+    _run(_runtime(tmp_path, api), "preview", "x" * 200)
+
+    body = api.bodies[-1]
+    assert isinstance(body, dict) and body["name"] == "x" * 64
+
+
 def test_an_id_that_is_not_a_uuid_is_refused_before_anything_is_sent(
     tmp_path: Path, api: FakeMonitorsApi
 ) -> None:

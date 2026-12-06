@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 import click
@@ -11,6 +11,7 @@ from rich.console import Console
 from rich.table import Column, Table
 
 from pacific_cli.auth.runtime import PacificCliRuntime
+from pacific_cli.monitors.config import PACIFIC_CLI_MONITOR_NAME_MAX_CHARS
 from pacific_cli.monitors.service import PacificCliMonitorService
 from pacific_cli.monitors.types import (
     PacificCliCreateMonitorRequest,
@@ -20,11 +21,30 @@ from pacific_cli.monitors.types import (
     PacificCliMonitorSubscriber,
 )
 
+
+def _nonblank(
+    _ctx: click.Context, param: click.Parameter, value: str | tuple[str, ...] | None
+) -> str | tuple[str, ...] | None:
+    """Refuse an empty value at the command line, where it is a usage error, not a traceback."""
+    values = value if isinstance(value, tuple) else (value,)
+    if any(item is not None and not item.strip() for item in values):
+        raise click.BadParameter("must not be empty", param=param)
+    return value
+
+
+def _utc(
+    _ctx: click.Context, _param: click.Parameter, value: datetime | None
+) -> datetime | None:
+    """A ``--since`` typed with no offset is UTC, as the help says, and is sent with one."""
+    return None if value is None else value.replace(tzinfo=UTC)
+
+
 _JSON_OPTION = click.option(
     "--json", "as_json", is_flag=True, help="Print the server's answer as JSON"
 )
 _MONITOR = click.argument("monitor_id", metavar="ID", type=click.UUID)
-_CONDITION = click.argument("condition")
+_CONDITION = click.argument("condition", callback=_nonblank)
+_SUBSCRIBERS_HELP = "Email its alerts here (repeatable)"
 _ENTITY_SCHEMA = click.option(
     "--entity-schema-id",
     type=click.UUID,
@@ -103,16 +123,19 @@ def monitors_group() -> None:
 
     Write the condition in plain language; the server compiles it into typed
     conditions on an entity type, adding an attribute when the condition names
-    one the type lacks. Reading and preview need monitors:read; create and
-    delete need monitors:write and entities:write. A full-access browser
-    sign-in (`pacific login`) holds them all.
+    one the type lacks. Reading needs monitors:read and preview entities:read as
+    well; create and delete need monitors:write and entities:write; subscribe
+    needs monitors:write. A full-access browser sign-in (`pacific login`)
+    holds them all.
     """
 
 
 @monitors_group.command("preview")
 @_CONDITION
 @click.option(
-    "--name", help="The name a create would use (default: the condition itself)"
+    "--name",
+    callback=_nonblank,
+    help="The name a create would use (default: the condition itself)",
 )
 @_ENTITY_SCHEMA
 @_FINDALL
@@ -137,7 +160,9 @@ def monitors_preview(
     reply = service.preview(
         _request(
             condition,
-            name=name or service.preview_name(condition),
+            # The route requires a name and a preview stores nothing, so it is
+            # sent the condition itself, cut to fit.
+            name=name or condition[:PACIFIC_CLI_MONITOR_NAME_MAX_CHARS],
             entity_schema_id=entity_schema_id,
             findall_id=findall_id,
             entity_id=entity_id,
@@ -174,14 +199,18 @@ def monitors_preview(
 @monitors_group.command("create")
 @_CONDITION
 @click.option(
-    "--name", required=True, help="The monitor's name (64 characters at most)"
+    "--name",
+    required=True,
+    callback=_nonblank,
+    help="The monitor's name (64 characters at most)",
 )
 @click.option(
     "--subscriber",
     "subscribers",
     multiple=True,
     metavar="EMAIL",
-    help="Email its alerts here (repeatable)",
+    callback=_nonblank,
+    help=_SUBSCRIBERS_HELP,
 )
 @click.option(
     "--severity",
@@ -287,6 +316,7 @@ def monitors_get(runtime: PacificCliRuntime, monitor_id: UUID, as_json: bool) ->
 @click.option(
     "--since",
     type=click.DateTime(formats=["%Y-%m-%d", "%Y-%m-%dT%H:%M:%S"]),
+    callback=_utc,
     help="Only events from then on (UTC)",
 )
 @_JSON_OPTION
@@ -352,7 +382,8 @@ def monitors_delete(
     multiple=True,
     required=True,
     metavar="EMAIL",
-    help="Email its alerts here (repeatable)",
+    callback=_nonblank,
+    help=_SUBSCRIBERS_HELP,
 )
 @_JSON_OPTION
 @click.pass_obj
