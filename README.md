@@ -237,6 +237,34 @@ pacific login --scope monitors:write --scope entities:write
 pacific keys create -s monitors:write -s entities:write --name "demo" --expires 7d
 ```
 
+## Connectors
+
+See the connectors you can use, connect one, and ask for or set who may.
+
+```bash
+pacific connectors list                 # where each stands for you: tools (MCP) and indexing
+pacific connectors list --connected     # only the ones you have connected
+pacific connectors show google-drive    # one connector, and what to do to use it
+pacific connectors connect gmail --purpose MCP --reason "Summarize my inbox"
+pacific connectors requests
+pacific connectors cancel REQUEST_ID
+pacific connectors ask-admin linear --purpose MCP --reason "Triage my issues"
+pacific connectors allow linear --for MCP   # admins: MCP, INDEXED, BOTH or OFF
+```
+
+An admin's list is every connector they can add for the organization; a
+member's is the ones whose tools an admin has allowed. `show` answers for any
+connector, listed or not. `connect` prints the links to consent at; pass
+`--work-id` with the same id to retry the same work. `allow` leaves who the
+connector is open to as it is.
+
+Listing needs `tools:read`; `connect`, `cancel`, `ask-admin` and `allow` need
+`tools:write`, which includes it:
+
+```bash
+pacific login --scope tools:write
+```
+
 ## Searching, and acting as an agent
 
 ```bash

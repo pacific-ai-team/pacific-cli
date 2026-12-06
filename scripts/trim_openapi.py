@@ -25,6 +25,11 @@ PROSE_KEYS = frozenset({"description", "summary"})
 PATHS = (
     "/public/v1/admin/dummy-users",
     "/public/v1/admin/dummy-users/{user_id}",
+    "/public/v1/connections/capabilities",
+    "/public/v1/connections/policy",
+    "/public/v1/connections/policy/requests",
+    "/public/v1/connections/requests",
+    "/public/v1/connections/requests/{request_id}/cancel",
     "/public/v1/documents",
     "/public/v1/entity-schemas",
     "/public/v1/entity-schemas/{schema_id}",
