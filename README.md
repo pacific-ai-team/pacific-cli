@@ -163,6 +163,80 @@ it. Filter with `--agent-id`, `--user-id` (an id or an email), `--tool`,
 Pacific's own AI uses to run itself. A page with more after it prints the
 cursor to pass back with `--cursor`. `--json` prints the server's reply.
 
+## Schemas
+
+An entity schema is a type Pacific extracts from your documents (a company, a
+fund, a loan) and the attributes to read for it. Write one as a file:
+
+```yaml
+# company.yaml
+entity_type: Company
+description: A company we lend to or invest in
+attributes:
+  - display_name: Net Leverage
+    description: Net debt divided by EBITDA, as a multiple
+    value_type: multiple
+  - display_name: Sector
+    description: The industry the company operates in
+    value_type: text
+```
+
+```bash
+pacific schemas apply -f company.yaml        # create Company, or edit it if it exists
+pacific schemas list
+pacific schemas get Company                  # an id or the entity type's name
+pacific schemas get Company --draft          # an attribute edit no FindAll has run yet
+pacific schemas history Company              # every saved edit, newest first
+```
+
+`apply` creates the type when no schema has that `entity_type`, and otherwise
+replaces its description and attributes with the file's. An attribute keeps its
+id, and the values already extracted for it, by keeping its `display_name` (in
+any case); an attribute the file leaves out is removed, and the server refuses
+to remove one a monitor watches. A write starts no extraction: a new type is
+inert, and an attribute edit is a draft until a FindAll runs it. A description
+edit applies at once. There is no delete; remove a type in the schema editor.
+`value_type` is one of the editor's types (`text`, `number`, `multiple`,
+`currency`, `percentage`, `date`, `year`, `list`, ...); the server validates the
+file. A condition's unit must fit it: "exceeds 6x" needs a `multiple`.
+
+Reading needs `entities:read` and writing `entities:write`. A full-access
+browser sign-in holds both. Every command takes `--json` for the server's reply.
+
+## Monitors
+
+A monitor watches an entity type's extracted values for a condition you write
+in plain language, and emails its subscribers when a document makes it true.
+
+```bash
+pacific monitors preview "Alert when a company's net leverage exceeds 6x"   # nothing is stored
+pacific monitors create "Alert when a company's net leverage exceeds 6x" \
+  --name "Leverage over 6x" --subscriber analyst@example.com --severity HIGH
+pacific monitors list
+pacific monitors get MONITOR_ID
+pacific monitors events MONITOR_ID --since 2026-12-01   # the times it fired, newest first
+pacific monitors subscribe MONITOR_ID --subscriber pm@example.com
+pacific monitors delete MONITOR_ID
+```
+
+The server compiles the condition into typed conditions on an entity type, and
+adds an attribute to the type when the condition names one it lacks; `preview`
+shows the type, conditions and attributes a create would use, without writing.
+To pin what it chose, pass the preview's ids to `create` with
+`--entity-schema-id` and `--entity-id`, or watch a FindAll's entities with
+`--findall-id`. `--disabled` creates it switched off.
+
+Reading needs `monitors:read`, and `preview` needs `entities:read` as well,
+because it reads the entity types and entities a create would use. `create` and
+`delete` need `monitors:write` and `entities:write`, because a monitor can add an
+attribute to its type; `subscribe` needs `monitors:write`. Each write scope
+includes its read, so this covers every monitor command:
+
+```bash
+pacific login --scope monitors:write --scope entities:write
+pacific keys create -s monitors:write -s entities:write --name "demo" --expires 7d
+```
+
 ## Searching, and acting as an agent
 
 ```bash

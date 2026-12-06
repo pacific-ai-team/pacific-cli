@@ -10,7 +10,7 @@ from datetime import UTC, datetime
 from http import HTTPMethod
 
 import httpx
-from pydantic import BaseModel, JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
 from pacific_cli.auth.config import PacificCliSettings
 from pacific_cli.auth.oauth import PacificCliOAuthService
@@ -24,6 +24,7 @@ from pacific_cli.auth.types import (
     PacificCliErrorBody,
     PacificCliOAuthCredential,
     PacificCliProfileSource,
+    PacificCliReply,
     PacificCliResolvedProfile,
     PacificCliSessionSlot,
     PacificCliUploadPart,
@@ -31,6 +32,8 @@ from pacific_cli.auth.types import (
 
 #: A query string's values, as httpx encodes them (a bool becomes ``true``/``false``).
 type PacificCliQueryParams = Mapping[str, str | int | bool]
+
+_JSON = TypeAdapter(JsonValue)
 
 
 class PacificCliApiClient:
@@ -153,6 +156,22 @@ class PacificCliApiClient:
         """Send a request and read its answer as ``model``."""
         response = self.request(method, path=path, params=params, json_body=json_body)
         return model.model_validate_json(response.content)
+
+    def replied[ModelT: BaseModel](
+        self,
+        model: type[ModelT],
+        *,
+        method: HTTPMethod,
+        path: str,
+        params: PacificCliQueryParams | None = None,
+        json_body: JsonValue | None = None,
+    ) -> PacificCliReply[ModelT]:
+        """Send a request and read its answer as ``model``, keeping the body as served for ``--json``."""
+        response = self.request(method, path=path, params=params, json_body=json_body)
+        return PacificCliReply[ModelT](
+            parsed=model.model_validate_json(response.content),
+            raw=_JSON.validate_json(response.content),
+        )
 
     def _send(
         self,

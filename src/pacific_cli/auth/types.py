@@ -394,6 +394,36 @@ class PacificCliApiError(PacificCliError):
         self.body = body
 
 
+class PacificCliReply[ModelT: BaseModel](BaseModel):
+    """One answer, read two ways: the members a command shows, and the body as the server sent it.
+
+    ``--json`` prints ``raw``, so a script sees every field the server answers,
+    not only the ones the CLI's model reads.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    parsed: ModelT = Field(..., description="The members the CLI reads")
+    raw: JsonValue = Field(..., description="The body as the server sent it")
+
+    @staticmethod
+    def page_items[ItemT: BaseModel](
+        raw: JsonValue, parsed: list[ItemT]
+    ) -> list[PacificCliReply[ItemT]]:
+        """A page's ``data``, each item beside its own body as served.
+
+        An empty page may leave ``data`` out (the page models default it), so a
+        missing list with nothing parsed is an empty page, not a bad answer.
+        """
+        bodies = raw.get("data", []) if isinstance(raw, dict) else None
+        if not isinstance(bodies, list) or len(bodies) != len(parsed):
+            raise PacificCliError("The server answered a page whose data is not a list")
+        return [
+            PacificCliReply[ItemT](parsed=item, raw=body)
+            for item, body in zip(parsed, bodies, strict=True)
+        ]
+
+
 class PacificCliErrorBody(BaseModel):
     """The members of a public API refusal a generic message is built from.
 
