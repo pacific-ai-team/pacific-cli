@@ -32,6 +32,7 @@ from pacific_cli.documents.commands import (
     upload_command,
 )
 from pacific_cli.keys.commands import keys_group
+from pacific_cli.monitors.commands import monitors_group
 from pacific_cli.policy.commands import (
     access_command,
     activity_command,
@@ -39,6 +40,7 @@ from pacific_cli.policy.commands import (
     principals_command,
 )
 from pacific_cli.samples.commands import samples_group
+from pacific_cli.schemas.commands import schemas_group
 from pacific_cli.search.commands import search_command
 from pacific_cli.tryout.commands import try_command
 
@@ -87,6 +89,8 @@ for command in (
     activity_command,
     principals_command,
     policy_group,
+    schemas_group,
+    monitors_group,
     keys_group,
     profile_group,
     auth_group,

@@ -1,0 +1,434 @@
+"""Entity schemas: a file creates a type, the same file edited updates it, and every edit is in its history.
+
+The fake server keeps attributes the way ``PATCH /public/v1/entity-schemas/{id}``
+does: an attribute is kept only when sent with its id, one without an id is new,
+and a new one whose label files to an existing attribute's key is refused.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from uuid import UUID, uuid4
+
+import httpx
+import pytest
+from pydantic import JsonValue, SecretStr
+
+from pacific_cli.auth.client import PacificCliApiClient
+from pacific_cli.auth.config import PacificCliEnvironment, PacificCliSettings
+from pacific_cli.auth.oauth import PacificCliOAuthService
+from pacific_cli.auth.profiles import PacificCliProfileService
+from pacific_cli.auth.types import (
+    PacificCliApiError,
+    PacificCliApiKeyCredential,
+    PacificCliError,
+    PacificCliProfileSource,
+    PacificCliResolvedProfile,
+)
+from pacific_cli.schemas.service import PacificCliEntitySchemaService
+
+BASE = "http://pacific.test"
+PATH = "/public/v1/entity-schemas"
+
+COMPANY_YAML = """\
+entity_type: Company
+description: A company we lend to or invest in
+attributes:
+  - display_name: Net Leverage
+    description: Net debt divided by EBITDA, as a multiple
+    value_type: number
+  - display_name: Sector
+    description: The industry the company operates in
+    value_type: text
+"""
+
+
+class FakeEntitySchemasApi:
+    """The entity-schema routes. Each bearer is one caller's scopes."""
+
+    callers: dict[str, frozenset[str]] = {
+        "sk_writer": frozenset({"entities:write"}),
+        "sk_reader": frozenset({"entities:read"}),
+    }
+
+    def __init__(self, *, page_size: int = 50) -> None:
+        self.page_size = page_size
+        self.schemas: dict[UUID, dict[str, JsonValue]] = {}
+        self.history: dict[UUID, list[dict[str, JsonValue]]] = {}
+        #: attribute id -> the monitors watching it.
+        self.watched: dict[UUID, list[UUID]] = {}
+        self.calls: list[tuple[str, str]] = []
+        self.bodies: list[JsonValue] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.calls.append((request.method, request.url.path))
+        scopes = self.callers[request.headers["Authorization"].removeprefix("Bearer ")]
+        needed = "entities:read" if request.method == "GET" else "entities:write"
+        if needed not in scopes and "entities:write" not in scopes:
+            return httpx.Response(
+                403,
+                json={
+                    "detail": {
+                        "reason": "insufficient_scope",
+                        "message": f"This credential lacks the {needed} scope.",
+                        "required": needed,
+                    }
+                },
+            )
+        body = json.loads(request.content) if request.content else None
+        self.bodies.append(body)
+        rest = request.url.path.removeprefix(PATH).strip("/")
+        parts = rest.split("/") if rest else []
+        match request.method, parts:
+            case "GET", []:
+                return self._page(request)
+            case "POST", []:
+                return self._create(body)
+            case "GET", [schema_id]:
+                return self._read(UUID(schema_id))
+            case "PATCH", [schema_id]:
+                return self._edit(UUID(schema_id), body)
+            case "GET", [schema_id, "history"]:
+                edits = self.history.get(UUID(schema_id))
+                if edits is None:
+                    return httpx.Response(404, json={"detail": "Not Found"})
+                return httpx.Response(
+                    200,
+                    json={"data": edits[::-1], "has_more": False, "next_cursor": "end"},
+                )
+        return httpx.Response(404, json={"detail": "Not Found"})
+
+    def _page(self, request: httpx.Request) -> httpx.Response:
+        rows = list(self.schemas.values())
+        start = int(request.url.params.get("cursor", "0"))
+        page = rows[start : start + self.page_size]
+        more = start + self.page_size < len(rows)
+        return httpx.Response(
+            200,
+            json={
+                "data": page,
+                "has_more": more,
+                "next_cursor": str(start + self.page_size),
+            },
+        )
+
+    def _create(self, body: JsonValue) -> httpx.Response:
+        assert isinstance(body, dict)
+        if any(
+            str(row["entity_type"]).casefold() == str(body["entity_type"]).casefold()
+            for row in self.schemas.values()
+        ):
+            return httpx.Response(409, json={"detail": "Schema already exists"})
+        schema_id = uuid4()
+        attributes = body.get("attributes") or []
+        assert isinstance(attributes, list)
+        self.schemas[schema_id] = {
+            "id": str(schema_id),
+            "entity_type": body["entity_type"],
+            "description": body["description"],
+            "attributes": [self._stored(attribute) for attribute in attributes],
+            "created_at": "2026-12-05T00:00:00Z",
+            "created_by_name": "Matt",
+            "updated_by_name": None,
+            "origin": "api",
+            "visibility": "org",
+            "draft": False,
+            "revision": "r1",
+        }
+        self.history[schema_id] = [
+            {
+                "edited_at": "2026-12-05T00:00:00Z",
+                "edited_by_name": "Matt",
+                "is_create": True,
+            }
+        ]
+        return httpx.Response(
+            200, json={"id": str(schema_id), "created_at": "2026-12-05T00:00:00Z"}
+        )
+
+    def _read(self, schema_id: UUID) -> httpx.Response:
+        if schema_id not in self.schemas:
+            return httpx.Response(
+                404, json={"detail": {"reason": "entity_schema_not_found"}}
+            )
+        return httpx.Response(200, json=self.schemas[schema_id])
+
+    def _edit(self, schema_id: UUID, body: JsonValue) -> httpx.Response:
+        assert isinstance(body, dict)
+        schema = self.schemas[schema_id]
+        current = schema["attributes"]
+        assert isinstance(current, list)
+        by_id = {UUID(str(a["id"])): a for a in current if isinstance(a, dict)}
+        keys = {
+            str(a["display_name"]).casefold(): UUID(str(a["id"]))
+            for a in by_id.values()
+        }
+        sent = body.get("attributes")
+        assert isinstance(sent, list)
+        kept: list[JsonValue] = []
+        for attribute in sent:
+            assert isinstance(attribute, dict)
+            if "id" not in attribute:
+                clash = keys.get(str(attribute["display_name"]).casefold())
+                if clash is not None:
+                    return self._identity(409, clash)
+                kept.append(self._stored(attribute))
+                continue
+            attribute_id = UUID(str(attribute["id"]))
+            if attribute_id not in by_id:
+                return self._identity(409, attribute_id, reason="unknown_attribute_id")
+            kept.append({**by_id[attribute_id], **attribute})
+        kept_ids = {UUID(str(a["id"])) for a in kept if isinstance(a, dict)}
+        for attribute_id, monitors in self.watched.items():
+            if attribute_id in by_id and attribute_id not in kept_ids:
+                return httpx.Response(
+                    409,
+                    json={
+                        "detail": {
+                            "reason": "attribute_in_use",
+                            "attribute_id": str(attribute_id),
+                            "monitor_ids": [str(m) for m in monitors],
+                            "message": "A monitor condition watches this attribute.",
+                        }
+                    },
+                )
+        schema["attributes"] = kept
+        schema["description"] = body.get("description", schema["description"])
+        schema["draft"] = True
+        self.history[schema_id].append(
+            {
+                "edited_at": "2026-12-05T01:00:00Z",
+                "edited_by_name": "Matt",
+                "is_create": False,
+                "change": {
+                    "attributes_added": [
+                        str(a["display_name"])
+                        for a in kept
+                        if isinstance(a, dict) and UUID(str(a["id"])) not in by_id
+                    ],
+                    "attributes_removed": [
+                        str(a["display_name"])
+                        for i, a in by_id.items()
+                        if i not in kept_ids
+                    ],
+                    "attributes_changed": [],
+                },
+            }
+        )
+        return httpx.Response(200, json=schema)
+
+    @staticmethod
+    def _stored(attribute: JsonValue) -> dict[str, JsonValue]:
+        assert isinstance(attribute, dict)
+        return {
+            "id": str(uuid4()),
+            "display_name": attribute["display_name"],
+            "description": attribute["description"],
+            "value_type": attribute.get("value_type") or "text",
+            "cardinality": "one",
+        }
+
+    @staticmethod
+    def _identity(
+        status: int, attribute_id: UUID, *, reason: str = "attribute_id_missing"
+    ) -> httpx.Response:
+        detail = {
+            "reason": reason,
+            "attribute_id": str(attribute_id),
+            "message": "Send the attribute's id to keep it.",
+            "refusals": [],
+        }
+        return httpx.Response(status, json={"detail": detail})
+
+
+@pytest.fixture
+def api() -> FakeEntitySchemasApi:
+    return FakeEntitySchemasApi()
+
+
+def _client(handle: object, tmp_path: Path, *, bearer: str) -> PacificCliApiClient:
+    settings = PacificCliSettings(config_dir=tmp_path)
+    http = httpx.Client(transport=httpx.MockTransport(handle))  # type: ignore[arg-type] -- a bound handler
+    return PacificCliApiClient(
+        PacificCliResolvedProfile(
+            name=None,
+            source=PacificCliProfileSource.ENVIRONMENT_ONLY,
+            base_url=BASE,
+            credential=PacificCliApiKeyCredential(api_key=SecretStr(bearer)),
+            credential_from_environment=True,
+        ),
+        http=http,
+        profiles=PacificCliProfileService(
+            settings,
+            environment=PacificCliEnvironment(
+                profile=None, api_key=None, base_url=None
+            ),
+        ),
+        oauth=PacificCliOAuthService(http, settings=settings),
+        settings=settings,
+    )
+
+
+def _service(
+    api: FakeEntitySchemasApi, tmp_path: Path, *, bearer: str = "sk_writer"
+) -> PacificCliEntitySchemaService:
+    return PacificCliEntitySchemaService(_client(api.handle, tmp_path, bearer=bearer))
+
+
+def _file(tmp_path: Path, text: str, *, name: str = "company.yaml") -> Path:
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def test_apply_creates_then_edits_by_label_keeping_ids(
+    api: FakeEntitySchemasApi, tmp_path: Path
+) -> None:
+    schemas = _service(api, tmp_path)
+    created = schemas.apply(schemas.read_document(_file(tmp_path, COMPANY_YAML)))
+    before = {
+        a["display_name"]: a["id"] for a in api.schemas[created.schema_id]["attributes"]
+    }  # type: ignore[union-attr,index]
+
+    edited_yaml = COMPANY_YAML.replace(
+        "  - display_name: Sector\n    description: The industry the company operates in\n    value_type: text\n",
+        "  - display_name: net leverage\n    description: Net debt over EBITDA\n    value_type: number\n"
+        "  - display_name: Interest Coverage\n    description: EBITDA over interest expense\n    value_type: number\n",
+    ).replace(
+        "  - display_name: Net Leverage\n    description: Net debt divided by EBITDA, as a multiple\n    value_type: number\n",
+        "",
+    )
+    edited = schemas.apply(schemas.read_document(_file(tmp_path, edited_yaml)))
+
+    assert created.created and created.added == ["Net Leverage", "Sector"]
+    assert not edited.created and edited.schema_id == created.schema_id
+    assert edited.added == ["Interest Coverage"]
+    assert edited.removed == ["Sector"]
+    assert edited.draft
+    after = {
+        a["display_name"]: a["id"] for a in api.schemas[created.schema_id]["attributes"]
+    }  # type: ignore[union-attr,index]
+    # Matched by label in any case, so its extracted values keep their attribute.
+    assert after["net leverage"] == before["Net Leverage"]
+    assert len(api.schemas) == 1
+
+
+def test_history_lists_the_create_and_each_edit_newest_first(
+    api: FakeEntitySchemasApi, tmp_path: Path
+) -> None:
+    schemas = _service(api, tmp_path)
+    created = schemas.apply(schemas.read_document(_file(tmp_path, COMPANY_YAML)))
+    schemas.apply(
+        schemas.read_document(
+            _file(
+                tmp_path,
+                COMPANY_YAML + "  - display_name: EBITDA\n    description: Earnings\n",
+            )
+        )
+    )
+
+    edits = [reply.parsed for reply in schemas.history(schemas.schema_id("company"))]
+
+    assert [edit.is_create for edit in edits] == [False, True]
+    assert edits[0].change is not None
+    assert edits[0].change.attributes_added == ["EBITDA"]
+    assert schemas.schema_id(str(created.schema_id)) == created.schema_id
+
+
+def test_list_walks_every_page_and_keeps_each_body_as_served(tmp_path: Path) -> None:
+    api = FakeEntitySchemasApi(page_size=1)
+    schemas = _service(api, tmp_path)
+    for name in ("Company", "Fund", "Deal"):
+        schemas.apply(
+            schemas.read_document(
+                _file(tmp_path, f"entity_type: {name}\ndescription: d\n")
+            )
+        )
+
+    listed = list(schemas.schemas())
+
+    assert [reply.parsed.entity_type for reply in listed] == ["Company", "Fund", "Deal"]
+    assert listed[0].raw["visibility"] == "org"  # type: ignore[index,call-overload]
+
+
+def test_removing_a_watched_attribute_names_the_monitor(
+    api: FakeEntitySchemasApi, tmp_path: Path
+) -> None:
+    schemas = _service(api, tmp_path)
+    created = schemas.apply(schemas.read_document(_file(tmp_path, COMPANY_YAML)))
+    attributes = api.schemas[created.schema_id]["attributes"]
+    assert isinstance(attributes, list) and isinstance(attributes[0], dict)
+    monitor_id = uuid4()
+    api.watched[UUID(str(attributes[0]["id"]))] = [monitor_id]
+
+    with pytest.raises(PacificCliApiError) as refused:
+        schemas.apply(
+            schemas.read_document(
+                _file(
+                    tmp_path, "entity_type: Company\ndescription: d\nattributes: []\n"
+                )
+            )
+        )
+
+    assert refused.value.message.startswith("409 attribute_in_use: A monitor condition")
+    assert str(monitor_id) in refused.value.message
+    assert "pacific monitors delete" in refused.value.message
+
+
+def test_a_reader_key_is_told_which_scope_a_write_needs(
+    api: FakeEntitySchemasApi, tmp_path: Path
+) -> None:
+    schemas = _service(api, tmp_path, bearer="sk_reader")
+
+    with pytest.raises(PacificCliApiError) as refused:
+        schemas.apply(schemas.read_document(_file(tmp_path, COMPANY_YAML)))
+
+    assert refused.value.message.splitlines() == [
+        "403 insufficient_scope: This credential lacks the entities:write scope.",
+        "  This credential does not hold entities:write. A full-access browser "
+        "sign-in does (`pacific login`), as does `pacific login --scope "
+        "entities:write` or a key made with `pacific keys create -s entities:write`.",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "complaint"),
+    [
+        ("entity_type: Company\n", "description"),
+        (
+            "entity_type: Company\ndescription: d\nattributes:\n  - display_name: X\n    description: y\n    valuetype: number\n",
+            "valuetype",
+        ),
+        ("entity_type: [unclosed\n", "not an entity schema"),
+    ],
+)
+def test_a_bad_file_is_refused_before_anything_is_sent(
+    api: FakeEntitySchemasApi, tmp_path: Path, text: str, complaint: str
+) -> None:
+    with pytest.raises(PacificCliError) as refused:
+        PacificCliEntitySchemaService.read_document(_file(tmp_path, text))
+
+    assert complaint in refused.value.message
+    assert api.calls == []
+
+
+def test_a_json_file_is_read_too(api: FakeEntitySchemasApi, tmp_path: Path) -> None:
+    path = _file(
+        tmp_path,
+        json.dumps({"entity_type": "Fund", "description": "A fund"}),
+        name="fund.json",
+    )
+
+    document = PacificCliEntitySchemaService.read_document(path)
+
+    assert document.entity_type == "Fund" and document.attributes == []
+
+
+def test_an_unknown_name_is_an_error_naming_the_list_command(
+    api: FakeEntitySchemasApi, tmp_path: Path
+) -> None:
+    with pytest.raises(PacificCliError) as refused:
+        _service(api, tmp_path).schema_id("Nope")
+
+    assert "pacific schemas list" in refused.value.message

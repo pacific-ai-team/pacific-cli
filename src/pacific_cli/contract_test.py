@@ -61,6 +61,21 @@ from pacific_cli.keys.types import (
     PacificCliKeyRefusalResponse,
     PacificCliRevoked,
 )
+from pacific_cli.monitors.config import (
+    PACIFIC_CLI_MONITORS_READ_SCOPE,
+    PACIFIC_CLI_MONITORS_WRITE_SCOPE,
+)
+from pacific_cli.monitors.types import (
+    PacificCliAddSubscribersRequest,
+    PacificCliCreateMonitorRequest,
+    PacificCliMonitor,
+    PacificCliMonitorEventsPage,
+    PacificCliMonitorPreview,
+    PacificCliMonitorRefusalResponse,
+    PacificCliMonitorSeverity,
+    PacificCliMonitorsPage,
+    PacificCliMonitorSubscribers,
+)
 from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED,
     PACIFIC_CLI_POLICY_PAGE_SIZE,
@@ -89,6 +104,19 @@ from pacific_cli.policy.types import (
     PacificCliSimulateMode,
     PacificCliSimulateRequest,
     PacificCliSimulation,
+)
+from pacific_cli.schemas.config import (
+    PACIFIC_CLI_ENTITIES_READ_SCOPE,
+    PACIFIC_CLI_ENTITIES_WRITE_SCOPE,
+)
+from pacific_cli.schemas.types import (
+    PacificCliEntitySchema,
+    PacificCliEntitySchemaEdit,
+    PacificCliEntitySchemaReceipt,
+    PacificCliEntitySchemasPage,
+    PacificCliEntitySchemaWrite,
+    PacificCliSchemaEditsPage,
+    PacificCliSchemaRefusalResponse,
 )
 from pacific_cli.search.types import PacificCliSearchRequest, PacificCliSearchResponse
 
@@ -119,6 +147,30 @@ DUMMY_USER_ROUTES = [
     ("post", DUMMY_USERS),
     ("delete", DUMMY_USERS),
     ("delete", DUMMY_USER),
+]
+SCHEMAS = "/public/v1/entity-schemas"
+SCHEMA = "/public/v1/entity-schemas/{schema_id}"
+SCHEMA_HISTORY = "/public/v1/entity-schemas/{schema_id}/history"
+MONITORS = "/public/v1/monitors"
+MONITOR = "/public/v1/monitors/{monitor_id}"
+MONITOR_PREVIEW = "/public/v1/monitors/preview"
+MONITOR_EVENTS = "/public/v1/monitors/{monitor_id}/events"
+MONITOR_SUBSCRIBERS = "/public/v1/monitors/{monitor_id}/subscribers"
+#: Every route the CLI calls under the schema and monitor groups; each 403 is
+#: the scope gate's refusal.
+SCHEMA_AND_MONITOR_ROUTES = [
+    ("get", SCHEMAS),
+    ("post", SCHEMAS),
+    ("get", SCHEMA),
+    ("patch", SCHEMA),
+    ("get", SCHEMA_HISTORY),
+    ("get", MONITORS),
+    ("post", MONITORS),
+    ("post", MONITOR_PREVIEW),
+    ("get", MONITOR),
+    ("delete", MONITOR),
+    ("get", MONITOR_EVENTS),
+    ("post", MONITOR_SUBSCRIBERS),
 ]
 
 #: (method, path, status) -> the model the CLI parses that answer with.
@@ -185,6 +237,35 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
         (method, path, "403", PacificCliToolRefusalResponse)
         for method, path in DUMMY_USER_ROUTES
     ],
+    ("get", SCHEMAS, "200", PacificCliEntitySchemasPage),
+    ("post", SCHEMAS, "200", PacificCliEntitySchemaReceipt),
+    ("get", SCHEMA, "200", PacificCliEntitySchema),
+    ("patch", SCHEMA, "200", PacificCliEntitySchema),
+    ("patch", SCHEMA, "409", PacificCliSchemaRefusalResponse),
+    ("get", SCHEMA_HISTORY, "200", PacificCliSchemaEditsPage),
+    ("get", MONITORS, "200", PacificCliMonitorsPage),
+    ("post", MONITORS, "201", PacificCliMonitor),
+    ("post", MONITOR_PREVIEW, "200", PacificCliMonitorPreview),
+    ("get", MONITOR, "200", PacificCliMonitor),
+    ("get", MONITOR_EVENTS, "200", PacificCliMonitorEventsPage),
+    ("post", MONITOR_SUBSCRIBERS, "200", PacificCliMonitorSubscribers),
+    # The monitor refusals the CLI renders in the monitor routes' own terms.
+    *[
+        (method, path, status, PacificCliMonitorRefusalResponse)
+        for method, path in (
+            ("post", MONITORS),
+            ("post", MONITOR_PREVIEW),
+            ("post", MONITOR_SUBSCRIBERS),
+        )
+        for status in ("404", "422")
+    ],
+    ("delete", MONITOR, "404", PacificCliMonitorRefusalResponse),
+    ("post", MONITORS, "409", PacificCliMonitorRefusalResponse),
+    ("post", MONITOR_PREVIEW, "409", PacificCliMonitorRefusalResponse),
+    *[
+        (method, path, "403", PacificCliToolRefusalResponse)
+        for method, path in SCHEMA_AND_MONITOR_ROUTES
+    ],
 ]
 
 #: (method, path) -> the model the CLI sends as that route's JSON body.
@@ -193,6 +274,11 @@ REQUESTS: list[tuple[str, str, type[BaseModel]]] = [
     ("post", DUMMY_USERS, PacificCliDummyUserRequest),
     ("post", "/public/v1/search/content", PacificCliSearchRequest),
     ("post", SIMULATE, PacificCliSimulateRequest),
+    ("post", SCHEMAS, PacificCliEntitySchemaWrite),
+    ("patch", SCHEMA, PacificCliEntitySchemaEdit),
+    ("post", MONITORS, PacificCliCreateMonitorRequest),
+    ("post", MONITOR_PREVIEW, PacificCliCreateMonitorRequest),
+    ("post", MONITOR_SUBSCRIBERS, PacificCliAddSubscribersRequest),
 ]
 
 #: Fields the server always sends but its document does not list as required,
@@ -219,6 +305,7 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
     (PacificCliKeyRefusal, "ApiKeyManagementRefusal"),
     (PacificCliDocumentAction, "PolicyDocumentAction"),
     (PacificCliSimulateMode, "PolicySimulateMode"),
+    (PacificCliMonitorSeverity, "MonitorSeverity"),
 ]
 
 #: Single values the CLI names or branches on, each with the server enum that
@@ -227,6 +314,10 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
 MEMBERS: list[tuple[str, str]] = [
     (PACIFIC_CLI_ADMIN_READ_SCOPE, "PatScope"),
     (PACIFIC_CLI_ADMIN_WRITE_SCOPE, "PatScope"),
+    (PACIFIC_CLI_ENTITIES_READ_SCOPE, "PatScope"),
+    (PACIFIC_CLI_ENTITIES_WRITE_SCOPE, "PatScope"),
+    (PACIFIC_CLI_MONITORS_READ_SCOPE, "PatScope"),
+    (PACIFIC_CLI_MONITORS_WRITE_SCOPE, "PatScope"),
     (PACIFIC_CLI_INSUFFICIENT_SCOPE, "ToolCallRefusalReason"),
     (PACIFIC_CLI_DUMMY_USER_LIMIT, "PolicyErrorCode"),
     (PACIFIC_CLI_POLICY_VERSION_CONFLICT, "PolicyErrorCode"),
