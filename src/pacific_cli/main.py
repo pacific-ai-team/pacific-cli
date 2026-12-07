@@ -25,6 +25,7 @@ from pacific_cli.auth.config import (
 )
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import PacificCliError
+from pacific_cli.connectors.commands import connectors_group
 from pacific_cli.documents.commands import (
     documents_group,
     job_command,
@@ -91,6 +92,7 @@ for command in (
     policy_group,
     schemas_group,
     monitors_group,
+    connectors_group,
     keys_group,
     profile_group,
     auth_group,

@@ -44,6 +44,7 @@ def test_the_root_help_lists_the_short_verbs_and_no_old_group() -> None:
         "admin",
         "agents",
         "auth",
+        "connectors",
         "job",
         "keys",
         "login",

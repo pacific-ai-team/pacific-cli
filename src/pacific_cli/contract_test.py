@@ -38,6 +38,29 @@ from pacific_cli.admin.types import (
     PacificCliToolRefusalResponse,
 )
 from pacific_cli.auth.types import PacificCliProbeEnvelope
+from pacific_cli.connectors.config import (
+    PACIFIC_CLI_CONNECTION_ALLOWED,
+    PACIFIC_CLI_CONNECTION_CALLER_CAN_ALLOW,
+    PACIFIC_CLI_CONNECTION_DENIED,
+    PACIFIC_CLI_CONNECTION_REQUESTS_PAGE_SIZE,
+    PACIFIC_CLI_CONNECTORS_PAGE_SIZE,
+    PACIFIC_CLI_TOOLS_READ_SCOPE,
+    PACIFIC_CLI_TOOLS_WRITE_SCOPE,
+)
+from pacific_cli.connectors.types import (
+    PacificCliConnectionPolicyRequestCreate,
+    PacificCliConnectionPolicyRequestReceipt,
+    PacificCliConnectionRefusalResponse,
+    PacificCliConnectionRequest,
+    PacificCliConnectionRequestCreate,
+    PacificCliConnectionRequestGroup,
+    PacificCliConnectionRequestsPage,
+    PacificCliConnector,
+    PacificCliConnectorAllowedMode,
+    PacificCliConnectorPolicyReplacement,
+    PacificCliConnectorPurpose,
+    PacificCliConnectorsPage,
+)
 from pacific_cli.documents.config import (
     PACIFIC_CLI_BULK_INGEST_FILES_FIELD,
     PACIFIC_CLI_INGEST_FILE_FIELD,
@@ -152,6 +175,11 @@ SCHEMAS = "/public/v1/entity-schemas"
 SCHEMA = "/public/v1/entity-schemas/{schema_id}"
 SCHEMA_HISTORY = "/public/v1/entity-schemas/{schema_id}/history"
 MONITORS = "/public/v1/monitors"
+CONNECTORS = "/public/v1/connections/capabilities"
+CONNECTION_REQUESTS = "/public/v1/connections/requests"
+CONNECTION_CANCEL = "/public/v1/connections/requests/{request_id}/cancel"
+CONNECTION_POLICY = "/public/v1/connections/policy"
+CONNECTION_POLICY_REQUESTS = "/public/v1/connections/policy/requests"
 MONITOR = "/public/v1/monitors/{monitor_id}"
 MONITOR_PREVIEW = "/public/v1/monitors/preview"
 MONITOR_EVENTS = "/public/v1/monitors/{monitor_id}/events"
@@ -266,6 +294,27 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
         (method, path, "403", PacificCliToolRefusalResponse)
         for method, path in SCHEMA_AND_MONITOR_ROUTES
     ],
+    ("get", CONNECTORS, "200", PacificCliConnectorsPage),
+    ("get", CONNECTION_REQUESTS, "200", PacificCliConnectionRequestsPage),
+    ("post", CONNECTION_REQUESTS, "200", PacificCliConnectionRequestGroup),
+    ("post", CONNECTION_CANCEL, "200", PacificCliConnectionRequest),
+    (
+        "post",
+        CONNECTION_POLICY_REQUESTS,
+        "200",
+        PacificCliConnectionPolicyRequestReceipt,
+    ),
+    ("post", CONNECTION_POLICY_REQUESTS, "409", PacificCliConnectionRefusalResponse),
+    ("put", CONNECTION_POLICY, "200", PacificCliConnector),
+    *[
+        (method, path, "403", PacificCliToolRefusalResponse)
+        for method, path in (
+            ("get", CONNECTORS),
+            ("get", CONNECTION_REQUESTS),
+            ("post", CONNECTION_REQUESTS),
+            ("post", CONNECTION_CANCEL),
+        )
+    ],
 ]
 
 #: (method, path) -> the model the CLI sends as that route's JSON body.
@@ -279,6 +328,9 @@ REQUESTS: list[tuple[str, str, type[BaseModel]]] = [
     ("post", MONITORS, PacificCliCreateMonitorRequest),
     ("post", MONITOR_PREVIEW, PacificCliCreateMonitorRequest),
     ("post", MONITOR_SUBSCRIBERS, PacificCliAddSubscribersRequest),
+    ("post", CONNECTION_REQUESTS, PacificCliConnectionRequestCreate),
+    ("post", CONNECTION_POLICY_REQUESTS, PacificCliConnectionPolicyRequestCreate),
+    ("put", CONNECTION_POLICY, PacificCliConnectorPolicyReplacement),
 ]
 
 #: Fields the server always sends but its document does not list as required,
@@ -306,6 +358,8 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
     (PacificCliDocumentAction, "PolicyDocumentAction"),
     (PacificCliSimulateMode, "PolicySimulateMode"),
     (PacificCliMonitorSeverity, "MonitorSeverity"),
+    (PacificCliConnectorPurpose, "ConnectorPurpose"),
+    (PacificCliConnectorAllowedMode, "ConnectorAllowedMode"),
 ]
 
 #: Single values the CLI names or branches on, each with the server enum that
@@ -318,6 +372,11 @@ MEMBERS: list[tuple[str, str]] = [
     (PACIFIC_CLI_ENTITIES_WRITE_SCOPE, "PatScope"),
     (PACIFIC_CLI_MONITORS_READ_SCOPE, "PatScope"),
     (PACIFIC_CLI_MONITORS_WRITE_SCOPE, "PatScope"),
+    (PACIFIC_CLI_TOOLS_READ_SCOPE, "PatScope"),
+    (PACIFIC_CLI_TOOLS_WRITE_SCOPE, "PatScope"),
+    (PACIFIC_CLI_CONNECTION_ALLOWED, "ConnectionPermission"),
+    (PACIFIC_CLI_CONNECTION_CALLER_CAN_ALLOW, "ConnectionPermission"),
+    (PACIFIC_CLI_CONNECTION_DENIED, "ConnectionPermission"),
     (PACIFIC_CLI_INSUFFICIENT_SCOPE, "ToolCallRefusalReason"),
     (PACIFIC_CLI_DUMMY_USER_LIMIT, "PolicyErrorCode"),
     (PACIFIC_CLI_POLICY_VERSION_CONFLICT, "PolicyErrorCode"),
@@ -545,6 +604,18 @@ def test_upload_sends_the_fields_the_ingest_routes_read() -> None:
             "/public/v1/policy/principals/{principal_kind}",
             {"q", "limit", "cursor"},
             PACIFIC_CLI_POLICY_PAGE_SIZE,
+        ),
+        (
+            "get",
+            CONNECTORS,
+            {"limit", "cursor", "connector_id", "connected_only"},
+            PACIFIC_CLI_CONNECTORS_PAGE_SIZE,
+        ),
+        (
+            "get",
+            CONNECTION_REQUESTS,
+            {"limit", "cursor"},
+            PACIFIC_CLI_CONNECTION_REQUESTS_PAGE_SIZE,
         ),
         ("put", POLICY_OBJECT, {"activate", "dry_run"}, None),
         (
