@@ -109,8 +109,8 @@ def connectors_group() -> None:
 
     \b
     An admin's list is every connector they can add for the organization; a
-    member's is the ones whose tools an admin allowed. --connected narrows
-    either to the ones you have connected.
+    member's is the ones whose tools they can get. --connected narrows either
+    to the ones you have connected.
     """
 
 

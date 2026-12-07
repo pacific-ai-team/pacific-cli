@@ -253,7 +253,8 @@ pacific connectors allow linear --for MCP   # admins: MCP, INDEXED, BOTH or OFF
 ```
 
 An admin's list is every connector they can add for the organization; a
-member's is the ones whose tools an admin has allowed. `show` answers for any
+member's is the ones whose tools they can get: allowed by an admin, or added
+by their own connect. `show` answers for any
 connector, listed or not. `connect` prints the links to consent at; pass
 `--work-id` with the same id to retry the same work. `allow` leaves who the
 connector is open to as it is.

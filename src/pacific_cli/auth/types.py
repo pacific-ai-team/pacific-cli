@@ -408,16 +408,18 @@ class PacificCliReply[ModelT: BaseModel](BaseModel):
 
     @staticmethod
     def page_items[ItemT: BaseModel](
-        raw: JsonValue, parsed: list[ItemT]
+        raw: JsonValue, parsed: list[ItemT], *, key: str = "data"
     ) -> list[PacificCliReply[ItemT]]:
-        """A page's ``data``, each item beside its own body as served.
+        """A page's list under ``key``, each item beside its own body as served.
 
-        An empty page may leave ``data`` out (the page models default it), so a
+        An empty page may leave the list out (the page models default it), so a
         missing list with nothing parsed is an empty page, not a bad answer.
         """
-        bodies = raw.get("data", []) if isinstance(raw, dict) else None
+        bodies = raw.get(key, []) if isinstance(raw, dict) else None
         if not isinstance(bodies, list) or len(bodies) != len(parsed):
-            raise PacificCliError("The server answered a page whose data is not a list")
+            raise PacificCliError(
+                f"The server answered a page whose {key} is not a list"
+            )
         return [
             PacificCliReply[ItemT](parsed=item, raw=body)
             for item, body in zip(parsed, bodies, strict=True)

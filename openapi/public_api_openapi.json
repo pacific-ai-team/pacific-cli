@@ -5335,6 +5335,11 @@
             "title": "Capabilities",
             "type": "array"
           },
+          "connected": {
+            "readOnly": true,
+            "title": "Connected",
+            "type": "boolean"
+          },
           "connector_id": {
             "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
             "title": "Connector Id",
@@ -5363,7 +5368,8 @@
           "connector_id",
           "display_name",
           "tools_use_indexing_grant",
-          "capabilities"
+          "capabilities",
+          "connected"
         ],
         "title": "ConnectorConnectionCapability",
         "type": "object"

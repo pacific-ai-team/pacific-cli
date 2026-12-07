@@ -72,11 +72,10 @@ class PacificCliConnector(BaseModel):
     capabilities: list[PacificCliConnectionCapability] = Field(
         ..., description="Each purpose it serves"
     )
-
-    @property
-    def connected(self) -> bool:
-        """The caller has connected it: a usable grant, or one that needs reconnecting."""
-        return any(c.usable or c.needs_reconnect for c in self.capabilities)
+    connected: bool | None = Field(
+        None,
+        description="The caller has connected it, as the server decides; None from a server before the field",
+    )
 
 
 class PacificCliConnectorsPage(BaseModel):

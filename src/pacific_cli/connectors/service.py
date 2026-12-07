@@ -51,9 +51,10 @@ class PacificCliConnectorService:
     ) -> Iterator[PacificCliReply[PacificCliConnector]]:
         """Every connector the caller's listing holds, each with its body as served.
 
-        ``connected_only`` is also applied here: a server older than the
-        parameter ignores it and serves the whole listing, and ``--connected``
-        must not then show connectors the caller never connected.
+        ``connected_only`` is the server's filter and its meaning of
+        connected. A server from before it ignores the parameter and serves no
+        ``connected`` either, so the CLI refuses rather than list connectors
+        the caller never connected.
         """
         filters: dict[str, str | int | bool] = {
             "limit": PACIFIC_CLI_CONNECTORS_PAGE_SIZE
@@ -65,11 +66,15 @@ class PacificCliConnectorService:
             path=PACIFIC_CLI_CONNECTION_CAPABILITIES_PATH,
             filters=filters,
         ):
-            for item in self._items(
-                page, key="connectors", parsed=page.parsed.connectors
-            ):
-                if not connected_only or item.parsed.connected:
-                    yield item
+            items = PacificCliReply.page_items(
+                page.raw, page.parsed.connectors, key="connectors"
+            )
+            if connected_only and any(item.parsed.connected is None for item in items):
+                raise PacificCliError(
+                    "This Pacific server cannot list only your connected connectors "
+                    "yet; run `pacific connectors list` without --connected."
+                )
+            yield from items
 
     def connector(self, connector_id: str) -> PacificCliReply[PacificCliConnector]:
         """One connector, by slug, whether or not the caller's listing holds it."""
@@ -79,7 +84,9 @@ class PacificCliConnectorService:
             path=PACIFIC_CLI_CONNECTION_CAPABILITIES_PATH,
             params={"connector_id": connector_id},
         )
-        items = self._items(page, key="connectors", parsed=page.parsed.connectors)
+        items = PacificCliReply.page_items(
+            page.raw, page.parsed.connectors, key="connectors"
+        )
         if len(items) != 1:
             raise PacificCliError(
                 f"The server answered {len(items)} rows for {connector_id}"
@@ -104,7 +111,9 @@ class PacificCliConnectorService:
             path=PACIFIC_CLI_CONNECTION_REQUESTS_PATH,
             filters={"limit": PACIFIC_CLI_CONNECTION_REQUESTS_PAGE_SIZE},
         ):
-            yield from self._items(page, key="requests", parsed=page.parsed.requests)
+            yield from PacificCliReply.page_items(
+                page.raw, page.parsed.requests, key="requests"
+            )
 
     def cancel(self, request_id: UUID) -> PacificCliReply[PacificCliConnectionRequest]:
         return self._call(
@@ -134,22 +143,6 @@ class PacificCliConnectorService:
             path=PACIFIC_CLI_CONNECTION_POLICY_PATH,
             json_body=request.model_dump(mode="json"),
         )
-
-    @staticmethod
-    def _items[ItemT: BaseModel](
-        page: PacificCliReply[BaseModel], *, key: str, parsed: list[ItemT]
-    ) -> list[PacificCliReply[ItemT]]:
-        """A page's list under ``key``, each item beside its own body as served."""
-        raw = page.raw
-        bodies = raw.get(key) if isinstance(raw, dict) else None
-        if not isinstance(bodies, list) or len(bodies) != len(parsed):
-            raise PacificCliError(
-                f"The server answered a page whose {key} is not a list"
-            )
-        return [
-            PacificCliReply[ItemT](parsed=item, raw=body)
-            for item, body in zip(parsed, bodies, strict=True)
-        ]
 
     def _pages[PageT: BaseModel](
         self,

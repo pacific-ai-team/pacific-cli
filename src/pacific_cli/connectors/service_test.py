@@ -18,13 +18,11 @@ import httpx
 import pytest
 from pydantic import JsonValue
 
-from pacific_cli.auth.types import PacificCliApiError
+from pacific_cli.auth.types import PacificCliApiError, PacificCliError
 from pacific_cli.connectors.service import PacificCliConnectorService
 from pacific_cli.connectors.types import (
-    PacificCliConnectionCapability,
     PacificCliConnectionPolicyRequestCreate,
     PacificCliConnectionRequestCreate,
-    PacificCliConnector,
     PacificCliConnectorAllowedMode,
     PacificCliConnectorPolicyReplacement,
     PacificCliConnectorPurpose,
@@ -45,7 +43,9 @@ class FakeConnection:
         self.index = index
         self.connected = connected
 
-    def body(self, *, admin: bool) -> dict[str, JsonValue]:
+    def body(
+        self, *, admin: bool, serves_connected: bool = True
+    ) -> dict[str, JsonValue]:
         def capability(purpose: str, reason: str) -> dict[str, JsonValue]:
             if reason == "denied" and admin:
                 reason = "caller_can_allow"
@@ -73,12 +73,15 @@ class FakeConnection:
             for purpose, reason in (("MCP", self.mcp), ("INDEX", self.index))
             if reason is not None
         ]
-        return {
+        body: dict[str, JsonValue] = {
             "connector_id": self.connector_id,
             "display_name": self.connector_id.title(),
             "tools_use_indexing_grant": False,
             "capabilities": capabilities,
         }
+        if serves_connected:
+            body["connected"] = self.connected
+        return body
 
 
 class FakeConnectorsApi:
@@ -103,7 +106,8 @@ class FakeConnectorsApi:
         self.requests: dict[UUID, dict[str, JsonValue]] = {}
         #: False answers a request with no consent links, as when one client covers it.
         self.consent_links = True
-        #: False is a server from before connected_only, which ignores the parameter.
+        #: False is a server from before connected_only: it ignores the parameter
+        #: and serves no ``connected``.
         self.knows_connected_only = True
         self.asked: set[tuple[str, str]] = set()
         self.params: list[dict[str, str]] = []
@@ -167,7 +171,10 @@ class FakeConnectorsApi:
         return httpx.Response(
             200,
             json={
-                "connectors": [c.body(admin=admin) for c in page],
+                "connectors": [
+                    c.body(admin=admin, serves_connected=self.knows_connected_only)
+                    for c in page
+                ],
                 "next_cursor": page[-1].connector_id if more else None,
             },
         )
@@ -278,76 +285,19 @@ def test_connected_only_is_sent_and_narrows_the_list(tmp_path: Path) -> None:
     assert api.params[0]["connected_only"] == "true"
 
 
-def test_connected_only_holds_against_a_server_that_ignores_it(
+def test_connected_only_refuses_a_server_that_does_not_serve_connected(
     tmp_path: Path,
 ) -> None:
-    """A server without ``connected_only`` answers the whole listing; the CLI still narrows it."""
+    """A server without ``connected_only`` answers the whole listing; listing it would mislead."""
     api = FakeConnectorsApi()
     api.knows_connected_only = False
+    service = _service(api, tmp_path, bearer="sk_admin")
 
-    connected = _ids(_service(api, tmp_path, bearer="sk_admin"), connected_only=True)
+    with pytest.raises(PacificCliError) as raised:
+        _ids(service, connected_only=True)
 
-    assert connected == ["gmail"]
-
-
-def test_connected_only_pages_past_unconnected_rows_on_a_server_that_ignores_it(
-    tmp_path: Path,
-) -> None:
-    api = FakeConnectorsApi(page_size=1)
-    api.knows_connected_only = False
-    api.catalog[0].connected = False
-    api.catalog[1].connected = True
-
-    connected = _ids(_service(api, tmp_path, bearer="sk_admin"), connected_only=True)
-
-    assert connected == ["google-drive"]
-    assert [p.get("cursor") for p in api.params] == [
-        None,
-        "gmail",
-        "google-drive",
-        "linear",
-    ]
-
-
-def _capability(
-    purpose: str, *, usable: bool = False, needs_reconnect: bool = False
-) -> PacificCliConnectionCapability:
-    return PacificCliConnectionCapability(
-        purpose=purpose,
-        permitted=True,
-        usable=usable,
-        needs_reconnect=needs_reconnect,
-        permission_reason="allowed",
-    )
-
-
-@pytest.mark.parametrize(
-    ("capabilities", "connected"),
-    [
-        ([_capability("MCP", usable=True)], True),
-        ([_capability("MCP", needs_reconnect=True)], True),
-        ([_capability("MCP"), _capability("INDEX", usable=True)], True),
-        ([_capability("INDEX", needs_reconnect=True)], True),
-        ([_capability("MCP"), _capability("INDEX")], False),
-        ([], False),
-    ],
-    ids=[
-        "mcp-usable",
-        "mcp-reconnect",
-        "index-only",
-        "index-reconnect",
-        "none",
-        "empty",
-    ],
-)
-def test_connected_is_a_usable_or_reconnect_grant_on_any_purpose(
-    capabilities: list[PacificCliConnectionCapability], connected: bool
-) -> None:
-    connector = PacificCliConnector(
-        connector_id="c", display_name="C", capabilities=capabilities
-    )
-
-    assert connector.connected is connected
+    assert "without --connected" in raised.value.message
+    assert _ids(service) == ["gmail", "google-drive", "linear", "sharepoint"]
 
 
 def test_the_listing_follows_next_cursor_to_the_last_page(tmp_path: Path) -> None:
