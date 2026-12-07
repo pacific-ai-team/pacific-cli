@@ -103,7 +103,10 @@ def _print_request(request: PacificCliConnectionRequest) -> None:
         click.echo(f"to connect: {', '.join(request.missing_purposes)}")
 
 
-@click.group("connectors")
+@click.group(
+    "connectors",
+    short_help="List and connect connectors, and ask for or set who may.",
+)
 def connectors_group() -> None:
     """List the connectors you can use, connect one, and ask for or set who may.
 
