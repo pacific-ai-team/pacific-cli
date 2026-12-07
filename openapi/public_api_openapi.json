@@ -5,6 +5,182 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/public/v1/admin/agent-secrets/{name}": {
+      "put": {
+        "tags": [
+          "public-api"
+        ],
+        "operationId": "putAgentSecret",
+        "security": [
+          {
+            "bearer": [
+              "admin:write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentSecretPutRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSecretStored"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Putagentsecret"
+                }
+              }
+            }
+          },
+          "429": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSecretStored"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "public-api"
+        ],
+        "operationId": "removeAgentSecret",
+        "security": [
+          {
+            "bearer": [
+              "admin:write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9_.-]*$",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSecretRemoved"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Removeagentsecret"
+                }
+              }
+            }
+          },
+          "429": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/public/v1/admin/dummy-users": {
       "get": {
         "tags": [
@@ -4130,6 +4306,149 @@
           "subscribers"
         ],
         "title": "AddMonitorSubscribersRequest"
+      },
+      "AgentEgressSecretWrite": {
+        "type": "string",
+        "enum": [
+          "created",
+          "replaced"
+        ],
+        "title": "AgentEgressSecretWrite"
+      },
+      "AgentSecretPutRequest": {
+        "properties": {
+          "header": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header"
+          },
+          "credential_prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential Prefix"
+          },
+          "username": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Username"
+          },
+          "client_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Id"
+          },
+          "token_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Url"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopes",
+            "default": []
+          },
+          "destinations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Destinations"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SecretUseCredentialForm"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "value": {
+            "type": "string",
+            "format": "password",
+            "title": "Value",
+            "writeOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "destinations",
+          "kind",
+          "value"
+        ],
+        "title": "AgentSecretPutRequest"
+      },
+      "AgentSecretRemoved": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "AgentSecretRemoved"
+      },
+      "AgentSecretStored": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "written": {
+            "$ref": "#/components/schemas/AgentEgressSecretWrite"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "written"
+        ],
+        "title": "AgentSecretStored"
       },
       "ApiAuthType": {
         "type": "string",
@@ -10038,7 +10357,8 @@
           "enforced",
           "open_metadata_key_limit",
           "policy_conflict",
-          "dummy_user_limit"
+          "dummy_user_limit",
+          "secret_store_unavailable"
         ],
         "title": "PolicyErrorCode"
       },
@@ -13024,6 +13344,16 @@
           "year"
         ],
         "title": "SchemaEditorValueType"
+      },
+      "SecretUseCredentialForm": {
+        "type": "string",
+        "enum": [
+          "bearer",
+          "header",
+          "basic",
+          "client_credentials"
+        ],
+        "title": "SecretUseCredentialForm"
       },
       "SourceHeldForApproval": {
         "properties": {

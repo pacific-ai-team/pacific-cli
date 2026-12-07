@@ -6,6 +6,7 @@ from pacific_cli.config import PACIFIC_CLI_PUBLIC_API_PREFIX
 
 PACIFIC_CLI_ADMIN_PATH = f"{PACIFIC_CLI_PUBLIC_API_PREFIX}/admin"
 PACIFIC_CLI_DUMMY_USERS_PATH = f"{PACIFIC_CLI_ADMIN_PATH}/dummy-users"
+PACIFIC_CLI_AGENT_SECRETS_PATH = f"{PACIFIC_CLI_ADMIN_PATH}/agent-secrets"
 
 #: What the admin routes ask of a credential. A full-access browser sign-in
 #: holds both; an API key or a scoped sign-in holds them only if it named them.
@@ -33,4 +34,28 @@ PACIFIC_CLI_DUMMY_USER_LIMIT_HINT = (
 )
 PACIFIC_CLI_ADMIN_ROUTES_MISSING_HINT = (
     "This server has no dummy-user routes; it predates them."
+)
+
+#: A stored secret's name, as the server takes one (``SECRET_NAME_PATTERN``):
+#: what a policy spells after ``prn:secret:``. Checked here too because the
+#: name is part of the address the request goes to.
+PACIFIC_CLI_AGENT_SECRET_NAME_PATTERN = r"[a-z0-9][a-z0-9_.-]*"
+PACIFIC_CLI_AGENT_SECRET_NAME_RULE = (
+    "lower-case letters, digits, '.', '_' and '-', starting with a letter or digit"
+)
+#: ``PolicyErrorCode`` when what was sent is not a secret the server can store.
+PACIFIC_CLI_VALIDATION_FAILED = "validation_failed"
+#: ``PolicyErrorCode`` when the deployment cannot store a secret, or did not.
+PACIFIC_CLI_SECRET_STORE_UNAVAILABLE = "secret_store_unavailable"
+PACIFIC_CLI_AGENT_SECRET_FIELDS_HINT = (
+    "Those are fields of the request: form.FORM.FIELD is that form's --FIELD "
+    "option (prefix is --credential-prefix), destinations is --destination, "
+    "scopes is --scope, and value is the secret itself."
+)
+PACIFIC_CLI_AGENT_SECRET_STORE_HINT = (
+    "Nothing was stored or removed. If it keeps happening, whoever runs this "
+    "Pacific deployment has to set it up to store secrets."
+)
+PACIFIC_CLI_AGENT_SECRET_ROUTES_MISSING_HINT = (
+    "This server has no agent-secret routes; it predates them."
 )

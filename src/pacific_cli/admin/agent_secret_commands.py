@@ -1,0 +1,206 @@
+"""``pacific admin agent-secrets``: credentials agents use and never hold."""
+
+from __future__ import annotations
+
+import sys
+from datetime import datetime
+
+import click
+from pydantic import SecretStr
+
+from pacific_cli.admin.agent_secrets import PacificCliAgentSecretService
+from pacific_cli.admin.types import (
+    PacificCliAgentSecretRequest,
+    PacificCliAgentSecretWrite,
+    PacificCliSecretForm,
+)
+from pacific_cli.auth.runtime import PacificCliRuntime
+from pacific_cli.auth.types import PacificCliError
+
+
+@click.group("agent-secrets")
+def agent_secrets_group() -> None:
+    """Credentials your agents use without holding them.
+
+    Store a credential once. A policy names it as prn:secret:NAME, and Pacific
+    attaches it to the requests of an agent run that policy allows, to the
+    addresses you listed and no others. The agent never holds it. Nothing
+    reads a stored value back: not these commands, and not the API.
+    """
+
+
+def _expiry(
+    _ctx: click.Context, _param: click.Parameter, given: str | None
+) -> datetime | None:
+    if given is None:
+        return None
+    try:
+        return datetime.fromisoformat(given)
+    except ValueError:
+        raise click.BadParameter(
+            "write a date or a time, such as 2027-03-01 or 2027-03-01T09:00:00+00:00"
+        ) from None
+
+
+def _value(*, from_stdin: bool) -> SecretStr:
+    """The secret, from a hidden prompt typed twice or from standard input.
+
+    Never an argument or an option: a command line is kept in shell history
+    and shown to every process that lists processes.
+    """
+    if from_stdin:
+        # One trailing newline is the pipe's, not the secret's.
+        given = sys.stdin.read().removesuffix("\n").removesuffix("\r")
+        if "\n" in given or "\r" in given:
+            raise PacificCliError(
+                "Standard input held more than one line, and a secret is one "
+                "line. Nothing was sent."
+            )
+    else:
+        given = click.prompt(
+            "Secret value",
+            hide_input=True,
+            confirmation_prompt="Again, to confirm",
+            err=True,
+        )
+    if not given:
+        raise PacificCliError("No value given. Nothing was sent.")
+    return SecretStr(given)
+
+
+@agent_secrets_group.command("put")
+@click.argument("name")
+@click.option(
+    "--destination",
+    "destinations",
+    multiple=True,
+    required=True,
+    metavar="HOST[:PORT]",
+    help="An address it may be sent to, over https. Repeat for more. It is "
+    "sent nowhere else, whatever a policy allows",
+)
+@click.option(
+    "--form",
+    "kind",
+    type=click.Choice([form.value for form in PacificCliSecretForm]),
+    default=PacificCliSecretForm.BEARER.value,
+    show_default=True,
+    help="How it is attached. bearer: Authorization: Bearer VALUE. header: in "
+    "a header you name. basic: a user name, with VALUE as its password. "
+    "client_credentials: VALUE is an OAuth client secret, exchanged at the "
+    "token endpoint for the access token that is sent",
+)
+@click.option("--header", help="header: the header it is sent in, such as X-Api-Key")
+@click.option(
+    "--credential-prefix",
+    help="header: what goes ahead of the value, such as 'Token '",
+)
+@click.option("--username", help="basic: the user name")
+@click.option("--client-id", help="client_credentials: the client id")
+@click.option("--token-url", help="client_credentials: the token endpoint")
+@click.option(
+    "--scope",
+    "scopes",
+    multiple=True,
+    help="client_credentials: a scope to ask for. Repeat for more",
+)
+@click.option(
+    "--expires-at",
+    metavar="WHEN",
+    callback=_expiry,
+    help="When it stops being usable, such as 2027-03-01 or "
+    "2027-03-01T09:00:00+00:00. With no offset it is read as UTC",
+)
+@click.option(
+    "--value-stdin",
+    is_flag=True,
+    help="Read the value from standard input instead of a prompt",
+)
+@click.option("--json", "as_json", is_flag=True, help="Print JSON")
+@click.pass_obj
+def agent_secrets_put(
+    runtime: PacificCliRuntime,
+    name: str,
+    *,
+    destinations: tuple[str, ...],
+    kind: str,
+    header: str | None,
+    credential_prefix: str | None,
+    username: str | None,
+    client_id: str | None,
+    token_url: str | None,
+    scopes: tuple[str, ...],
+    expires_at: datetime | None,
+    value_stdin: bool,
+    as_json: bool,
+) -> None:
+    """Store a secret (needs admin:write).
+
+    Named NAME: prn:secret:NAME in a policy. You are asked for the value at a
+    hidden prompt, or pass --value-stdin to pipe it in; it is never an
+    argument. One already stored under NAME is replaced, value, form and
+    addresses together, without asking: nothing can look first. Agent runs
+    use a new or replaced secret within about a minute.
+
+    \b
+    pacific admin agent-secrets put crm_key --destination api.crm.example
+    pacific admin agent-secrets put billing --form header --header X-Api-Key \\
+        --destination billing.example:8443
+    pass show crm/client-secret | pacific admin agent-secrets put crm_oauth \\
+        --form client_credentials --client-id pacific-agents \\
+        --token-url https://login.crm.example/oauth/token \\
+        --destination api.crm.example --value-stdin
+    """
+    service = PacificCliAgentSecretService(runtime.client())
+    stored = service.put(
+        name,
+        request=PacificCliAgentSecretRequest(
+            value=_value(from_stdin=value_stdin),
+            kind=PacificCliSecretForm(kind),
+            destinations=list(destinations),
+            header=header,
+            credential_prefix=credential_prefix,
+            username=username,
+            client_id=client_id,
+            token_url=token_url,
+            scopes=list(scopes),
+            expires_at=expires_at,
+        ),
+    )
+    if as_json:
+        click.echo(stored.model_dump_json(indent=2))
+        return
+    verb = (
+        "Stored" if stored.written is PacificCliAgentSecretWrite.CREATED else "Replaced"
+    )
+    click.echo(
+        f"{verb} prn:secret:{stored.name}, to be sent only to "
+        f"{', '.join(destinations)}."
+    )
+
+
+@agent_secrets_group.command("remove")
+@click.argument("name")
+@click.option("--yes", is_flag=True, help="Do not ask before removing it")
+@click.option("--json", "as_json", is_flag=True, help="Print JSON")
+@click.pass_obj
+def agent_secrets_remove(
+    runtime: PacificCliRuntime, name: str, *, yes: bool, as_json: bool
+) -> None:
+    """Remove a stored secret (needs admin:write).
+
+    It is deleted at once and cannot be recovered. Agent runs stop being able
+    to use it within about a minute.
+
+    \b
+    pacific admin agent-secrets remove crm_key
+    """
+    if not yes:
+        click.confirm(
+            f"Remove prn:secret:{name}? It cannot be recovered.", abort=True, err=True
+        )
+    removed = PacificCliAgentSecretService(runtime.client()).remove(name)
+    if as_json:
+        click.echo(removed.model_dump_json(indent=2))
+        return
+    click.echo(f"Removed prn:secret:{removed.name}")

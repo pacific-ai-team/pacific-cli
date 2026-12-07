@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from datetime import datetime
+from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr
 
 
 class PacificCliDummyUser(BaseModel):
@@ -79,3 +80,82 @@ class PacificCliToolRefusalResponse(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     detail: PacificCliToolRefusal = Field(..., description="The refusal")
+
+
+class PacificCliSecretForm(StrEnum):
+    """``SecretUseCredentialForm``: how a stored secret is attached to a request."""
+
+    #: ``Authorization: Bearer VALUE``.
+    BEARER = "bearer"
+    #: VALUE in a header the outside system names.
+    HEADER = "header"
+    #: ``Authorization: Basic``: a user name, and VALUE as its password.
+    BASIC = "basic"
+    #: VALUE is an OAuth client's secret, exchanged for the access token sent.
+    CLIENT_CREDENTIALS = "client_credentials"
+
+
+class PacificCliAgentSecretWrite(StrEnum):
+    """``AgentEgressSecretWrite``: what storing a secret did."""
+
+    CREATED = "created"
+    REPLACED = "replaced"
+
+
+class PacificCliAgentSecretRequest(BaseModel):
+    """``AgentSecretPutRequest``: the server forbids any other field.
+
+    ``value`` is the credential. It is held masked, so printing or dumping this
+    model never shows it; :meth:`body` is the one place it is written out.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    value: SecretStr = Field(..., description="The credential itself")
+    kind: PacificCliSecretForm = Field(..., description="How it is attached")
+    destinations: list[str] = Field(
+        ..., description="Every address it may be sent to: host, or host:port"
+    )
+    header: str | None = Field(None, description="header: the header it is sent in")
+    credential_prefix: str | None = Field(
+        None, description="header: what goes ahead of the value"
+    )
+    username: str | None = Field(None, description="basic: the user name")
+    client_id: str | None = Field(
+        None, description="client_credentials: the client's id"
+    )
+    token_url: str | None = Field(
+        None, description="client_credentials: the token endpoint"
+    )
+    scopes: list[str] = Field(
+        default_factory=list, description="client_credentials: the scopes asked for"
+    )
+    expires_at: datetime | None = Field(
+        None, description="When it lapses; with no offset the server reads it as UTC"
+    )
+
+    def body(self) -> dict[str, JsonValue]:
+        """The request as it is sent: only what was given, and the value itself."""
+        sent = self.model_dump(mode="json", exclude_none=True, exclude={"value"})
+        if not self.scopes:
+            del sent["scopes"]
+        return {**sent, "value": self.value.get_secret_value()}
+
+
+class PacificCliAgentSecretStored(BaseModel):
+    """``AgentSecretStored``: what storing a secret answered. Never its value."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    name: str = Field(..., description="The secret's name: prn:secret:NAME in a policy")
+    written: PacificCliAgentSecretWrite = Field(
+        ..., description="created, or replaced the one stored under that name"
+    )
+
+
+class PacificCliAgentSecretRemoved(BaseModel):
+    """``AgentSecretRemoved``."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    name: str = Field(..., description="The secret that was removed")
