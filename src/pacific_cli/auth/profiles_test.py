@@ -101,6 +101,21 @@ def test_the_built_in_prod_can_be_used_by_name_and_replaced(tmp_path: Path) -> N
     assert profiles.resolve(None).base_url == LOCAL, "a stored prod wins"
 
 
+def test_the_built_in_local_points_at_a_server_on_this_machine(tmp_path: Path) -> None:
+    profiles = _service(tmp_path)
+    assert profiles.resolve(None).name == "prod", "local is offered, never the default"
+
+    profiles.use("local")
+    resolved = profiles.resolve(None)
+    assert (resolved.name, resolved.base_url, resolved.mcp_url) == (
+        "local",
+        LOCAL,
+        "http://localhost:8001",
+    )
+    with pytest.raises(PacificCliError, match="built in"):
+        profiles.remove("local")
+
+
 def test_flag_beats_environment_beats_current(tmp_path: Path) -> None:
     _service(tmp_path).add("local", base_url=LOCAL, make_current=True)
     _service(tmp_path).add("prod", base_url=PROD, make_current=False)

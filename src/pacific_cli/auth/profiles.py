@@ -22,13 +22,13 @@ from filelock import FileLock, Timeout
 from pydantic import BaseModel, ValidationError
 
 from pacific_cli.auth.config import (
+    PACIFIC_CLI_BUILT_IN_PROFILES,
     PACIFIC_CLI_CONFIG_DIR_MODE,
     PACIFIC_CLI_CONFIG_FILE_MODE,
     PACIFIC_CLI_CONFIG_FILE_NAME,
     PACIFIC_CLI_CREDENTIALS_FILE_MODE,
     PACIFIC_CLI_CREDENTIALS_FILE_NAME,
     PACIFIC_CLI_CREDENTIALS_LOCK_FILE_NAME,
-    PACIFIC_CLI_DEFAULT_PROFILE,
     PACIFIC_CLI_DEFAULT_PROFILE_NAME,
     PacificCliEnvironment,
     PacificCliSettings,
@@ -77,11 +77,8 @@ class PacificCliProfileService:
         )
 
     def profiles(self) -> dict[PacificCliProfileName, PacificCliProfile]:
-        """Every profile a command can run as: the stored ones, over the built-in default."""
-        return {
-            PACIFIC_CLI_DEFAULT_PROFILE_NAME: PACIFIC_CLI_DEFAULT_PROFILE,
-            **self.config().profiles,
-        }
+        """Every profile a command can run as: the stored ones, over the built-ins."""
+        return {**PACIFIC_CLI_BUILT_IN_PROFILES.root, **self.config().profiles}
 
     def current(self) -> PacificCliProfileName:
         """The profile used when none is named: the stored choice, else the built-in default."""
@@ -118,7 +115,7 @@ class PacificCliProfileService:
             and previous is not None
             and (name in config.profiles or previous.base_url == profile.base_url)
         ):
-            # The built-in prod's MCP endpoint belongs to its server, so it
+            # A built-in's MCP endpoint belongs to its server, so it
             # carries over only while the replacement keeps that server.
             profile = profile.model_copy(update={"mcp_url": previous.mcp_url})
         if previous is not None and previous.base_url != profile.base_url:
@@ -137,7 +134,7 @@ class PacificCliProfileService:
         """Raise unless ``name`` is a stored profile, before anything is signed out or removed."""
         if name in self.config().profiles:
             return
-        if name == PACIFIC_CLI_DEFAULT_PROFILE_NAME:
+        if name in PACIFIC_CLI_BUILT_IN_PROFILES.root:
             raise PacificCliError(
                 f"{name} is built in and cannot be removed; use "
                 f"`pacific -p {name} logout` to sign out of it"

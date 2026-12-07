@@ -62,3 +62,13 @@ def test_the_root_help_lists_the_short_verbs_and_no_old_group() -> None:
         "whoami",
     ]
     assert "documents" in pacific_cli.commands, "still runs, only hidden"
+
+
+def test_the_root_help_says_what_pacific_is_for_then_lists_every_command() -> None:
+    shown = CliRunner().invoke(pacific_cli, ["--help"], prog_name="pacific").output
+    description = shown.split("Options:")[0].split("\n\n", 1)[1]
+    assert " ".join(description.split()) == (
+        "Use Pacific to manage access and context for your team and their AI "
+        "agents from the command line."
+    ), "one sentence, no examples"
+    assert "..." not in shown.split("Commands:")[1], "no command's summary is cut off"

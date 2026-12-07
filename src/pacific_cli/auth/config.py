@@ -12,6 +12,7 @@ from pacific_cli.auth.types import (
     PacificCliBaseUrl,
     PacificCliProfile,
     PacificCliProfileName,
+    PacificCliProfiles,
 )
 
 PACIFIC_CLI_CONFIG_DIR_NAME = "pacific"
@@ -27,11 +28,21 @@ PACIFIC_CLI_CONFIG_FILE_MODE = 0o600
 PACIFIC_CLI_CONFIG_DIR_MODE = 0o700
 
 #: Pacific's cloud: the profile a command runs as when nothing else chooses one,
-#: so a new install can sign in without adding a profile first. A stored profile
-#: of the same name replaces it.
+#: so a new install can sign in without adding a profile first.
 PACIFIC_CLI_DEFAULT_PROFILE_NAME = "prod"
-PACIFIC_CLI_DEFAULT_PROFILE = PacificCliProfile(
-    base_url="https://api.pacific.app", mcp_url="https://mcp.pacific.app"
+#: A pacific-server on this machine, at the ports ``make run-all`` serves.
+PACIFIC_CLI_LOCAL_PROFILE_NAME = "local"
+#: The profiles every install has without adding one. A stored profile of the
+#: same name replaces its built-in.
+PACIFIC_CLI_BUILT_IN_PROFILES = PacificCliProfiles(
+    {
+        PACIFIC_CLI_DEFAULT_PROFILE_NAME: PacificCliProfile(
+            base_url="https://api.pacific.app", mcp_url="https://mcp.pacific.app"
+        ),
+        PACIFIC_CLI_LOCAL_PROFILE_NAME: PacificCliProfile(
+            base_url="http://localhost:5001", mcp_url="http://localhost:8001"
+        ),
+    }
 )
 
 #: RFC 8252 loopback redirect. An IP literal rather than ``localhost``, which a
@@ -60,23 +71,11 @@ PACIFIC_CLI_OAUTH_TOKEN_ENDPOINT_AUTH_METHOD = "none"
 PACIFIC_CLI_OAUTH_STATE_ENTROPY_BYTES = 32
 PACIFIC_CLI_OAUTH_INVALID_GRANT = "invalid_grant"
 
-#: The root command's help; ``\b`` keeps click from rewrapping the examples.
-PACIFIC_CLI_HELP = """Upload documents, write access policies, and attach them to people and
-agents on Pacific.
-
-Commands run against Pacific's cloud (https://api.pacific.app) until you pick
-another server with `pacific profile`.
-
-\b
-pacific login
-pacific try
-pacific upload deck.pdf --wait
-pacific search "board budget"
-pacific policy apply -f board-readers.yaml
-pacific policy attach board-readers user alice@acme.com
-pacific keys create -s documents:write --name "CI deploy" --expires 90d
-pacific profile add local --base-url http://localhost:5001 --use
-"""
+#: The root command's help: what the CLI is for. Click lists the commands under it.
+PACIFIC_CLI_HELP = (
+    "Use Pacific to manage access and context for your team and their AI agents "
+    "from the command line."
+)
 
 
 class PacificCliSettings(BaseSettings):
