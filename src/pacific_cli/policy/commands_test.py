@@ -1,8 +1,8 @@
-"""``pacific policy simulate``, ``access`` and ``calls``.
+"""``pacific policy simulate``, ``policy enforcement``, ``access`` and ``calls``.
 
 ``simulate`` against a fake Policy API (what an administrator reads before
 applying a change); ``access`` and ``calls`` against the server's recorded
-replies.
+replies; ``policy enforcement`` against the recorded access of the caller.
 """
 
 import json
@@ -21,6 +21,7 @@ from pacific_cli.auth.types import PacificCliApiKeyCredential
 from pacific_cli.policy.commands import access_command, activity_command, policy_group
 from pacific_cli.policy.service_test import (
     CALLS,
+    COVERAGE,
     EFFECTIVE_ACCESS,
     NO_CALLS,
     RESTRICT,
@@ -308,3 +309,119 @@ def test_calls_print_a_row_of_an_unknown_kind_by_its_common_fields(
 
     assert result.exit_code == 0, result.output
     assert "blocked  agent clerk  (approval)" in result.output
+
+
+class _Organization:
+    """The two routes ``policy enforcement`` reads, for one organization's modes."""
+
+    def __init__(self, *, tool_calls: bool, documents: bool | None) -> None:
+        self.asked: list[str] = []
+        self._access = json.loads(EFFECTIVE_ACCESS[("user", ME)].content) | {
+            "enforced": tool_calls
+        }
+        #: The server works the coverage out on the caller's record itself, and
+        #: leaves the copy inside ``policies`` at its default.
+        self._me: dict[str, object] = {
+            "policies": {"items": [], "enforcement_scope": COVERAGE}
+        }
+        if documents is not None:
+            self._me["enforcement_scope"] = COVERAGE | {
+                "surfaces": ["tool_calls", *(["documents"] if documents else [])],
+                "document_statements_enforced": documents,
+            }
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.asked.append(request.url.path)
+        if request.url.path == "/public/v1/policy/principals/me":
+            return httpx.Response(
+                200,
+                json={
+                    "principal": {
+                        "kind": "user",
+                        "id": ME,
+                        "prn": f"prn:user:{ME}",
+                        "name": "Ada",
+                        "email": "ada@acme.com",
+                    },
+                    "is_admin": True,
+                    "groups": [],
+                    **self._me,
+                },
+            )
+        if request.url.path.endswith("/effective-access"):
+            return httpx.Response(200, json=self._access)
+        return httpx.Response(404, json={"detail": "Not Found"})
+
+
+def _policy(tmp_path: Path, organization: _Organization, *args: str) -> Result:
+    runtime = PacificCliRuntime(
+        PacificCliSettings(config_dir=tmp_path),
+        environment=PacificCliEnvironment(profile=None, api_key=None, base_url=None),
+        http=httpx.Client(transport=httpx.MockTransport(organization.handle)),
+        requested_profile=None,
+    )
+    runtime.profiles.add("prod", base_url=BASE, make_current=True)
+    runtime.profiles.save_credential(
+        "prod", credential=PacificCliApiKeyCredential(api_key=SecretStr("sk_live_x"))
+    )
+    return CliRunner().invoke(policy_group, list(args), obj=runtime)
+
+
+def test_enforcement_answers_from_the_callers_own_access(tmp_path: Path) -> None:
+    organization = _Organization(tool_calls=True, documents=False)
+
+    result = _policy(tmp_path, organization, "enforcement")
+
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [
+        "tool calls: enforced",
+        "documents: not enforced (document statements are not applied to reads)",
+    ]
+    assert organization.asked == [
+        "/public/v1/policy/principals/me",
+        f"/public/v1/policy/principals/user/{ME}/effective-access",
+    ]
+
+
+def test_enforcement_says_when_tool_calls_are_not_enforced(tmp_path: Path) -> None:
+    result = _policy(
+        tmp_path, _Organization(tool_calls=False, documents=True), "enforcement"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.output.splitlines() == [
+        "tool calls: not enforced (each decision is what the policies would answer)",
+        "documents: enforced",
+    ]
+
+
+def test_enforcement_does_not_guess_documents_the_server_left_out(
+    tmp_path: Path,
+) -> None:
+    result = _policy(
+        tmp_path, _Organization(tool_calls=True, documents=None), "enforcement"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "documents: the server did not say" in result.output
+    assert "documents: not enforced" not in result.output
+
+
+def test_enforcement_json_is_one_boolean_per_surface(tmp_path: Path) -> None:
+    result = _policy(
+        tmp_path,
+        _Organization(tool_calls=False, documents=None),
+        "enforcement",
+        "--json",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == {"tool_calls": False, "documents": None}
+
+
+def test_me_reports_the_coverage_the_server_worked_out(tmp_path: Path) -> None:
+    result = _policy(tmp_path, _Organization(tool_calls=True, documents=True), "me")
+
+    assert result.exit_code == 0, result.output
+    assert "Applied now to: tool_calls, documents" in result.output
+    assert "Document statements are not applied" not in result.output

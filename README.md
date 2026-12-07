@@ -127,6 +127,7 @@ pacific policy attach board-readers group "Investment Committee"
 pacific policy attached user alice@acme.com
 pacific policy detach board-readers user alice@acme.com
 pacific policy me
+pacific policy enforcement                             # whether your organization enforces tool calls and documents now
 pacific policy simulate --as alice@acme.com                          # what she can search now
 pacific policy simulate --as alice@acme.com --candidate restrict.yaml # and after a change
 pacific access agent research_bot                      # each connector's tools, and what the policies answer
@@ -158,6 +159,13 @@ or is refused, and the statements that decided. A member asks about themselves
 and the agents they may act as; an administrator about anyone. When the
 organization does not enforce tool-call policies yet, it says so and each
 decision is what the policies would answer.
+
+`policy enforcement` answers that question on its own, for the organization
+you are signed in to: one line for tool calls and one for documents, each
+`enforced` or `not enforced`. `--json` prints the two as booleans. The
+`Applied now to:` line that `me`, `attach` and `attached` print names the
+surfaces policies can apply to; it lists tool calls for every organization, so
+read `policy enforcement` to know whether yours enforces them.
 
 `activity` prints the organization's recent tool calls and API calls, newest
 first, one per line: when, how it ended, who, what was called, and what decided

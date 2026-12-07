@@ -23,6 +23,7 @@ from pacific_cli.policy.types import (
     PacificCliCallRecord,
     PacificCliDocumentAction,
     PacificCliEffectiveAccess,
+    PacificCliEnforcement,
     PacificCliEnforcementScope,
     PacificCliPolicyKind,
     PacificCliPolicyName,
@@ -70,7 +71,6 @@ def _print_attachments(attachments: PacificCliAttachmentList) -> None:
         Console().print(table)
     else:
         click.echo("policies: none attached")
-    _print_coverage(attachments.enforcement_scope)
 
 
 def _why(tool: PacificCliToolAccess) -> str:
@@ -177,6 +177,41 @@ def policy_me(runtime: PacificCliRuntime) -> None:
     click.echo(f"admin: {'yes' if me.is_admin else 'no'}")
     click.echo(f"groups: {', '.join(group.name for group in me.groups) or '-'}")
     _print_attachments(me.policies)
+    _print_coverage(me.enforcement_scope)
+
+
+def _print_enforcement(enforcement: PacificCliEnforcement) -> None:
+    if enforcement.tool_calls:
+        click.echo("tool calls: enforced")
+    else:
+        click.echo(
+            "tool calls: not enforced (each decision is what the policies would answer)"
+        )
+    match enforcement.documents:
+        case True:
+            click.echo("documents: enforced")
+        case False:
+            click.echo(
+                "documents: not enforced (document statements are not applied to reads)"
+            )
+        case None:
+            click.echo("documents: the server did not say")
+
+
+@policy_group.command("enforcement")
+@click.option("--json", "as_json", is_flag=True, help="Print JSON")
+@click.pass_obj
+def policy_enforcement(runtime: PacificCliRuntime, as_json: bool) -> None:
+    """Whether your organization enforces policies now.
+
+    One answer for tool calls and one for documents, for the organization you
+    are signed in to.
+    """
+    enforcement = PacificCliPolicyService(runtime.client()).enforcement()
+    if as_json:
+        click.echo(enforcement.model_dump_json(indent=2))
+        return
+    _print_enforcement(enforcement)
 
 
 @policy_group.command("ls")
@@ -425,11 +460,11 @@ def policy_attached(
     """
     service = PacificCliPolicyService(runtime.client())
     kind = PacificCliPrincipalKind(principal_kind)
-    _print_attachments(
-        service.attached(
-            kind, principal_id=service.principal_id(kind, reference=principal)
-        )
+    attached = service.attached(
+        kind, principal_id=service.principal_id(kind, reference=principal)
     )
+    _print_attachments(attached)
+    _print_coverage(attached.enforcement_scope)
 
 
 def _call_row(record: PacificCliCallRecord) -> list[str]:
