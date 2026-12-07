@@ -49,7 +49,12 @@ class PacificCliConnectorService:
     def connectors(
         self, *, connected_only: bool
     ) -> Iterator[PacificCliReply[PacificCliConnector]]:
-        """Every connector the caller's listing holds, each with its body as served."""
+        """Every connector the caller's listing holds, each with its body as served.
+
+        ``connected_only`` is also applied here: a server older than the
+        parameter ignores it and serves the whole listing, and ``--connected``
+        must not then show connectors the caller never connected.
+        """
         filters: dict[str, str | int | bool] = {
             "limit": PACIFIC_CLI_CONNECTORS_PAGE_SIZE
         }
@@ -60,9 +65,11 @@ class PacificCliConnectorService:
             path=PACIFIC_CLI_CONNECTION_CAPABILITIES_PATH,
             filters=filters,
         ):
-            yield from self._items(
+            for item in self._items(
                 page, key="connectors", parsed=page.parsed.connectors
-            )
+            ):
+                if not connected_only or item.parsed.connected:
+                    yield item
 
     def connector(self, connector_id: str) -> PacificCliReply[PacificCliConnector]:
         """One connector, by slug, whether or not the caller's listing holds it."""

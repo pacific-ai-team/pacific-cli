@@ -101,6 +101,8 @@ class FakeConnectorsApi:
         self.requests: dict[UUID, dict[str, JsonValue]] = {}
         #: False answers a request with no consent links, as when one client covers it.
         self.consent_links = True
+        #: False is a server from before connected_only, which ignores the parameter.
+        self.knows_connected_only = True
         self.asked: set[tuple[str, str]] = set()
         self.params: list[dict[str, str]] = []
         self.bodies: list[JsonValue] = []
@@ -153,7 +155,7 @@ class FakeConnectorsApi:
             rows = [c for c in self.catalog if c.connector_id == params["connector_id"]]
         else:
             rows = [c for c in self.catalog if admin or c.mcp == "allowed"]
-            if params.get("connected_only") == "true":
+            if self.knows_connected_only and params.get("connected_only") == "true":
                 rows = [c for c in rows if c.connected]
             after = params.get("cursor")
             if after is not None:
@@ -272,6 +274,18 @@ def test_connected_only_is_sent_and_narrows_the_list(tmp_path: Path) -> None:
 
     assert connected == ["gmail"]
     assert api.params[0]["connected_only"] == "true"
+
+
+def test_connected_only_holds_against_a_server_that_ignores_it(
+    tmp_path: Path,
+) -> None:
+    """A server without ``connected_only`` answers the whole listing; the CLI still narrows it."""
+    api = FakeConnectorsApi()
+    api.knows_connected_only = False
+
+    connected = _ids(_service(api, tmp_path, bearer="sk_admin"), connected_only=True)
+
+    assert connected == ["gmail"]
 
 
 def test_the_listing_follows_next_cursor_to_the_last_page(tmp_path: Path) -> None:
