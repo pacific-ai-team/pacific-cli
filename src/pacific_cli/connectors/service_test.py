@@ -21,8 +21,10 @@ from pydantic import JsonValue
 from pacific_cli.auth.types import PacificCliApiError
 from pacific_cli.connectors.service import PacificCliConnectorService
 from pacific_cli.connectors.types import (
+    PacificCliConnectionCapability,
     PacificCliConnectionPolicyRequestCreate,
     PacificCliConnectionRequestCreate,
+    PacificCliConnector,
     PacificCliConnectorAllowedMode,
     PacificCliConnectorPolicyReplacement,
     PacificCliConnectorPurpose,
@@ -286,6 +288,66 @@ def test_connected_only_holds_against_a_server_that_ignores_it(
     connected = _ids(_service(api, tmp_path, bearer="sk_admin"), connected_only=True)
 
     assert connected == ["gmail"]
+
+
+def test_connected_only_pages_past_unconnected_rows_on_a_server_that_ignores_it(
+    tmp_path: Path,
+) -> None:
+    api = FakeConnectorsApi(page_size=1)
+    api.knows_connected_only = False
+    api.catalog[0].connected = False
+    api.catalog[1].connected = True
+
+    connected = _ids(_service(api, tmp_path, bearer="sk_admin"), connected_only=True)
+
+    assert connected == ["google-drive"]
+    assert [p.get("cursor") for p in api.params] == [
+        None,
+        "gmail",
+        "google-drive",
+        "linear",
+    ]
+
+
+def _capability(
+    purpose: str, *, usable: bool = False, needs_reconnect: bool = False
+) -> PacificCliConnectionCapability:
+    return PacificCliConnectionCapability(
+        purpose=purpose,
+        permitted=True,
+        usable=usable,
+        needs_reconnect=needs_reconnect,
+        permission_reason="allowed",
+    )
+
+
+@pytest.mark.parametrize(
+    ("capabilities", "connected"),
+    [
+        ([_capability("MCP", usable=True)], True),
+        ([_capability("MCP", needs_reconnect=True)], True),
+        ([_capability("MCP"), _capability("INDEX", usable=True)], True),
+        ([_capability("INDEX", needs_reconnect=True)], True),
+        ([_capability("MCP"), _capability("INDEX")], False),
+        ([], False),
+    ],
+    ids=[
+        "mcp-usable",
+        "mcp-reconnect",
+        "index-only",
+        "index-reconnect",
+        "none",
+        "empty",
+    ],
+)
+def test_connected_is_a_usable_or_reconnect_grant_on_any_purpose(
+    capabilities: list[PacificCliConnectionCapability], connected: bool
+) -> None:
+    connector = PacificCliConnector(
+        connector_id="c", display_name="C", capabilities=capabilities
+    )
+
+    assert connector.connected is connected
 
 
 def test_the_listing_follows_next_cursor_to_the_last_page(tmp_path: Path) -> None:
