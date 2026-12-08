@@ -9,6 +9,7 @@ import click
 from rich.console import Console
 from rich.table import Column, Table
 
+from pacific_cli.admin.agent_secret_commands import agent_secrets_group
 from pacific_cli.admin.service import PacificCliDummyUserService
 from pacific_cli.auth.runtime import PacificCliRuntime
 
@@ -152,3 +153,6 @@ def dummy_users_remove(
         click.echo("No dummy users to remove.")
     for user_id in removed:
         click.echo(f"Removed {user_id}")
+
+
+admin_group.add_command(agent_secrets_group)

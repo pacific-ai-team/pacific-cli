@@ -27,14 +27,22 @@ from pydantic import BaseModel, JsonValue
 from pacific_cli.admin.config import (
     PACIFIC_CLI_ADMIN_READ_SCOPE,
     PACIFIC_CLI_ADMIN_WRITE_SCOPE,
+    PACIFIC_CLI_AGENT_SECRET_NAME_PATTERN,
     PACIFIC_CLI_DUMMY_USER_LIMIT,
     PACIFIC_CLI_INSUFFICIENT_SCOPE,
+    PACIFIC_CLI_SECRET_STORE_UNAVAILABLE,
+    PACIFIC_CLI_VALIDATION_FAILED,
 )
 from pacific_cli.admin.types import (
+    PacificCliAgentSecretRemoved,
+    PacificCliAgentSecretRequest,
+    PacificCliAgentSecretStored,
+    PacificCliAgentSecretWrite,
     PacificCliDummyUser,
     PacificCliDummyUserList,
     PacificCliDummyUserRequest,
     PacificCliDummyUsersRemoved,
+    PacificCliSecretForm,
     PacificCliToolRefusalResponse,
 )
 from pacific_cli.auth.types import PacificCliProbeEnvelope
@@ -171,6 +179,9 @@ DUMMY_USER_ROUTES = [
     ("delete", DUMMY_USERS),
     ("delete", DUMMY_USER),
 ]
+AGENT_SECRET = "/public/v1/admin/agent-secrets/{name}"
+#: Both agent-secret routes, each of which answers a refusal in the policy error body.
+AGENT_SECRET_ROUTES = [("put", AGENT_SECRET), ("delete", AGENT_SECRET)]
 SCHEMAS = "/public/v1/entity-schemas"
 SCHEMA = "/public/v1/entity-schemas/{schema_id}"
 SCHEMA_HISTORY = "/public/v1/entity-schemas/{schema_id}/history"
@@ -265,6 +276,21 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
         (method, path, "403", PacificCliToolRefusalResponse)
         for method, path in DUMMY_USER_ROUTES
     ],
+    # 201 when nothing was stored under the name, 200 when one was replaced.
+    ("put", AGENT_SECRET, "201", PacificCliAgentSecretStored),
+    ("put", AGENT_SECRET, "200", PacificCliAgentSecretStored),
+    ("delete", AGENT_SECRET, "200", PacificCliAgentSecretRemoved),
+    # 422: not a secret the server can use. 503: it cannot store one.
+    *[
+        (method, path, status, PacificCliPolicyErrorBody)
+        for method, path in AGENT_SECRET_ROUTES
+        for status in ("403", "422", "503")
+    ],
+    ("delete", AGENT_SECRET, "404", PacificCliPolicyErrorBody),
+    *[
+        (method, path, "403", PacificCliToolRefusalResponse)
+        for method, path in AGENT_SECRET_ROUTES
+    ],
     ("get", SCHEMAS, "200", PacificCliEntitySchemasPage),
     ("post", SCHEMAS, "200", PacificCliEntitySchemaReceipt),
     ("get", SCHEMA, "200", PacificCliEntitySchema),
@@ -321,6 +347,7 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
 REQUESTS: list[tuple[str, str, type[BaseModel]]] = [
     ("post", KEYS, PacificCliApiKeyRequest),
     ("post", DUMMY_USERS, PacificCliDummyUserRequest),
+    ("put", AGENT_SECRET, PacificCliAgentSecretRequest),
     ("post", "/public/v1/search/content", PacificCliSearchRequest),
     ("post", SIMULATE, PacificCliSimulateRequest),
     ("post", SCHEMAS, PacificCliEntitySchemaWrite),
@@ -360,6 +387,8 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
     (PacificCliMonitorSeverity, "MonitorSeverity"),
     (PacificCliConnectorPurpose, "ConnectorPurpose"),
     (PacificCliConnectorAllowedMode, "ConnectorAllowedMode"),
+    (PacificCliSecretForm, "SecretUseCredentialForm"),
+    (PacificCliAgentSecretWrite, "AgentEgressSecretWrite"),
 ]
 
 #: Single values the CLI names or branches on, each with the server enum that
@@ -379,6 +408,8 @@ MEMBERS: list[tuple[str, str]] = [
     (PACIFIC_CLI_CONNECTION_DENIED, "ConnectionPermission"),
     (PACIFIC_CLI_INSUFFICIENT_SCOPE, "ToolCallRefusalReason"),
     (PACIFIC_CLI_DUMMY_USER_LIMIT, "PolicyErrorCode"),
+    (PACIFIC_CLI_VALIDATION_FAILED, "PolicyErrorCode"),
+    (PACIFIC_CLI_SECRET_STORE_UNAVAILABLE, "PolicyErrorCode"),
     (PACIFIC_CLI_POLICY_VERSION_CONFLICT, "PolicyErrorCode"),
     (PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED, "PolicyValidationCode"),
 ]
@@ -655,6 +686,23 @@ def _limit_options(parameter: JsonValue) -> list[dict[str, JsonValue]]:
     options = schema.get("anyOf", [schema])
     assert isinstance(options, list)
     return [option for option in options if isinstance(option, dict)]
+
+
+@pytest.mark.parametrize(("method", "path"), AGENT_SECRET_ROUTES)
+def test_the_secret_name_the_cli_checks_is_the_one_the_route_takes(
+    method: str, path: str
+) -> None:
+    parameters = _operation(method, path).get("parameters") or []
+    assert isinstance(parameters, list)
+    schemas = [
+        parameter["schema"]
+        for parameter in parameters
+        if isinstance(parameter, dict)
+        and (parameter.get("in"), parameter.get("name")) == ("path", "name")
+    ]
+    assert [
+        schema.get("pattern") for schema in schemas if isinstance(schema, dict)
+    ] == [f"^{PACIFIC_CLI_AGENT_SECRET_NAME_PATTERN}$"]
 
 
 def test_each_call_record_kind_is_the_one_the_server_maps_to_its_schema() -> None:

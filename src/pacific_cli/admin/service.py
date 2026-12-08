@@ -16,7 +16,6 @@ from http import HTTPMethod
 from uuid import UUID
 
 import httpx
-from pydantic import JsonValue, ValidationError
 
 from pacific_cli.admin.config import (
     PACIFIC_CLI_ADMIN_ROUTES_MISSING_HINT,
@@ -26,19 +25,17 @@ from pacific_cli.admin.config import (
     PACIFIC_CLI_DUMMY_USER_LIMIT,
     PACIFIC_CLI_DUMMY_USER_LIMIT_HINT,
     PACIFIC_CLI_DUMMY_USERS_PATH,
-    PACIFIC_CLI_INSUFFICIENT_SCOPE,
 )
+from pacific_cli.admin.routes import PacificCliAdminRoutes
 from pacific_cli.admin.types import (
     PacificCliDummyUser,
     PacificCliDummyUserCreated,
     PacificCliDummyUserList,
     PacificCliDummyUserRequest,
     PacificCliDummyUsersRemoved,
-    PacificCliToolRefusalResponse,
 )
 from pacific_cli.auth.client import PacificCliApiClient
-from pacific_cli.auth.types import PacificCliApiError, PacificCliError
-from pacific_cli.policy.types import PacificCliPolicyErrorBody
+from pacific_cli.auth.types import PacificCliError
 
 #: Trimmed from both ends of a derived local part; the server wants it to start
 #: with a letter or digit.
@@ -49,7 +46,11 @@ class PacificCliDummyUserService:
     """Create, list and remove the organization's dummy users."""
 
     def __init__(self, client: PacificCliApiClient) -> None:
-        self._client = client
+        self._routes = PacificCliAdminRoutes(
+            client,
+            missing_hint=PACIFIC_CLI_ADMIN_ROUTES_MISSING_HINT,
+            hints={PACIFIC_CLI_DUMMY_USER_LIMIT: PACIFIC_CLI_DUMMY_USER_LIMIT_HINT},
+        )
 
     def create(
         self, *, name: str, email_local_part: str | None
@@ -64,7 +65,7 @@ class PacificCliDummyUserService:
         request = PacificCliDummyUserRequest(
             name=name, email_local_part=email_local_part or self.local_part_for(name)
         )
-        response = self._send(
+        response = self._routes.send(
             HTTPMethod.POST,
             path=PACIFIC_CLI_DUMMY_USERS_PATH,
             json_body=request.model_dump(mode="json"),
@@ -76,19 +77,21 @@ class PacificCliDummyUserService:
 
     def list_dummies(self) -> PacificCliDummyUserList:
         return PacificCliDummyUserList.model_validate_json(
-            self._send(HTTPMethod.GET, path=PACIFIC_CLI_DUMMY_USERS_PATH).content
+            self._routes.send(HTTPMethod.GET, path=PACIFIC_CLI_DUMMY_USERS_PATH).content
         )
 
     def remove(self, user_id: UUID) -> PacificCliDummyUsersRemoved:
         return PacificCliDummyUsersRemoved.model_validate_json(
-            self._send(
+            self._routes.send(
                 HTTPMethod.DELETE, path=f"{PACIFIC_CLI_DUMMY_USERS_PATH}/{user_id}"
             ).content
         )
 
     def remove_all(self) -> PacificCliDummyUsersRemoved:
         return PacificCliDummyUsersRemoved.model_validate_json(
-            self._send(HTTPMethod.DELETE, path=PACIFIC_CLI_DUMMY_USERS_PATH).content
+            self._routes.send(
+                HTTPMethod.DELETE, path=PACIFIC_CLI_DUMMY_USERS_PATH
+            ).content
         )
 
     def dummy_ids(self, references: Sequence[str]) -> list[UUID]:
@@ -141,51 +144,3 @@ class PacificCliDummyUserService:
                 "--email test-analyst"
             )
         return derived
-
-    def _send(
-        self, method: HTTPMethod, *, path: str, json_body: JsonValue | None = None
-    ) -> httpx.Response:
-        try:
-            return self._client.request(method, path=path, json_body=json_body)
-        except PacificCliApiError as exc:
-            raise self._refusal(exc) from exc
-
-    @staticmethod
-    def _refusal(exc: PacificCliApiError) -> PacificCliApiError:
-        """The refusal in the admin routes' terms: their error code, or the scope the credential lacks."""
-        try:
-            body = PacificCliPolicyErrorBody.model_validate_json(exc.body)
-        except ValidationError:
-            pass
-        else:
-            lines = [f"{exc.status_code} {body.error}: {body.message}"]
-            if body.error == PACIFIC_CLI_DUMMY_USER_LIMIT:
-                lines.append(f"  {PACIFIC_CLI_DUMMY_USER_LIMIT_HINT}")
-            return PacificCliApiError(
-                "\n".join(lines), status_code=exc.status_code, body=exc.body
-            )
-        try:
-            refusal = PacificCliToolRefusalResponse.model_validate_json(exc.body).detail
-        except ValidationError:
-            if exc.status_code != httpx.codes.NOT_FOUND:
-                return exc
-            return PacificCliApiError(
-                f"{exc.message}\n{PACIFIC_CLI_ADMIN_ROUTES_MISSING_HINT}",
-                status_code=exc.status_code,
-                body=exc.body,
-            )
-        head = f"{exc.status_code} {refusal.reason}"
-        lines = [f"{head}: {refusal.message}" if refusal.message else head]
-        if (
-            refusal.reason == PACIFIC_CLI_INSUFFICIENT_SCOPE
-            and refusal.required is not None
-        ):
-            lines.append(
-                f"  This credential does not hold {refusal.required}. A full-access "
-                "browser sign-in does (`pacific login`), as does "
-                f"`pacific login --scope {refusal.required}` or a key made with "
-                f"`pacific keys create -s {refusal.required}`."
-            )
-        return PacificCliApiError(
-            "\n".join(lines), status_code=exc.status_code, body=exc.body
-        )

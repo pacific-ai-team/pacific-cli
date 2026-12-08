@@ -23,6 +23,7 @@ REF_PREFIX = "#/components/schemas/"
 PROSE_KEYS = frozenset({"description", "summary"})
 #: Every route the CLI calls.
 PATHS = (
+    "/public/v1/admin/agent-secrets/{name}",
     "/public/v1/admin/dummy-users",
     "/public/v1/admin/dummy-users/{user_id}",
     "/public/v1/connections/capabilities",

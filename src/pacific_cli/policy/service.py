@@ -42,6 +42,8 @@ from pacific_cli.policy.types import (
     PacificCliDeleted,
     PacificCliDetached,
     PacificCliDocumentAction,
+    PacificCliEffectiveAccess,
+    PacificCliEnforcement,
     PacificCliPolicyErrorBody,
     PacificCliPolicyKind,
     PacificCliPolicyMe,
@@ -301,6 +303,28 @@ class PacificCliPolicyService:
         """What a person, or an agent you may act as, can do with each connector's tools, as the server answers it."""
         base = self._principal_path(kind.principal, principal_id=principal_id)
         return self._get_json(f"{base}/{PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT}")
+
+    def enforcement(self) -> PacificCliEnforcement:
+        """What the caller's organization applies now.
+
+        Tool calls come from the caller's own effective access, the answer that
+        carries the organization's tool-call mode; documents from the coverage
+        the server reports on the caller's own record.
+        """
+        me = self.me()
+        own = self._principal_path(
+            PacificCliPrincipalKind.USER, principal_id=me.principal.id
+        )
+        access = self._call(
+            PacificCliEffectiveAccess,
+            method=HTTPMethod.GET,
+            path=f"{own}/{PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT}",
+        )
+        scope = me.enforcement_scope
+        return PacificCliEnforcement(
+            tool_calls=access.enforced,
+            documents=None if scope is None else scope.document_statements_enforced,
+        )
 
     def calls(self, query: PacificCliCallQuery) -> JsonValue:
         """One page of the organization's call history, as the server answers it."""

@@ -229,6 +229,11 @@ class PacificCliPolicyMe(BaseModel):
     is_admin: bool = Field(..., description="Whether they administer the organization")
     groups: list[PacificCliPrincipal] = Field(..., description="Their directory groups")
     policies: PacificCliAttachmentList = Field(..., description="What applies to them")
+    #: The server works this one out from the organization's modes. The copy
+    #: inside ``policies`` is left at its default on this route.
+    enforcement_scope: PacificCliEnforcementScope | None = Field(
+        None, description="What the organization applies now"
+    )
 
 
 class PacificCliPolicyIssue(BaseModel):
@@ -436,6 +441,20 @@ class PacificCliEffectiveAccess(BaseModel):
     )
     connectors: list[PacificCliConnectorAccess] = Field(
         default_factory=list, description="Every connector of the organization"
+    )
+
+
+class PacificCliEnforcement(BaseModel):
+    """What the caller's organization applies now, one answer per surface."""
+
+    model_config = ConfigDict(frozen=True)
+
+    tool_calls: bool = Field(
+        ..., description="Whether the policies decide tool calls now"
+    )
+    documents: bool | None = Field(
+        ...,
+        description="Whether document statements apply to reads now; null when the server did not say",
     )
 
 

@@ -41,7 +41,8 @@ servers and `credentials.json` (mode 0600) the keys and sessions.
 
 - **API key** — `pacific auth set-key` (or `--stdin`). A key carries the scopes
   it was minted with (`documents:write` to upload, `tools:read`/`tools:write`
-  for policy, `admin:read`/`admin:write` for dummy users), so it is how to give
+  for policy, `admin:read`/`admin:write` for dummy users and stored secrets), so
+  it is how to give
   a profile less than your full access.
 - **Browser** — `pacific login` opens the server's sign-in page and waits
   on a loopback port, as Claude Code does (RFC 8252: discovery, a client
@@ -127,6 +128,7 @@ pacific policy attach board-readers group "Investment Committee"
 pacific policy attached user alice@acme.com
 pacific policy detach board-readers user alice@acme.com
 pacific policy me
+pacific policy enforcement                             # whether your organization enforces tool calls and documents now
 pacific policy simulate --as alice@acme.com                          # what she can search now
 pacific policy simulate --as alice@acme.com --candidate restrict.yaml # and after a change
 pacific access agent research_bot                      # each connector's tools, and what the policies answer
@@ -158,6 +160,13 @@ or is refused, and the statements that decided. A member asks about themselves
 and the agents they may act as; an administrator about anyone. When the
 organization does not enforce tool-call policies yet, it says so and each
 decision is what the policies would answer.
+
+`policy enforcement` answers that question on its own, for the organization
+you are signed in to: one line for tool calls and one for documents, each
+`enforced` or `not enforced`. `--json` prints the two as booleans. The
+`Applied now to:` line that `me`, `attach` and `attached` print names the
+surfaces policies can apply to; it lists tool calls for every organization, so
+read `policy enforcement` to know whether yours enforces them.
 
 `activity` prints the organization's recent tool calls and API calls, newest
 first, one per line: when, how it ended, who, what was called, and what decided
@@ -328,6 +337,43 @@ holds both; a key or a scoped sign-in holds them only if it named them:
 pacific login --scope admin:write --scope tools:write
 pacific keys create -s admin:write -s tools:write --name "policy tests" --expires 7d
 ```
+
+## Secrets for agents
+
+A credential your agents use without holding it, for an organization
+administrator. Store it once; a policy names it as `prn:secret:NAME`; the server
+attaches it to the requests of an agent run that policy allows, and only to the
+addresses you listed. The agent never holds it.
+
+```bash
+pacific admin agent-secrets put crm_key --destination api.crm.example   # asks for the value, hidden
+pacific admin agent-secrets put billing --form header --header X-Api-Key \
+    --destination billing.example:8443
+pass show crm/client-secret | pacific admin agent-secrets put crm_oauth \
+    --form client_credentials --client-id pacific-agents \
+    --token-url https://login.crm.example/oauth/token \
+    --destination api.crm.example --value-stdin
+pacific admin agent-secrets remove crm_key
+```
+
+The value is typed at a hidden prompt (twice) or piped in with `--value-stdin`.
+It is never an argument, so it is in no shell history and no process list, and
+the CLI prints it nowhere. `--form` says how it is attached: `bearer` (the
+default) as `Authorization: Bearer`, `header` in a header you name, `basic` as a
+user name's password, `client_credentials` as an OAuth client secret the server
+exchanges for the access token it sends. `--destination` is every address it may
+ever be sent to, whatever a policy allows; `--expires-at` is when it stops being
+usable.
+
+Nothing reads a stored value back, and there is no command that lists what is
+stored: keep the names you use where your policies are. `put` on a name that is
+taken replaces it (value, form and addresses together) and says `Replaced`;
+`remove` deletes it at once, and it cannot be recovered. Agent runs see either
+change within about a minute.
+
+Both commands need `admin:write` and a current administrator, and refuse agent
+keys, as the dummy-user commands do. A server that is not set up to store
+secrets answers `503 secret_store_unavailable` and stores nothing.
 
 ## API keys
 
