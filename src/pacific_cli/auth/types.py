@@ -151,6 +151,12 @@ class PacificCliProfile(BaseModel):
         description="The server's MCP endpoint, such as https://mcp.pacific.app; "
         "what acting as an agent goes through",
     )
+    egress_url: PacificCliBaseUrl | None = Field(
+        None,
+        description="The server's agent egress, such as "
+        "https://agent-egress.pacific.app; where an agent's run sends the "
+        "requests it makes with stored secrets",
+    )
 
 
 class PacificCliProfiles(RootModel[dict[PacificCliProfileName, PacificCliProfile]]):
@@ -227,6 +233,9 @@ class PacificCliResolvedProfile(BaseModel):
     )
     mcp_session: PacificCliOAuthCredential | None = Field(
         None, description="The MCP sign-in; None when signed out of it"
+    )
+    egress_url: PacificCliBaseUrl | None = Field(
+        None, description="The agent egress; None when the profile names none"
     )
 
 

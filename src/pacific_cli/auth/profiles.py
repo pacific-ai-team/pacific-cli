@@ -99,25 +99,31 @@ class PacificCliProfileService:
         *,
         base_url: str,
         mcp_url: str | None = None,
+        egress_url: str | None = None,
         make_current: bool,
     ) -> PacificCliProfile:
         """Create or repoint a profile. Repointing signs it out: its credential was for the old server.
 
         Re-adding a profile with the same server keeps its sign-in, so this is
-        also how an MCP endpoint is added to an existing profile; leaving
-        ``mcp_url`` out keeps the one it had.
+        also how an MCP endpoint or an agent egress is added to an existing
+        profile; leaving ``mcp_url`` or ``egress_url`` out keeps the one it had.
         """
         config = self.config()
         previous = self.profiles().get(name)
-        profile = PacificCliProfile(base_url=base_url, mcp_url=mcp_url)
-        if (
-            mcp_url is None
-            and previous is not None
-            and (name in config.profiles or previous.base_url == profile.base_url)
+        profile = PacificCliProfile(
+            base_url=base_url, mcp_url=mcp_url, egress_url=egress_url
+        )
+        if previous is not None and (
+            name in config.profiles or previous.base_url == profile.base_url
         ):
-            # A built-in's MCP endpoint belongs to its server, so it
-            # carries over only while the replacement keeps that server.
-            profile = profile.model_copy(update={"mcp_url": previous.mcp_url})
+            # A built-in's MCP endpoint and agent egress belong to its server,
+            # so they carry over only while the replacement keeps that server.
+            profile = profile.model_copy(
+                update={
+                    "mcp_url": profile.mcp_url or previous.mcp_url,
+                    "egress_url": profile.egress_url or previous.egress_url,
+                }
+            )
         if previous is not None and previous.base_url != profile.base_url:
             self.clear_credential(name)
         if previous is not None and previous.mcp_url != profile.mcp_url:
@@ -315,6 +321,7 @@ class PacificCliProfileService:
                 credential=env_credential,
                 credential_from_environment=env_credential is not None,
                 mcp_url=environment.mcp_url,
+                egress_url=environment.egress_url,
             )
         else:
             source, name = (
@@ -340,6 +347,7 @@ class PacificCliProfileService:
             credential_from_environment=env_credential is not None,
             mcp_url=profile.mcp_url or environment.mcp_url,
             mcp_session=stored.mcp_sessions.get(name),
+            egress_url=profile.egress_url or environment.egress_url,
         )
 
     def _write_config(self, config: PacificCliConfig) -> None:

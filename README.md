@@ -18,7 +18,10 @@ Out of the box the CLI talks to Pacific's cloud through a built-in `prod`
 profile (`https://api.pacific.app`, MCP `https://mcp.pacific.app`), so
 `pacific login` works straight after install. A built-in `local` profile
 (`http://localhost:5001`, MCP `http://localhost:8001`) points at a
-pacific-server running on your machine.
+pacific-server running on your machine. Each also names its server's agent
+egress (`https://agent-egress.pacific.app`, `http://localhost:5003`), where
+`pacific agent-run` sends an agent's requests; for any other server, add it
+with `--egress-url`, or set `$PACIFIC_EGRESS_URL`.
 
 ```bash
 pacific login                           # signs in to prod, the built-in default
@@ -374,6 +377,62 @@ change within about a minute.
 Both commands need `admin:write` and a current administrator, and refuse agent
 keys, as the dummy-user commands do. A server that is not set up to store
 secrets answers `503 secret_store_unavailable` and stores nothing.
+
+## Running as an agent, with a stored secret
+
+What an agent's own process does, from the command line: prove which agent
+identity a run is, and have a stored secret attached to a request without ever
+holding it.
+
+```bash
+export PACIFIC_API_KEY=...                    # the agent identity's own key, not yours
+pacific agent-run identity                    # who the agent egress takes this run to be
+pacific agent-run request GET https://api.crm.example/v1/accounts --secret crm_key
+pacific agent-run request POST https://api.crm.example/v1/notes -s crm_key \
+    -H Accept:application/json --json-body '{"account": "acme", "note": "renewal call"}'
+```
+
+Each command is one run. It makes a key pair that stays in the process, trades
+the agent identity's key for an identity token bound to that key pair (good
+for fifteen minutes, and useless without the key pair), and signs a proof for
+each request it sends the profile's agent egress. The proof names the exact
+request and is accepted once. The agent identity's key itself is never sent to
+the egress.
+
+`request` asks the egress to send METHOD URL with the secret attached. The
+egress does that only when all of these hold, checked in this order:
+
+1. The organization's policy mode is `enforce` (`pacific policy enforcement`).
+2. A policy attached to the agent identity allows `secret:Use` on
+   `prn:secret:NAME` for this host, method and path.
+3. The secret is stored, has not lapsed, and lists the address
+   (`pacific admin agent-secrets put NAME --destination HOST`).
+4. The address is a public `https://` one.
+
+The outside system's reply prints on stdout and nothing else does, so it
+pipes; the run, the request and the reply's status go to stderr. A refusal
+exits non-zero with the check that refused it and the command that fixes it,
+and the secret was sent nowhere. A reply that echoes the secret back is
+withheld (`reply_withheld`). When a policy holds a use for approval, the
+command prints the approval link, waits for the person who answers for the
+agent identity (up to `$PACIFIC_CLI_AGENT_RUN_APPROVAL_TIMEOUT`, five
+minutes), then sends the request again.
+
+A run starts only from an agent identity's own key that a person owns: that
+person answers for the run. Your own key or browser session is refused
+(`agent_run_needs_agent_key`). Keep the key off your own profile, in
+`$PACIFIC_API_KEY` for these commands or on a profile of its own:
+
+```bash
+pacific profile add crm-agent --base-url https://api.pacific.app \
+    --egress-url https://agent-egress.pacific.app
+pacific -p crm-agent auth set-key --stdin     # paste the key, then Ctrl-D
+pacific -p crm-agent agent-run identity
+```
+
+[demos/agent_secret](demos/agent_secret/) walks the whole way through: an
+agent identity, a stored secret, the policy that allows its use, and a request
+that arrives at an outside API with the secret attached.
 
 ## API keys
 

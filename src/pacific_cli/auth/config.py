@@ -37,10 +37,14 @@ PACIFIC_CLI_LOCAL_PROFILE_NAME = "local"
 PACIFIC_CLI_BUILT_IN_PROFILES = PacificCliProfiles(
     {
         PACIFIC_CLI_DEFAULT_PROFILE_NAME: PacificCliProfile(
-            base_url="https://api.pacific.app", mcp_url="https://mcp.pacific.app"
+            base_url="https://api.pacific.app",
+            mcp_url="https://mcp.pacific.app",
+            egress_url="https://agent-egress.pacific.app",
         ),
         PACIFIC_CLI_LOCAL_PROFILE_NAME: PacificCliProfile(
-            base_url="http://localhost:5001", mcp_url="http://localhost:8001"
+            base_url="http://localhost:5001",
+            mcp_url="http://localhost:8001",
+            egress_url="http://localhost:5003",
         ),
     }
 )
@@ -130,7 +134,8 @@ class PacificCliEnvironment(BaseSettings):
 
     The same names Pacific's public API examples read.
     ``PACIFIC_API_KEY`` replaces the selected profile's credential;
-    ``PACIFIC_BASE_URL`` stands in for a profile when none is selected.
+    ``PACIFIC_BASE_URL`` stands in for a profile when none is selected, and
+    ``PACIFIC_MCP_URL`` and ``PACIFIC_EGRESS_URL`` name what a profile does not.
     """
 
     model_config = SettingsConfigDict(
@@ -146,4 +151,7 @@ class PacificCliEnvironment(BaseSettings):
     )
     mcp_url: PacificCliBaseUrl | None = Field(
         None, description="The MCP endpoint, when no profile is selected"
+    )
+    egress_url: PacificCliBaseUrl | None = Field(
+        None, description="The agent egress, when the profile names none"
     )

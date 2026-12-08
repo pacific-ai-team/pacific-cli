@@ -60,6 +60,11 @@ def profile_group() -> None:
     help="The server's MCP endpoint, for acting as an agent, such as "
     "https://mcp.pacific.app. Kept when left out",
 )
+@click.option(
+    "--egress-url",
+    help="The server's agent egress, for `pacific agent-run`, such as "
+    "https://agent-egress.pacific.app. Kept when left out",
+)
 @click.option("--use", "make_current", is_flag=True, help="Make it the current profile")
 @click.pass_obj
 def profile_add(
@@ -67,15 +72,20 @@ def profile_add(
     name: str,
     base_url: str,
     mcp_url: str | None,
+    egress_url: str | None,
     make_current: bool,
 ) -> None:
     """Add a profile, or repoint one.
 
     Pointing an existing profile at another server signs it out. Running it again with the same --base-url keeps the sign-in, so it is also
-    how to add an MCP endpoint to a profile you already use.
+    how to add an MCP endpoint or an agent egress to a profile you already use.
     """
     profile = runtime.profiles.add(
-        name, base_url=base_url, mcp_url=mcp_url, make_current=make_current
+        name,
+        base_url=base_url,
+        mcp_url=mcp_url,
+        egress_url=egress_url,
+        make_current=make_current,
     )
     click.echo(f"Profile {name} -> {profile.base_url}")
     current = runtime.profiles.current()
@@ -86,6 +96,8 @@ def profile_add(
         )
     if profile.mcp_url is not None:
         click.echo(f"MCP endpoint:  {profile.mcp_url}")
+    if profile.egress_url is not None:
+        click.echo(f"Agent egress:  {profile.egress_url}")
     click.echo(f"Sign in: pacific -p {name} login   (or: auth set-key)")
     if profile.mcp_url is not None:
         click.echo(f"         pacific -p {name} login --mcp   (to act as an agent)")
@@ -162,6 +174,8 @@ def profile_show(runtime: PacificCliRuntime) -> None:
         click.echo(
             "mcp login:  " + _describe(profile.mcp_session, from_environment=False)
         )
+    if profile.egress_url is not None:
+        click.echo(f"egress:     {profile.egress_url}")
 
 
 @click.group("auth")

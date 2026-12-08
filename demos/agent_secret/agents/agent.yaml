@@ -1,0 +1,30 @@
+# demo_caller: an agent identity that acts as the admin running the demo, and
+# that only that admin may use. Its trust statement has no approval step, so a
+# key of its own runs unattended: the admin who owns the key answers for every
+# run it starts.
+#
+# It holds no access of its own. The demo-secret-use policy (policies/),
+# attached to it by demo.sh, is what lets its runs have one stored secret
+# used. This file does not change.
+#
+# {{ADMIN}} stands for that admin's Pacific user id (a UUID), which the server
+# requires here: `prn:user:<email>` is refused as unresolved. demo.sh replaces
+# every {{ADMIN}} with the id `pacific whoami` prints as `user` before it
+# applies this file. Creating an agent identity accepts the Pacific MCP terms,
+# so it is applied with --accept-mcp-terms.
+api_version: policy.pacific.app/v1alpha1
+kind: Agent
+metadata:
+  name: demo_caller
+  description: Agent secret demo - calls an outside API with a stored secret it never holds
+  change_note: Create demo_caller; what its runs may use comes from the demo-secret-use policy
+spec:
+  credential_mode: delegated
+  acts_as: "prn:user:{{ADMIN}}"
+  trust:
+    statements:
+      - sid: DemoAdmin
+        description: The admin running the demo, who owns its key and answers for its runs
+        effect: allow
+        principals: ["prn:user:{{ADMIN}}"]
+        actions: ["agent:Assume"]

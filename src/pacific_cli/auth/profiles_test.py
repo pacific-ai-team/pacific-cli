@@ -288,3 +288,67 @@ def test_changing_the_api_credential_keeps_the_mcp_sign_in_and_removing_drops_bo
     assert resolved.mcp_url == "https://mcp.pacific.app", "normalized as a base URL"
     assert resolved.mcp_session is not None
     assert profiles.credentials().mcp_sessions == {}
+
+
+def test_the_built_in_profiles_name_their_agent_egress(tmp_path: Path) -> None:
+    profiles = _service(tmp_path)
+
+    prod = profiles.resolve(None)
+    profiles.use("local")
+    local = profiles.resolve(None)
+
+    assert prod.egress_url == "https://agent-egress.pacific.app"
+    assert local.egress_url == "http://localhost:5003"
+
+
+def test_an_agent_egress_belongs_to_its_server_like_an_mcp_endpoint(
+    tmp_path: Path,
+) -> None:
+    same_server, another_server = _service(tmp_path / "a"), _service(tmp_path / "b")
+
+    same_server.add("prod", base_url=PROD, make_current=False)
+    another_server.add("prod", base_url=LOCAL, make_current=False)
+
+    assert same_server.resolve(None).egress_url == "https://agent-egress.pacific.app"
+    assert another_server.resolve(None).egress_url is None, (
+        "prod's egress is not carried to another server"
+    )
+
+
+def test_adding_a_profile_again_keeps_the_agent_egress_it_was_given(
+    tmp_path: Path,
+) -> None:
+    profiles = _service(tmp_path)
+    profiles.add(
+        "acme",
+        base_url="https://pacific.acme.example",
+        egress_url="https://egress.acme.example/",
+        make_current=True,
+    )
+
+    profiles.add("acme", base_url="https://pacific.acme.example", make_current=True)
+    resolved = profiles.resolve(None)
+
+    assert resolved.egress_url == "https://egress.acme.example", (
+        "normalized as a base URL, and kept when left out"
+    )
+
+
+def test_the_environment_names_an_agent_egress_only_where_the_profile_names_none(
+    tmp_path: Path,
+) -> None:
+    environment = PacificCliEnvironment(
+        profile=None,
+        api_key=None,
+        base_url=None,
+        egress_url="https://egress.from-environment.example",
+    )
+    profiles = PacificCliProfileService(
+        PacificCliSettings(config_dir=tmp_path), environment=environment
+    )
+    profiles.add("acme", base_url="https://pacific.acme.example", make_current=False)
+
+    assert profiles.resolve("acme").egress_url == (
+        "https://egress.from-environment.example"
+    )
+    assert profiles.resolve("prod").egress_url == "https://agent-egress.pacific.app"
