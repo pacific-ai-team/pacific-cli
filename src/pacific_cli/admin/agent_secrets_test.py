@@ -6,8 +6,10 @@ routes do: an agent credential is refused first, then a credential without
 ``admin:write``, then a person who is not a current administrator.
 """
 
+import html
 import json
 import secrets
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -75,8 +77,8 @@ class FakeAgentSecretsApi:
         self.routes_exist = True
         #: False: the deployment names no store to write to.
         self.set_up = True
-        #: True: something on the way answers an error with the request in it.
-        self.echoes = False
+        #: Set: something on the way answers with this, made from the request it was sent.
+        self.echo: Callable[[bytes], httpx.Response] | None = None
         self.stored: dict[str, dict[str, JsonValue]] = {}
         self.calls: list[tuple[str, str]] = []
 
@@ -84,8 +86,8 @@ class FakeAgentSecretsApi:
         self.calls.append((request.method, request.url.path))
         if not self.routes_exist or not request.url.path.startswith(f"{PATH}/"):
             return httpx.Response(404, json={"detail": "Not Found"})
-        if self.echoes:
-            return httpx.Response(502, text=f"bad gateway: {request.content.decode()}")
+        if self.echo is not None:
+            return self.echo(request.content)
         scopes, admin, agent = self.callers[
             request.headers["Authorization"].removeprefix("Bearer ")
         ]
@@ -375,21 +377,118 @@ def test_a_deployment_that_stores_no_secrets_says_so(
     assert "Nothing was stored or removed" in refused.value.message
 
 
-def test_a_refusal_that_repeats_the_value_is_not_shown(
+#: A value JSON and HTML each spell with escapes, more often than every twelve characters.
+ESCAPED_VALUE = "-".join(f'{secrets.token_urlsafe(6)}"\\<&' for _ in range(4))
+
+
+def _spellings(value: str) -> set[str]:
+    """The value as written, as JSON spells it, and as a page spells either."""
+    in_json = json.dumps(value)[1:-1]
+    return {value, in_json, html.escape(value), html.escape(in_json)}
+
+
+def _echoed_as_text(sent: bytes) -> httpx.Response:
+    return httpx.Response(502, text=f"bad gateway: {sent.decode()}")
+
+
+def _echoed_cut_short(sent: bytes) -> httpx.Response:
+    whole = sent.decode()
+    return httpx.Response(502, text=whole[: whole.index("value") + 30])
+
+
+def _echoed_as_a_validation_input(sent: bytes) -> httpx.Response:
+    return httpx.Response(
+        422,
+        json={"detail": [{"loc": ["body"], "msg": "bad", "input": json.loads(sent)}]},
+    )
+
+
+def _echoed_in_a_page(sent: bytes) -> httpx.Response:
+    return httpx.Response(
+        502, html=f"<html><title>{html.escape(sent.decode())}</title></html>"
+    )
+
+
+def _echoed_in_a_refusal(sent: bytes) -> httpx.Response:
+    return httpx.Response(
+        400,
+        json={"error": "validation_failed", "message": f"Not taken: {sent.decode()}"},
+    )
+
+
+def _echoed_as_the_detail(sent: bytes) -> httpx.Response:
+    return httpx.Response(400, json={"detail": json.loads(sent)["value"]})
+
+
+def _echoed_in_a_gate_refusal(sent: bytes) -> httpx.Response:
+    return httpx.Response(
+        403,
+        json={"detail": {"reason": "refused", "message": html.escape(sent.decode())}},
+    )
+
+
+@pytest.mark.parametrize("value", [VALUE, ESCAPED_VALUE], ids=["plain", "escaped"])
+@pytest.mark.parametrize(
+    "echo",
+    [
+        _echoed_as_text,
+        _echoed_cut_short,
+        _echoed_as_a_validation_input,
+        _echoed_in_a_page,
+        _echoed_in_a_refusal,
+        _echoed_as_the_detail,
+        _echoed_in_a_gate_refusal,
+    ],
+)
+def test_an_answer_that_repeats_the_value_in_any_spelling_is_not_shown(
+    api: FakeAgentSecretsApi,
+    tmp_path: Path,
+    echo: Callable[[bytes], httpx.Response],
+    value: str,
+) -> None:
+    api.echo = echo
+
+    with pytest.raises(PacificCliApiError) as refused:
+        _service(api, tmp_path).put("crm_key", request=_request(value=value))
+
+    shown = refused.value.message
+    assert not any(spelled in shown for spelled in _spellings(value)), shown
+    # Not even the part of it an answer that was cut short held.
+    assert value[:12] not in shown and json.dumps(value)[1:13] not in shown, shown
+    assert refused.value.body == b""
+    assert refused.value.status_code == echo(b'{"value": "x"}').status_code
+    assert f"from PUT {PATH}/crm_key: the answer " in shown
+    assert shown.endswith("is not shown. Nothing here says the secret was stored.")
+    # Nothing of the refusal that held the value rides along to be printed.
+    assert refused.value.__cause__ is None
+    assert refused.value.__suppress_context__
+
+
+def test_a_sentence_from_something_on_the_way_is_still_shown(
     api: FakeAgentSecretsApi, tmp_path: Path
 ) -> None:
-    api.echoes = True
+    api.echo = lambda _sent: httpx.Response(429, json={"detail": "Slow down"})
 
     with pytest.raises(PacificCliApiError) as refused:
         _service(api, tmp_path).put("crm_key", request=_request())
 
-    assert VALUE not in refused.value.message
-    assert VALUE.encode() not in refused.value.body
-    assert refused.value.status_code == 502
-    assert "the answer is not shown" in refused.value.message
-    # Nothing of the refusal that held the value rides along to be printed.
-    assert refused.value.__cause__ is None
-    assert refused.value.__suppress_context__
+    assert refused.value.message.endswith(f"from PUT {PATH}/crm_key: Slow down")
+
+
+def test_an_answer_that_took_the_secret_and_is_not_this_routes_is_not_shown(
+    api: FakeAgentSecretsApi, tmp_path: Path
+) -> None:
+    api.echo = lambda sent: httpx.Response(200, content=sent)
+
+    with pytest.raises(PacificCliError) as unread:
+        _service(api, tmp_path).put("crm_key", request=_request(value=ESCAPED_VALUE))
+
+    assert not any(
+        spelled in str(unread.value) for spelled in _spellings(ESCAPED_VALUE)
+    )
+    assert f"200 from PUT {PATH}/crm_key" in str(unread.value)
+    assert unread.value.__cause__ is None
+    assert unread.value.__suppress_context__
 
 
 def test_a_secret_is_removed_once(api: FakeAgentSecretsApi, tmp_path: Path) -> None:

@@ -6,7 +6,14 @@ from datetime import datetime
 from enum import StrEnum
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, SecretStr
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    SecretStr,
+)
 
 
 class PacificCliDummyUser(BaseModel):
@@ -130,8 +137,8 @@ class PacificCliAgentSecretRequest(BaseModel):
     scopes: list[str] = Field(
         default_factory=list, description="client_credentials: the scopes asked for"
     )
-    expires_at: datetime | None = Field(
-        None, description="When it lapses; with no offset the server reads it as UTC"
+    expires_at: AwareDatetime | None = Field(
+        None, description="When it lapses, with its offset"
     )
 
     def body(self) -> dict[str, JsonValue]:

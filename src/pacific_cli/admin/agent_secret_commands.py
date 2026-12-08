@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sys
-from datetime import datetime
+from datetime import UTC, datetime
 
 import click
 from pydantic import SecretStr
@@ -32,14 +32,16 @@ def agent_secrets_group() -> None:
 def _expiry(
     _ctx: click.Context, _param: click.Parameter, given: str | None
 ) -> datetime | None:
+    """WHEN with its offset: the one written, or UTC when none is."""
     if given is None:
         return None
     try:
-        return datetime.fromisoformat(given)
+        when = datetime.fromisoformat(given)
     except ValueError:
         raise click.BadParameter(
             "write a date or a time, such as 2027-03-01 or 2027-03-01T09:00:00+00:00"
         ) from None
+    return when if when.tzinfo is not None else when.replace(tzinfo=UTC)
 
 
 def _value(*, from_stdin: bool) -> SecretStr:

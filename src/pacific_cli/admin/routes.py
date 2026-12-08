@@ -18,7 +18,7 @@ from pydantic import JsonValue, ValidationError
 from pacific_cli.admin.config import PACIFIC_CLI_INSUFFICIENT_SCOPE
 from pacific_cli.admin.types import PacificCliToolRefusalResponse
 from pacific_cli.auth.client import PacificCliApiClient
-from pacific_cli.auth.types import PacificCliApiError
+from pacific_cli.auth.types import PacificCliApiError, PacificCliErrorBody
 from pacific_cli.policy.types import PacificCliPolicyErrorBody
 
 
@@ -45,6 +45,27 @@ class PacificCliAdminRoutes:
             return self._client.request(method, path=path, json_body=json_body)
         except PacificCliApiError as exc:
             raise self.refusal(exc) from exc
+
+    @staticmethod
+    def worded_from_fields(body: bytes) -> bool:
+        """Whether a refusal with this body is worded from its decoded strings alone.
+
+        True for the two bodies :meth:`refusal` reads, and for a body whose
+        ``detail``, if it has one, is a sentence. Any other body reaches the
+        message as text: a page, or a ``detail`` object spelled out as JSON,
+        where something the request sent could sit escaped.
+        """
+        try:
+            read = PacificCliErrorBody.model_validate_json(body)
+        except ValidationError:
+            return False
+        if read.detail is None or isinstance(read.detail, str):
+            return True
+        try:
+            PacificCliToolRefusalResponse.model_validate_json(body)
+        except ValidationError:
+            return False
+        return True
 
     def refusal(self, exc: PacificCliApiError) -> PacificCliApiError:
         """The refusal in the admin routes' terms: their error code, or the scope the credential lacks."""

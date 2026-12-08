@@ -132,9 +132,40 @@ def test_a_piped_value_is_stored_without_its_line_ending(
         "destinations": ["billing.example"],
         "header": "X-Api-Key",
         "credential_prefix": "Token ",
-        "expires_at": "2031-01-01T00:00:00",
+        "expires_at": "2031-01-01T00:00:00Z",
     }
     assert VALUE not in stored.output
+
+
+@pytest.mark.parametrize(
+    ("written", "sent"),
+    [
+        # No offset is UTC, said in what is sent and not left to the server.
+        ("2031-01-01", "2031-01-01T00:00:00Z"),
+        ("2031-01-01T09:30:00", "2031-01-01T09:30:00Z"),
+        ("2031-01-01T09:30:00Z", "2031-01-01T09:30:00Z"),
+        # An offset that was written is the one that is sent.
+        ("2031-01-01T09:30:00+02:00", "2031-01-01T09:30:00+02:00"),
+        ("2031-01-01T09:30:00-08:00", "2031-01-01T09:30:00-08:00"),
+    ],
+)
+def test_an_expiry_is_sent_with_its_offset(
+    tmp_path: Path, api: FakeAgentSecretsApi, written: str, sent: str
+) -> None:
+    stored = _run(
+        _runtime(tmp_path, api),
+        "put",
+        "billing",
+        "--destination",
+        "billing.example",
+        "--expires-at",
+        written,
+        "--value-stdin",
+        stdin=VALUE,
+    )
+
+    assert stored.exit_code == 0, stored.output
+    assert api.stored["billing"]["expires_at"] == sent
 
 
 def test_an_oauth_client_is_stored_with_its_token_endpoint_and_scopes(

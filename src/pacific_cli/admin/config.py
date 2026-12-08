@@ -56,6 +56,10 @@ PACIFIC_CLI_AGENT_SECRET_STORE_HINT = (
     "Nothing was stored or removed. If it keeps happening, whoever runs this "
     "Pacific deployment has to set it up to store secrets."
 )
+#: A refusal holding this many characters of a secret in a row is one that
+#: repeats it: long enough that a sentence of the server's own never does, and
+#: short enough to catch a value that was cut off part way.
+PACIFIC_CLI_AGENT_SECRET_ECHO_RUN = 12
 PACIFIC_CLI_AGENT_SECRET_ROUTES_MISSING_HINT = (
     "This server has no agent-secret routes; it predates them."
 )
