@@ -27,6 +27,7 @@ from pydantic import BaseModel, JsonValue
 from pacific_cli.admin.config import (
     PACIFIC_CLI_ADMIN_READ_SCOPE,
     PACIFIC_CLI_ADMIN_WRITE_SCOPE,
+    PACIFIC_CLI_AGENT_SECRET_NAME_PATTERN,
     PACIFIC_CLI_DUMMY_USER_LIMIT,
     PACIFIC_CLI_INSUFFICIENT_SCOPE,
     PACIFIC_CLI_SECRET_STORE_UNAVAILABLE,
@@ -685,6 +686,23 @@ def _limit_options(parameter: JsonValue) -> list[dict[str, JsonValue]]:
     options = schema.get("anyOf", [schema])
     assert isinstance(options, list)
     return [option for option in options if isinstance(option, dict)]
+
+
+@pytest.mark.parametrize(("method", "path"), AGENT_SECRET_ROUTES)
+def test_the_secret_name_the_cli_checks_is_the_one_the_route_takes(
+    method: str, path: str
+) -> None:
+    parameters = _operation(method, path).get("parameters") or []
+    assert isinstance(parameters, list)
+    schemas = [
+        parameter["schema"]
+        for parameter in parameters
+        if isinstance(parameter, dict)
+        and (parameter.get("in"), parameter.get("name")) == ("path", "name")
+    ]
+    assert [
+        schema.get("pattern") for schema in schemas if isinstance(schema, dict)
+    ] == [f"^{PACIFIC_CLI_AGENT_SECRET_NAME_PATTERN}$"]
 
 
 def test_each_call_record_kind_is_the_one_the_server_maps_to_its_schema() -> None:
