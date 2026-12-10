@@ -18,7 +18,10 @@ Out of the box the CLI talks to Pacific's cloud through a built-in `prod`
 profile (`https://api.pacific.app`, MCP `https://mcp.pacific.app`), so
 `pacific login` works straight after install. A built-in `local` profile
 (`http://localhost:5001`, MCP `http://localhost:8001`) points at a
-pacific-server running on your machine.
+pacific-server running on your machine. Each also names its agent egress
+(`https://agent-egress.pacific.app`, `http://localhost:5003`), the address
+[agent runs](#act-as-an-agent-run) send their requests through; another profile
+is given one with `--egress-url`.
 
 ```bash
 pacific login                           # signs in to prod, the built-in default
@@ -32,7 +35,7 @@ pacific profile show                    # what this command would run as, and wh
 A command runs as `--profile`, then `$PACIFIC_PROFILE`, then the current
 profile. `$PACIFIC_API_KEY` replaces that profile's credential, and
 `$PACIFIC_BASE_URL` stands in for a profile when none is selected, so a CI job
-needs no config file. With none of these, it runs as the built-in `prod`
+needs no config file (`$PACIFIC_EGRESS_URL` names its agent egress). With none of these, it runs as the built-in `prod`
 profile; adding a profile named `prod` or `local` replaces the built-in. Profiles live in `$PACIFIC_CLI_CONFIG_DIR`, else
 `$XDG_CONFIG_HOME/pacific`, else `~/.config/pacific`: `config.json` holds the
 servers and `credentials.json` (mode 0600) the keys and sessions.
@@ -374,6 +377,97 @@ change within about a minute.
 Both commands need `admin:write` and a current administrator, and refuse agent
 keys, as the dummy-user commands do. A server that is not set up to store
 secrets answers `503 secret_store_unavailable` and stores nothing.
+
+## Act as an agent run
+
+A run of an agent proves who it is with a key pair made on your machine, and
+uses a [stored secret](#secrets-for-agents) through the agent egress without
+holding it. The set-up is assumed here: the organization enforces policies, the
+agent has its own API key that a person owns, a secret is stored and a policy
+lets the agent use it. [demos/agent_run](demos/agent_run/README.md) goes through
+all of it.
+
+```bash
+export PACIFIC_API_KEY=...               # the agent's own key, not yours
+pacific agent-run start                  # make a key pair, get the run's identity token
+pacific agent-run show                   # the saved run: which agent, who answers for it, until when
+pacific agent-run whoami                 # who the egress takes the run to be
+pacific agent-run curl --secret crm_key https://api.crm.example/v1/accounts/acme
+pacific agent-run proof GET /v1/identity --curl    # one signed request, to send yourself
+pacific agent-run probe                  # every request the egress must refuse, and that it does
+pacific agent-run end                    # delete the run and its private key
+```
+
+The run holds a private key, which never leaves its file on this machine, and
+an identity token that names the public half for fifteen minutes; it never
+holds the secret, which the egress attaches itself.
+
+`start` needs the profile's credential to be the agent's own API key
+(`$PACIFIC_API_KEY`, or `pacific auth set-key`). A browser sign-in is a person,
+not an agent, and is refused before anything is sent. It makes an Ed25519 key
+pair, sends the public half to `/public/v1/agent-runs/identity-token`, and
+saves the run in `agent-runs/<profile>.json` under the configuration directory:
+mode 0600, in a directory only you can open (`--run-file` or
+`$PACIFIC_AGENT_RUN_FILE` moves it). `whoami`, `curl`, `proof` and `probe` get
+a new token for the same key when the saved one is within a minute of lapsing;
+`show` only reads the file. `start --ephemeral` saves nothing: it checks that
+the key can begin a run. `end` deletes the file, and `pacific profile rm`
+deletes the run saved for that profile.
+
+The egress is `--egress-url` (an option of `pacific agent-run`, before the
+command), then `$PACIFIC_EGRESS_URL`, then the one the saved run was started
+with, then the profile's:
+
+```bash
+pacific profile add staging --base-url https://api.stag.pacific.app \
+    --egress-url https://agent-egress.stag.pacific.app --use
+```
+
+Every request to the egress carries two headers: the identity token, and a
+proof the run signs for that one request (its method, address, query and exact
+body). A proof is good for a minute and the egress takes it once, so a captured
+request cannot be sent again or changed. `proof` prints the pair for a request
+you send yourself, as headers, as a `curl` command (`--curl`) or as JSON;
+`--body-file` names the body it covers.
+
+`curl` asks the egress to send one request with the secret attached and prints
+the reply's body as it came:
+
+```bash
+pacific agent-run curl --secret crm_key -X POST https://api.crm.example/v1/notes \
+    --json-body '{"account": "acme", "text": "renewal call booked"}' -i
+pacific agent-run curl --secret crm_key -X DELETE https://api.crm.example/v1/notes/7 --wait
+```
+
+`--secret` is the secret's name, the NAME of `prn:secret:NAME`. `--json-body`
+takes a JSON object, or `@FILE` to read one. `-H 'name: value'` adds a header;
+the egress forwards `accept`, `accept-language`, `content-type`,
+`idempotency-key`, `if-match`, `if-modified-since`, `if-none-match`,
+`if-unmodified-since` and `user-agent`, and drops the rest. `-i` prints the
+outside system's status and headers first. The exit code is 0 whenever the
+egress made the request, whatever the outside system answered; `--fail` makes
+an answer of 400 or above exit 22 with no body, as `curl --fail` does.
+
+When the egress refuses, the command exits 1 and prints the refusal's code and
+sentence on stderr, such as `not_permitted: ...`. A use a policy holds for
+approval is refused with `needs_approval` and the link where the person who
+answers for the run decides; with `--wait` the command prints the link, waits
+for the decision (up to `$PACIFIC_CLI_AGENT_APPROVAL_TIMEOUT`, ten minutes) and
+asks again.
+
+`probe` sends the egress one request it must accept and twelve it must refuse,
+each wrong in one way (no token, a changed token, no proof, a proof used twice,
+one from another key, one made for another token, address, method, query or
+body, one made to last too long, one long expired), and prints what it
+expected beside what it got. It exits 1 when any answer differs, so it is a
+check to run against an egress you are about to trust. `--only CASE` sends one.
+
+Every command takes `--json`, which prints one JSON document on stdout and
+nothing else there. A refusal is `{"refused": {"http_status", "error_code",
+"message", "approval"}}`, still with exit 1. Neither the private key nor the
+agent's API key is printed by any command. The identity token (`show --token`)
+and a proof (`proof`) are, on request: the token is no use without the key,
+and a proof is one request for one minute.
 
 ## API keys
 

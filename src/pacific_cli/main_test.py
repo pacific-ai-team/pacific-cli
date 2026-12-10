@@ -376,3 +376,85 @@ def test_principals_takes_a_kind_singular_or_plural(
 
     assert result.exit_code == 0, result.output
     assert ALICE_PRN in result.output
+
+
+def test_a_profile_takes_an_agent_egress_and_shows_it(tmp_path: Path) -> None:
+    runner = CliRunner()
+    env = {
+        "PACIFIC_CLI_CONFIG_DIR": str(tmp_path),
+        "PACIFIC_PROFILE": "",
+        "PACIFIC_API_KEY": "",
+        "PACIFIC_BASE_URL": "",
+        "PACIFIC_EGRESS_URL": "",
+        "PACIFIC_AGENT_RUN_FILE": "",
+    }
+    add = ["profile", "add", "staging", "--base-url", "https://api.stag.pacific.app"]
+
+    built_in = runner.invoke(pacific_cli, ["profile", "show"], env=env)
+    added = runner.invoke(
+        pacific_cli,
+        [*add, "--egress-url", "https://agent-egress.stag.pacific.app/", "--use"],
+        env=env,
+    )
+    again = runner.invoke(pacific_cli, add, env=env)
+    shown = runner.invoke(pacific_cli, ["profile", "show"], env=env)
+    replaced = runner.invoke(
+        pacific_cli,
+        ["profile", "show"],
+        env={**env, "PACIFIC_EGRESS_URL": "https://egress.ci.test"},
+    )
+    helped = runner.invoke(pacific_cli, ["profile", "add", "--help"], env=env)
+
+    assert "egress:     https://agent-egress.pacific.app" in built_in.output
+    assert added.exit_code == 0, added.output
+    assert "Agent egress:  https://agent-egress.stag.pacific.app" in added.output
+    assert "Agent egress:  https://agent-egress.stag.pacific.app" in again.output
+    assert "egress:     https://agent-egress.stag.pacific.app" in shown.output
+    assert "egress:     https://egress.ci.test" in replaced.output
+    assert "--egress-url" in helped.output
+
+
+def test_agent_run_reads_its_run_file_and_egress_from_the_environment(
+    tmp_path: Path,
+) -> None:
+    runner = CliRunner()
+    run_file = tmp_path / "runs" / "ci.json"
+    env = {
+        "PACIFIC_CLI_CONFIG_DIR": str(tmp_path / "config"),
+        "PACIFIC_PROFILE": "",
+        "PACIFIC_API_KEY": "",
+        "PACIFIC_BASE_URL": "https://api.ci.test",
+        "PACIFIC_EGRESS_URL": "",
+        "PACIFIC_AGENT_RUN_FILE": str(run_file),
+    }
+
+    ended = runner.invoke(pacific_cli, ["agent-run", "end", "--json"], env=env)
+    default = runner.invoke(
+        pacific_cli,
+        ["agent-run", "end", "--json"],
+        env={**env, "PACIFIC_AGENT_RUN_FILE": ""},
+    )
+    signed_out = runner.invoke(
+        pacific_cli,
+        ["agent-run", "start"],
+        env={**env, "PACIFIC_EGRESS_URL": "https://egress.ci.test"},
+    )
+    no_egress = runner.invoke(
+        pacific_cli, ["agent-run", "start"], env={**env, "PACIFIC_API_KEY": "sk_agent"}
+    )
+    not_started = runner.invoke(pacific_cli, ["agent-run", "whoami"], env=env)
+
+    assert json.loads(ended.stdout) == {"ended": False, "run_file": str(run_file)}
+    assert json.loads(default.stdout) == {
+        "ended": False,
+        "run_file": str(tmp_path / "config" / "agent-runs" / "_environment.json"),
+    }
+    # Each of these fails before anything is sent: no server is running here.
+    assert signed_out.exit_code == 1
+    assert "an agent run needs an agent's own API key" in signed_out.stderr
+    assert no_egress.exit_code == 1
+    assert "No agent egress is set" in no_egress.stderr
+    assert "PACIFIC_EGRESS_URL" in no_egress.stderr
+    assert not_started.exit_code == 1
+    assert "run `pacific agent-run start` first" in not_started.stderr
+    assert not run_file.parent.exists()

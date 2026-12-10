@@ -1,0 +1,28 @@
+# crm_reader: the agent whose runs this demo starts.
+#
+# It acts as the admin running the demo, and only that admin may use it. That
+# is also who may own a key for it: an agent key belongs to a person who can
+# use the agent, and that person answers for every run the key starts.
+#
+# It holds no access of its own. What its runs may do with a stored secret
+# comes from the crm-reads policy (policies/), attached to it afterwards.
+#
+# {{ADMIN}} stands for that admin's Pacific user id (a UUID), which the server
+# requires here: `pacific whoami` prints it as `user`. Creating an agent
+# accepts the Pacific MCP terms, so it is applied with --accept-mcp-terms.
+api_version: policy.pacific.app/v1alpha1
+kind: Agent
+metadata:
+  name: crm_reader
+  description: Agent run demo - reads CRM accounts with a key it never holds
+  change_note: Create crm_reader; what it may use comes from the crm-reads policy
+spec:
+  credential_mode: delegated
+  acts_as: "prn:user:{{ADMIN}}"
+  trust:
+    statements:
+      - sid: DemoAdmin
+        description: The admin running the demo may use it, and so may own its key
+        effect: allow
+        principals: ["prn:user:{{ADMIN}}"]
+        actions: ["agent:Assume"]
