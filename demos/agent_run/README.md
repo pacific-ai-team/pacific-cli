@@ -247,38 +247,53 @@ It exits 1 if any line differs, and prints `DIFFERS` on that line.
 
 ## Without a CRM of your own
 
-Any address that answers over https can stand in for the CRM, with a random
-value that is a credential for nothing. Do the set-up as above, with this in
-place of step 4:
+httpbin.org can stand in for the CRM, with a random value that is a credential
+for nothing. One of its addresses checks the credential it is sent against the
+user and password written in the address, and answers yes or no without
+repeating either, so it shows whether the egress attached the stored value.
+Do the set-up as above, with this in place of step 4:
 
 ```bash
-openssl rand -hex 24 | pacific admin agent-secrets put crm_key \
-    --destination httpbin.org --value-stdin
+SECRET=$(openssl rand -hex 16)
+printf %s "$SECRET" | pacific admin agent-secrets put crm_key --form basic \
+    --username demo --destination httpbin.org --value-stdin
 ```
 
-Before the policy is attached the answer is `not_permitted`, and after it:
+Before the policy is attached the answer is `not_permitted`. After it, the run
+sends no credential and httpbin says the right one arrived; ask it for another
+password and it says no:
 
 ```console
-$ pacific -p crm-agent agent-run curl --secret crm_key https://httpbin.org/uuid
+$ pacific -p crm-agent agent-run curl --secret crm_key -i "https://httpbin.org/basic-auth/demo/$SECRET"
+HTTP 200 OK
+content-type: application/json
+date: Fri, 11 Dec 2026 00:14:29 GMT
+
 {
-  "uuid": "6143806b-1203-4a58-b000-6ed678b3c029"
+  "authenticated": true,
+  "user": "demo",
+  "authorized": true
 }
+$ pacific -p crm-agent agent-run curl --secret crm_key -i https://httpbin.org/basic-auth/demo/wrong
+HTTP 401 Unauthorized
+date: Fri, 11 Dec 2026 00:14:34 GMT
 ```
 
-`https://httpbin.org/bearer` answers with the credential it was sent, so it
-shows the other half: the secret did arrive, and the run is not shown a reply
-that carries it. The egress ends that use with `reply_withheld`, which is a
-502 of its own. Where a proxy in front of the egress shows its own page for a
-502, as the hosted egress's edge did when this was written, the code does not
-reach the CLI, and it says what it can:
+The value is in the address only so that the check has a right answer; a run
+would not have it.
+
+An address that repeats the credential it was sent is one whose reply a run is
+not shown. With the secret stored as a bearer token instead (`put crm_key
+--destination httpbin.org`), `https://httpbin.org/bearer` answers with the
+token, and the egress ends a use whose reply carries the secret with
+`reply_withheld`, which is a 502 of its own. Where a proxy in front of the
+egress shows its own page for a 502, as the hosted egress's edge did when this
+was written, the code does not reach the CLI, and it says what it can:
 
 ```console
 $ pacific -p crm-agent agent-run curl --secret crm_key https://httpbin.org/bearer
 Error: 502 from POST https://agent-egress.pacific.app/v1/present, which did not answer as the agent egress does: an HTML page titled "pacific.app | 502: Bad gateway". Whether the request was sent to the outside system is not known: something in front of the egress can answer in its place. Check before repeating a request that is not safe to send twice.
 ```
-
-Without the secret, that address answers a plain 401, which the egress would
-pass on as it does any outside reply.
 
 ## On your own machine
 
