@@ -32,6 +32,7 @@ class PacificCliRuntime:
         requested_profile: PacificCliProfileName | None,
     ) -> None:
         self.settings = settings
+        self.environment = environment
         self.http = http
         self.profiles = PacificCliProfileService(settings, environment=environment)
         self.oauth = PacificCliOAuthService(http, settings=settings)
@@ -53,6 +54,7 @@ class PacificCliRuntime:
             name=profile.name,
             base_url=profile.base_url,
             credential_from_environment=profile.credential_from_environment,
+            egress_url=profile.egress_url,
         )
 
     def client(self) -> PacificCliApiClient:

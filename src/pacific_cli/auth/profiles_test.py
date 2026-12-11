@@ -30,6 +30,7 @@ def _service(
     profile: str | None = None,
     api_key: str | None = None,
     base_url: str | None = None,
+    egress_url: str | None = None,
 ) -> PacificCliProfileService:
     return PacificCliProfileService(
         PacificCliSettings(config_dir=directory),
@@ -37,6 +38,7 @@ def _service(
             profile=profile,
             api_key=SecretStr(api_key) if api_key is not None else None,
             base_url=base_url,
+            egress_url=egress_url,
         ),
     )
 
@@ -288,3 +290,117 @@ def test_changing_the_api_credential_keeps_the_mcp_sign_in_and_removing_drops_bo
     assert resolved.mcp_url == "https://mcp.pacific.app", "normalized as a base URL"
     assert resolved.mcp_session is not None
     assert profiles.credentials().mcp_sessions == {}
+
+
+EGRESS = "https://agent-egress.pacific.app"
+
+
+def test_the_built_in_profiles_name_their_agent_egress(tmp_path: Path) -> None:
+    profiles = _service(tmp_path)
+
+    prod = profiles.resolve("prod")
+    local = profiles.resolve("local")
+
+    assert prod.egress_url == EGRESS
+    assert local.egress_url == "http://localhost:5003"
+
+
+def test_a_profiles_egress_is_kept_when_left_out_and_replaced_when_given(
+    tmp_path: Path,
+) -> None:
+    profiles = _service(tmp_path)
+    profiles.add(
+        "staging",
+        base_url="https://api.stag.pacific.app",
+        egress_url="https://agent-egress.stag.pacific.app/",
+        make_current=True,
+    )
+    profiles.save_credential(
+        "staging", credential=PacificCliApiKeyCredential(api_key=SecretStr("sk_agent"))
+    )
+
+    profiles.add(
+        "staging",
+        base_url="https://api.stag.pacific.app",
+        mcp_url="https://mcp.stag.pacific.app",
+        make_current=True,
+    )
+    kept = profiles.resolve(None)
+    profiles.add(
+        "staging",
+        base_url="https://api.stag.pacific.app",
+        egress_url="https://egress.elsewhere.test",
+        make_current=True,
+    )
+    replaced = profiles.resolve(None)
+
+    assert kept.egress_url == "https://agent-egress.stag.pacific.app", (
+        "normalized, kept"
+    )
+    assert kept.mcp_url == "https://mcp.stag.pacific.app"
+    assert replaced.egress_url == "https://egress.elsewhere.test"
+    assert replaced.mcp_url == "https://mcp.stag.pacific.app", "the MCP endpoint too"
+    assert replaced.credential is not None, "an egress is no reason to sign out"
+
+
+def test_a_built_ins_egress_follows_its_server_and_no_other(tmp_path: Path) -> None:
+    profiles = _service(tmp_path)
+
+    profiles.add("prod", base_url=PROD, make_current=False)
+    on_its_server = profiles.resolve("prod")
+    profiles.add("local", base_url="http://localhost:9999", make_current=False)
+    elsewhere = profiles.resolve("local")
+
+    assert on_its_server.egress_url == EGRESS
+    assert elsewhere.egress_url is None, (
+        "local's egress is not carried to another server"
+    )
+
+
+def test_the_egress_variable_replaces_the_profiles_and_serves_when_there_is_no_profile(
+    tmp_path: Path,
+) -> None:
+    named = _service(tmp_path, egress_url="https://egress.ci.test/").resolve("prod")
+    unnamed = _service(
+        tmp_path, base_url=PROD, api_key="sk_agent", egress_url="https://egress.ci.test"
+    ).resolve(None)
+    neither = _service(tmp_path, base_url=PROD).resolve(None)
+
+    assert named.egress_url == "https://egress.ci.test"
+    assert unnamed.egress_url == "https://egress.ci.test"
+    assert unnamed.name is None
+    assert neither.egress_url is None
+
+
+def test_a_config_file_from_before_agent_runs_still_reads(tmp_path: Path) -> None:
+    (tmp_path / PACIFIC_CLI_CONFIG_FILE_NAME).write_text(
+        '{"current_profile": "work", "profiles": {"work": {"base_url": '
+        '"https://api.acme.test", "mcp_url": "https://mcp.acme.test"}, '
+        '"old": {"base_url": "https://old.acme.test"}}}',
+        encoding="utf-8",
+    )
+
+    profiles = _service(tmp_path)
+    resolved = profiles.resolve(None)
+    profiles.add(
+        "work",
+        base_url="https://api.acme.test",
+        egress_url="https://egress.acme.test",
+        make_current=True,
+    )
+
+    assert (resolved.name, resolved.egress_url) == ("work", None)
+    assert resolved.mcp_url == "https://mcp.acme.test"
+    assert profiles.resolve(None).egress_url == "https://egress.acme.test"
+    assert profiles.resolve("old").egress_url is None
+
+
+def test_an_egress_url_must_be_an_origin(tmp_path: Path) -> None:
+    with pytest.raises(ValidationError):
+        _service(tmp_path).add(
+            "bad",
+            base_url=PROD,
+            egress_url="agent-egress.pacific.app",
+            make_current=True,
+        )
+    assert "bad" not in _service(tmp_path).profiles()
