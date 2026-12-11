@@ -650,6 +650,14 @@ class PacificCliAgentRunRefusedError(PacificCliError):
         return PacificCliAgentRunRefusedOutput(refused=self.refused)
 
 
+class PacificCliAgentRunUnexpectedAnswerError(PacificCliError):
+    """An error status that is not the egress's own answer: a proxy's page, or another server's."""
+
+    def __init__(self, message: str, *, http_status: int) -> None:
+        super().__init__(message)
+        self.http_status = http_status
+
+
 class PacificCliAgentRunOutsideFailure(PacificCliError):
     """``curl --fail``: the egress did its part and the outside system answered an error.
 

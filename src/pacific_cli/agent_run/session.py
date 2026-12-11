@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+import re
 from datetime import UTC, datetime
 
 import httpx
@@ -9,8 +11,12 @@ from pydantic import ValidationError
 
 from pacific_cli.agent_run.config import (
     PACIFIC_CLI_AGENT_RUN_ERROR_TEXT_LIMIT,
+    PACIFIC_CLI_AGENT_RUN_ERROR_TITLE_LIMIT,
     PACIFIC_CLI_AGENT_RUN_IDENTITY_TOKEN_HEADER,
     PACIFIC_CLI_AGENT_RUN_JSON_MEDIA_TYPE,
+    PACIFIC_CLI_AGENT_RUN_PAGE_MEDIA_TYPES,
+    PACIFIC_CLI_AGENT_RUN_PAGE_OPENINGS,
+    PACIFIC_CLI_AGENT_RUN_PAGE_TITLE_PATTERN,
     PACIFIC_CLI_AGENT_RUN_PROOF_HEADER,
     PACIFIC_CLI_AGENT_RUN_PROOF_LIFETIME,
     PACIFIC_CLI_AGENT_RUN_PROOF_SCHEME,
@@ -25,6 +31,7 @@ from pacific_cli.agent_run.types import (
     PacificCliAgentRunRefused,
     PacificCliAgentRunRefusedError,
     PacificCliAgentRunSavedRun,
+    PacificCliAgentRunUnexpectedAnswerError,
 )
 from pacific_cli.auth.types import PacificCliError
 
@@ -160,7 +167,8 @@ class PacificCliAgentRunSession:
         """Send one proved request to a path on the egress.
 
         Raises :class:`PacificCliAgentRunRefusedError` when the egress refuses
-        it, and ``PacificCliError`` for an error that is not the egress's own.
+        it, and :class:`PacificCliAgentRunUnexpectedAnswerError` for an error
+        that is not the egress's own.
         """
         url = self.url(path)
         proof = self.proved(method, url=url, body=body)
@@ -170,7 +178,9 @@ class PacificCliAgentRunSession:
         refused = self.refusal(response)
         if refused is not None:
             raise PacificCliAgentRunRefusedError(refused)
-        raise PacificCliError(self.unexpected(response))
+        raise PacificCliAgentRunUnexpectedAnswerError(
+            self.unexpected(response), http_status=response.status_code
+        )
 
     @staticmethod
     def refusal(response: httpx.Response) -> PacificCliAgentRunRefused | None:
@@ -192,9 +202,30 @@ class PacificCliAgentRunSession:
     def unexpected(response: httpx.Response) -> str:
         """One line for an answer that is not the egress's: a proxy's page, or another server's."""
         request = response.request
-        text = " ".join(response.text.split())[:PACIFIC_CLI_AGENT_RUN_ERROR_TEXT_LIMIT]
+        said = PacificCliAgentRunSession._said(response)
         head = (
             f"{response.status_code} from {request.method} {request.url.copy_with(query=None)}, "
             "which did not answer as the agent egress does"
         )
-        return f"{head}: {text}" if text else head
+        return f"{head}: {said}" if said else head
+
+    @staticmethod
+    def _said(response: httpx.Response) -> str:
+        """What an answer that is not the egress's said: a page by its title, anything else by its opening words."""
+        text = response.text
+        media_type = response.headers.get("content-type", "").partition(";")[0]
+        is_page = (
+            media_type.strip().lower() in PACIFIC_CLI_AGENT_RUN_PAGE_MEDIA_TYPES
+            or text.lstrip().lower().startswith(PACIFIC_CLI_AGENT_RUN_PAGE_OPENINGS)
+        )
+        if not is_page:
+            return " ".join(text.split())[:PACIFIC_CLI_AGENT_RUN_ERROR_TEXT_LIMIT]
+        found = re.search(
+            PACIFIC_CLI_AGENT_RUN_PAGE_TITLE_PATTERN, text, re.IGNORECASE | re.DOTALL
+        )
+        title = " ".join(html.unescape(found.group(1)).split()) if found else ""
+        if not title:
+            return "an HTML page"
+        return (
+            f'an HTML page titled "{title[:PACIFIC_CLI_AGENT_RUN_ERROR_TITLE_LIMIT]}"'
+        )

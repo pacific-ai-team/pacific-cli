@@ -12,6 +12,7 @@ from pacific_cli.agent_run.config import (
     PACIFIC_CLI_AGENT_RUN_NEEDS_AGENT_KEY,
     PACIFIC_CLI_AGENT_RUN_NO_EGRESS,
     PACIFIC_CLI_AGENT_RUN_NOT_STARTED,
+    PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN,
 )
 from pacific_cli.agent_run.fake_egress_test import (
     ACCOUNTABLE_USER_ID,
@@ -54,6 +55,16 @@ from pacific_cli.auth.types import (
 
 ASK = PacificCliAgentRunPresentRequest(
     secret=SECRET_NAME, method="GET", url=OUTSIDE_URL
+)
+
+#: How an edge in front of a hosted egress answers in place of the egress's own
+#: 502: the opening of the page it shows, as it arrived.
+EDGE_PAGE = (
+    b'<!DOCTYPE html> <!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US">'
+    b' <![endif]--> <!--[if gt IE 8]><!--> <html class="no-js" lang="en-US">'
+    b" <!--<![endif]--> <head> <title>pacific.test | 502: Bad gateway</title>"
+    b' <meta charset="UTF-8" /> </head> <body> <div id="cf-wrapper"> </div> </body>'
+    b" </html>"
 )
 
 
@@ -803,7 +814,31 @@ def test_a_real_door_refusal_reaches_the_person_as_the_door_worded_it(
             "text/html",
             b"<html><title>502 Bad Gateway</title><body>nginx</body></html>",
             "502 from GET https://egress.pacific.test/v1/identity, which did not "
-            "answer as the agent egress does",
+            'answer as the agent egress does: an HTML page titled "502 Bad Gateway"',
+        ),
+        (
+            502,
+            "text/html; charset=UTF-8",
+            EDGE_PAGE,
+            'does: an HTML page titled "pacific.test | 502: Bad gateway"',
+        ),
+        (
+            503,
+            "text/plain",
+            b"<!DOCTYPE html><html><body><h1>Unavailable</h1></body></html>",
+            "which did not answer as the agent egress does: an HTML page",
+        ),
+        (
+            504,
+            "text/html",
+            b"<html><title>Tom &amp; Jerry&#39;s\n   gateway</title></html>",
+            'an HTML page titled "Tom & Jerry\'s gateway"',
+        ),
+        (
+            502,
+            "text/plain",
+            b"upstream connect error or disconnect/reset before headers",
+            "does: upstream connect error or disconnect/reset before headers",
         ),
         (404, "application/json", b'{"detail":"Not Found"}', "404 from GET"),
         (200, "application/json", b'{"status":"ok"}', "200 from GET"),
@@ -828,7 +863,92 @@ def test_an_answer_that_is_not_the_egresss_is_one_line_naming_the_request(
     message = raised.value.format_message()
     assert says in message
     assert "\n" not in message
+    assert "<" not in message
     assert not isinstance(raised.value, PacificCliAgentRunRefusedError)
+    # Asking who the run is has nothing sent anywhere, whatever answered.
+    assert PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN not in message
+
+
+@pytest.mark.parametrize(
+    ("status", "content_type", "body"),
+    [
+        (502, "text/html; charset=UTF-8", EDGE_PAGE),
+        (504, "text/html", b"<html><title>504 Gateway Time-out</title></html>"),
+        (500, "text/plain", b"Internal Server Error"),
+        (502, "application/json", b'{"detail":"Bad Gateway"}'),
+    ],
+)
+def test_a_secret_use_answered_by_something_else_says_it_may_have_been_sent(
+    tmp_path: Path,
+    deployment: FakeAgentRunDeployment,
+    status: int,
+    content_type: str,
+    body: bytes,
+) -> None:
+    """A proxy that shows its own page for the egress's 502 hides a use that was sent."""
+    service = _service(fake_runtime(tmp_path, deployment))
+    service.start(ephemeral=False)
+    deployment.egress_answer = (status, content_type, body)
+
+    with pytest.raises(PacificCliError) as raised:
+        service.present(ASK)
+
+    message = raised.value.format_message()
+    assert message.startswith(
+        f"{status} from POST https://egress.pacific.test/v1/present, which did "
+        "not answer as the agent egress does"
+    )
+    assert message.endswith(f". {PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN}")
+    assert "\n" not in message
+    assert "<" not in message
+    assert raised.value.exit_code == 1
+    assert not isinstance(raised.value, PacificCliAgentRunRefusedError)
+
+
+@pytest.mark.parametrize(
+    ("status", "content_type", "body"),
+    [
+        (403, "text/html", b"<html><title>Attention Required!</title></html>"),
+        (404, "application/json", b'{"detail":"Not Found"}'),
+        (429, "text/plain", b"rate limited"),
+    ],
+)
+def test_a_secret_use_turned_away_before_the_egress_is_not_said_to_be_unknown(
+    tmp_path: Path,
+    deployment: FakeAgentRunDeployment,
+    status: int,
+    content_type: str,
+    body: bytes,
+) -> None:
+    """The egress words every 4xx of its own, so another's came from in front of it."""
+    service = _service(fake_runtime(tmp_path, deployment))
+    service.start(ephemeral=False)
+    deployment.egress_answer = (status, content_type, body)
+
+    with pytest.raises(PacificCliError) as raised:
+        service.present(ASK)
+
+    message = raised.value.format_message()
+    assert message.startswith(f"{status} from POST")
+    assert PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN not in message
+    assert "\n" not in message
+
+
+def test_the_egresss_own_502_is_still_its_refusal_and_not_an_unknown_outcome(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    service = _service(fake_runtime(tmp_path, deployment))
+    service.start(ephemeral=False)
+    deployment.egress_answer = (
+        502,
+        "application/json",
+        refusal_body("reply_withheld", "The reply is withheld."),
+    )
+
+    with pytest.raises(PacificCliAgentRunRefusedError) as raised:
+        service.present(ASK)
+
+    assert raised.value.format_message() == "reply_withheld: The reply is withheld."
 
 
 def test_no_error_of_a_run_repeats_the_private_key_or_the_agent_key(

@@ -28,7 +28,9 @@ from pacific_cli.agent_run.config import (
     PACIFIC_CLI_AGENT_RUN_NEEDS_AGENT_KEY,
     PACIFIC_CLI_AGENT_RUN_NO_EGRESS,
     PACIFIC_CLI_AGENT_RUN_NOT_STARTED,
+    PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN,
     PACIFIC_CLI_AGENT_RUN_PRESENT_PATH,
+    PACIFIC_CLI_AGENT_RUN_SERVER_ERROR_STATUS,
 )
 from pacific_cli.agent_run.keys import (
     PacificCliAgentRunKeyPair,
@@ -56,6 +58,7 @@ from pacific_cli.agent_run.types import (
     PacificCliAgentRunSavedRun,
     PacificCliAgentRunTokenHeader,
     PacificCliAgentRunTokenRefusalCode,
+    PacificCliAgentRunUnexpectedAnswerError,
     PacificCliAgentRunWorkload,
 )
 from pacific_cli.auth.client import PacificCliApiClient
@@ -195,11 +198,20 @@ class PacificCliAgentRunService:
         The request is turned into bytes once: the bytes the proof hashes are
         the bytes that are sent.
         """
-        response = self.session().request(
-            HTTPMethod.POST,
-            path=PACIFIC_CLI_AGENT_RUN_PRESENT_PATH,
-            body=request.body(),
-        )
+        try:
+            response = self.session().request(
+                HTTPMethod.POST,
+                path=PACIFIC_CLI_AGENT_RUN_PRESENT_PATH,
+                body=request.body(),
+            )
+        except PacificCliAgentRunUnexpectedAnswerError as unexpected:
+            if unexpected.http_status < PACIFIC_CLI_AGENT_RUN_SERVER_ERROR_STATUS:
+                raise
+            # The egress may have sent the request and had its own answer
+            # replaced on the way back: the person has to be told it may have.
+            raise PacificCliError(
+                f"{unexpected.format_message()}. {PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN}"
+            ) from unexpected
         return self._read(response, model=PacificCliAgentRunPresentedReply).parsed
 
     def present_once_approved(

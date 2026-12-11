@@ -12,6 +12,7 @@ import pytest
 from click.testing import CliRunner, Result
 
 from pacific_cli.agent_run.commands import agent_run_group
+from pacific_cli.agent_run.config import PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN
 from pacific_cli.agent_run.fake_egress_test import (
     ACCOUNTABLE_USER_ID,
     ACTING_USER_ID,
@@ -36,7 +37,7 @@ from pacific_cli.agent_run.fake_egress_test import (
     fake_runtime,
     proof_of,
 )
-from pacific_cli.agent_run.service_test import _browser_session
+from pacific_cli.agent_run.service_test import EDGE_PAGE, _browser_session
 from pacific_cli.agent_run.types import PacificCliAgentRunRefusalCode
 from pacific_cli.auth.commands import profile_group
 from pacific_cli.auth.config import PacificCliEnvironment
@@ -350,6 +351,26 @@ def test_a_refusal_is_one_line_on_stderr_exit_1_and_with_json_its_shape_on_stdou
         }
     }
     assert deployment.outside_requests == []
+
+
+def test_a_page_shown_in_place_of_the_egresss_answer_is_one_plain_line(
+    runtime: PacificCliRuntime, deployment: FakeAgentRunDeployment
+) -> None:
+    """What a hosted egress's edge sends for the egress's own 502, a withheld reply included."""
+    _started(runtime)
+    deployment.egress_answer = (502, "text/html; charset=UTF-8", EDGE_PAGE)
+
+    in_words = _run(runtime, *CURL)
+    as_json = _run(runtime, *CURL, "--json")
+
+    for result in (in_words, as_json):
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert result.stderr == (
+            f"Error: 502 from POST {EGRESS}/v1/present, which did not answer as "
+            'the agent egress does: an HTML page titled "pacific.test | 502: Bad '
+            f'gateway". {PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN}\n'
+        )
 
 
 def test_a_held_use_names_where_it_is_decided_and_json_carries_the_approval(

@@ -84,13 +84,13 @@ pacific-server and a stand-in CRM on loopback.
 ```console
 $ pacific -p crm-agent agent-run start
 Started an agent run.
-workload:        wimse://<trust domain>/organizations/<organization id>/agents/<agent id>/runs/fLNL5ONst8rQrWztIPPRLijeU00w7mXu8MQZbDZ_DF8
+workload:        wimse://pacific.app/organizations/<organization id>/agents/<agent id>/runs/fLNL5ONst8rQrWztIPPRLijeU00w7mXu8MQZbDZ_DF8
 run id:          fLNL5ONst8rQrWztIPPRLijeU00w7mXu8MQZbDZ_DF8
 organization:    <organization id>
 agent:           <agent id>
 answers for it:  <your user id>
 acting user:     <your user id>
-issued by:       <the API's issuer name> (key agent-run-identity-v1)
+issued by:       https://api.pacific.app (key agent-run-identity-v1)
 issued:          2026-12-10 23:05:44 UTC
 expires:         2026-12-10 23:20:44 UTC
 api:             https://api.pacific.app
@@ -244,6 +244,41 @@ expired_proof              proof_expired           proof_expired           401  
 ```
 
 It exits 1 if any line differs, and prints `DIFFERS` on that line.
+
+## Without a CRM of your own
+
+Any address that answers over https can stand in for the CRM, with a random
+value that is a credential for nothing. Do the set-up as above, with this in
+place of step 4:
+
+```bash
+openssl rand -hex 24 | pacific admin agent-secrets put crm_key \
+    --destination httpbin.org --value-stdin
+```
+
+Before the policy is attached the answer is `not_permitted`, and after it:
+
+```console
+$ pacific -p crm-agent agent-run curl --secret crm_key https://httpbin.org/uuid
+{
+  "uuid": "6143806b-1203-4a58-b000-6ed678b3c029"
+}
+```
+
+`https://httpbin.org/bearer` answers with the credential it was sent, so it
+shows the other half: the secret did arrive, and the run is not shown a reply
+that carries it. The egress ends that use with `reply_withheld`, which is a
+502 of its own. Where a proxy in front of the egress shows its own page for a
+502, as the hosted egress's edge did when this was written, the code does not
+reach the CLI, and it says what it can:
+
+```console
+$ pacific -p crm-agent agent-run curl --secret crm_key https://httpbin.org/bearer
+Error: 502 from POST https://agent-egress.pacific.app/v1/present, which did not answer as the agent egress does: an HTML page titled "pacific.app | 502: Bad gateway". Whether the request was sent to the outside system is not known: something in front of the egress can answer in its place. Check before repeating a request that is not safe to send twice.
+```
+
+Without the secret, that address answers a plain 401, which the egress would
+pass on as it does any outside reply.
 
 ## On your own machine
 

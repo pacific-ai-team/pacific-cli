@@ -4,8 +4,8 @@
 # is also who may own a key for it: an agent key belongs to a person who can
 # use the agent, and that person answers for every run the key starts.
 #
-# It holds no access of its own. What its runs may do with a stored secret
-# comes from the crm-reads policy (policies/), attached to it afterwards.
+# What its runs may do with a stored secret comes from the crm-reads policy
+# (policies/), attached to it afterwards. Until then no run of it may use one.
 #
 # {{ADMIN}} stands for that admin's Pacific user id (a UUID), which the server
 # requires here: `pacific whoami` prints it as `user`. Creating an agent

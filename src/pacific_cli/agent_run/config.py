@@ -110,6 +110,25 @@ PACIFIC_CLI_AGENT_RUN_APPROVAL_WAIT_PARAM = "wait"
 PACIFIC_CLI_AGENT_RUN_APPROVAL_MIN_INTERVAL = timedelta(seconds=1)
 #: How much of an answer that is not the egress's own shape an error quotes.
 PACIFIC_CLI_AGENT_RUN_ERROR_TEXT_LIMIT = 500
+#: A page is named by its title and never quoted: its markup says nothing.
+PACIFIC_CLI_AGENT_RUN_ERROR_TITLE_LIMIT = 120
+PACIFIC_CLI_AGENT_RUN_PAGE_MEDIA_TYPES: tuple[str, ...] = (
+    "text/html",
+    "application/xhtml+xml",
+)
+PACIFIC_CLI_AGENT_RUN_PAGE_OPENINGS: tuple[str, ...] = ("<!doctype html", "<html")
+PACIFIC_CLI_AGENT_RUN_PAGE_TITLE_PATTERN = r"<title[^>]*>(.*?)</title>"
+#: The least status that can stand where the egress's own answer was. The
+#: egress ends four uses of a secret with a 502 (credential_unavailable,
+#: destination_unreachable, destination_failed, reply_withheld), and a proxy
+#: in front of it that shows its own page for a 502 hides which one it was. A
+#: 4xx that is not the egress's was answered before the egress was asked.
+PACIFIC_CLI_AGENT_RUN_SERVER_ERROR_STATUS = 500
+PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN = (
+    "Whether the request was sent to the outside system is not known: "
+    "something in front of the egress can answer in its place. Check before "
+    "repeating a request that is not safe to send twice."
+)
 
 #: Under the configuration directory: one file per profile, each holding a
 #: run's private key.

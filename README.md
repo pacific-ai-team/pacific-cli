@@ -455,6 +455,14 @@ answers for the run decides; with `--wait` the command prints the link, waits
 for the decision (up to `$PACIFIC_CLI_AGENT_APPROVAL_TIMEOUT`, ten minutes) and
 asks again.
 
+An error that is not the egress's own, such as a proxy's page, is one line
+naming the request and what answered, with exit 1. For `curl`, a status of 500
+or above adds that whether the request was sent is not known. The egress ends
+some uses with a 502 of its own (`reply_withheld`, when the outside reply
+carried the secret, is one), and a proxy in front of it that shows its own
+page for a 502 hides which ending it was. Check before repeating a request
+that is not safe to send twice.
+
 `probe` sends the egress one request it must accept and twelve it must refuse,
 each wrong in one way (no token, a changed token, no proof, a proof used twice,
 one from another key, one made for another token, address, method, query or
