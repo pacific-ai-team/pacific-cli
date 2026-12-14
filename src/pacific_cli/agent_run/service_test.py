@@ -46,8 +46,10 @@ from pacific_cli.agent_run.types import (
     PacificCliAgentRunPresentRequest,
     PacificCliAgentRunRefusedError,
 )
+from pacific_cli.auth.config import PacificCliEnvironment, PacificCliSettings
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import (
+    PacificCliApiKeyCredential,
     PacificCliError,
     PacificCliOAuthClientId,
     PacificCliOAuthCredential,
@@ -326,10 +328,143 @@ def test_a_run_is_not_renewed_as_another_agent_or_at_another_api(
     with pytest.raises(PacificCliError, match="no longer names the agent"):
         service.whoami()
     store.save(saved.model_copy(update={"api_url": "https://api.elsewhere.test"}))
-    with pytest.raises(PacificCliError, match="issued by https://api.elsewhere.test"):
+    with pytest.raises(
+        PacificCliError, match="started against https://api.elsewhere.test"
+    ):
         service.whoami()
 
     assert deployment.admitted == []
+
+
+OTHER_API = "https://api.elsewhere.test"
+OTHER_EGRESS = "https://egress.elsewhere.test"
+
+
+def _repointed(tmp_path: Path, deployment: FakeAgentRunDeployment) -> PacificCliRuntime:
+    """The ``agent`` profile pointed at another server, with the run saved for the old one still on disk.
+
+    Nothing forgets the run here, which is how an edited ``config.json`` or a
+    run kept with ``--run-file`` leaves things. The new server's key is
+    stored, so the server is all that stands between the old run and a send.
+    """
+    repointed = PacificCliRuntime(
+        PacificCliSettings(config_dir=tmp_path / "config"),
+        environment=PacificCliEnvironment(
+            profile=None, api_key=None, base_url=None, mcp_url=None, egress_url=None
+        ),
+        http=httpx.Client(transport=httpx.MockTransport(deployment.handle)),
+        requested_profile=None,
+    )
+    repointed.profiles.add(
+        "agent", base_url=OTHER_API, egress_url=OTHER_EGRESS, make_current=True
+    )
+    repointed.profiles.save_credential(
+        "agent", credential=PacificCliApiKeyCredential(api_key=SecretStr(AGENT_KEY))
+    )
+    return repointed
+
+
+def test_a_run_is_not_used_once_its_profile_points_at_another_server(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    """The token has fifteen minutes left and the old egress would still take it: the CLI must not send it."""
+    _service(fake_runtime(tmp_path, deployment)).start(ephemeral=False)
+    assert _run_file(tmp_path).exists()
+    service = _service(_repointed(tmp_path, deployment))
+    sent_before = len(deployment.requests)
+
+    refused = []
+    for use in (
+        service.whoami,
+        lambda: service.present(ASK),
+        lambda: service.present_once_approved(ASK),
+        lambda: service.proof("GET", target="/v1/identity"),
+        service.session,
+    ):
+        with pytest.raises(PacificCliError) as raised:
+            use()
+        refused.append(raised.value.format_message())
+
+    assert len(deployment.requests) == sent_before
+    assert deployment.admitted == []
+    assert deployment.outside_requests == []
+    for message in refused:
+        assert f"was started against {API}" in message
+        assert f"this profile points at {OTHER_API}" in message
+        assert "nothing was sent" in message
+        assert "`pacific agent-run start`" in message
+
+
+def test_naming_the_old_egress_does_not_bring_a_repointed_run_back(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    _service(fake_runtime(tmp_path, deployment)).start(ephemeral=False)
+    service = _service(_repointed(tmp_path, deployment), egress_url=EGRESS)
+    sent_before = len(deployment.requests)
+
+    with pytest.raises(PacificCliError, match="was started against"):
+        service.whoami()
+
+    assert len(deployment.requests) == sent_before
+
+
+def test_a_repointed_run_can_still_be_read_and_ended_and_a_new_one_begun(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    """Reading and deleting send nothing; ``start`` puts a run for the new server in its place."""
+    _service(fake_runtime(tmp_path, deployment)).start(ephemeral=False)
+    old_seed = _seed(tmp_path)
+    service = _service(_repointed(tmp_path, deployment))
+    sent_before = len(deployment.requests)
+
+    shown = service.described(service.saved())
+    ended = service.end()
+
+    assert (shown.api_url, shown.egress_url) == (API, EGRESS)
+    assert ended.ended
+    assert not _run_file(tmp_path).exists()
+    assert len(deployment.requests) == sent_before
+    assert old_seed not in shown.printed()
+
+
+def test_a_run_is_used_only_as_the_profile_it_was_started_under(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    """``Agent`` and ``agent`` are two profiles and, on a volume that ignores case, one file."""
+    runtime = fake_runtime(tmp_path, deployment)
+    service = _service(runtime)
+    service.start(ephemeral=False)
+    store = PacificCliAgentRunStore.for_profile("agent", settings=runtime.settings)
+    started = service.saved()
+    sent_before = len(deployment.requests)
+
+    store.save(started.model_copy(update={"profile": "Agent"}))
+    with pytest.raises(PacificCliError) as raised:
+        service.whoami()
+    store.save(started.model_copy(update={"profile": None}))
+    unnamed = service.whoami()
+
+    assert started.profile == "agent"
+    message = raised.value.format_message()
+    assert "was started under the profile 'Agent', not 'agent'" in message
+    assert "nothing was sent" in message
+    assert "pacific -p Agent agent-run" in message
+    assert len(deployment.requests) == sent_before + 1
+    assert unnamed.parsed.workload == started.workload
+
+
+def test_a_run_file_written_before_runs_named_their_profile_still_loads(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    runtime = fake_runtime(tmp_path, deployment)
+    service = _service(runtime)
+    service.start(ephemeral=False)
+    written = json.loads(_run_file(tmp_path).read_text(encoding="utf-8"))
+    del written["profile"]
+    _run_file(tmp_path).write_text(json.dumps(written), encoding="utf-8")
+
+    assert service.saved().profile is None
+    assert service.whoami().parsed.run_key == service.saved().public_key.thumbprint()
 
 
 def test_starting_again_replaces_the_run_with_a_new_key(
@@ -511,6 +646,40 @@ def test_a_token_for_another_key_is_not_kept(
         _service(runtime).start(ephemeral=False)
 
     assert not _run_file(tmp_path).exists()
+
+
+def test_a_renewal_answered_with_a_token_for_another_key_is_not_kept(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    """The answer names this run's workload beside a token that is some other run's."""
+    deployment.token_lifetime = timedelta(seconds=45)
+    runtime = fake_runtime(tmp_path, deployment)
+    service = _service(runtime)
+    service.start(ephemeral=False)
+    started = service.saved()
+    other = _service(fake_runtime(tmp_path / "other", deployment))
+    other.start(ephemeral=False)
+    stolen = other.saved()
+    answer = {
+        "identity_token": stolen.identity_token,
+        "workload": started.workload,
+        "expires_at": (datetime.now(UTC) + timedelta(minutes=15)).isoformat(),
+    }
+
+    def swapped(request: httpx.Request) -> httpx.Response:
+        if request.url.path == TOKEN_PATH:
+            return httpx.Response(200, json=answer)
+        return deployment.handle(request)
+
+    runtime.http = httpx.Client(transport=httpx.MockTransport(swapped))
+    renewing = _service(runtime)
+    admitted_before = len(deployment.admitted)
+
+    with pytest.raises(PacificCliError, match="names another key than this run's"):
+        renewing.whoami()
+
+    assert renewing.saved() == started
+    assert len(deployment.admitted) == admitted_before
 
 
 def test_no_egress_anywhere_names_the_three_ways_to_set_one(
@@ -932,6 +1101,90 @@ def test_a_secret_use_turned_away_before_the_egress_is_not_said_to_be_unknown(
     assert message.startswith(f"{status} from POST")
     assert PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN not in message
     assert "\n" not in message
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        httpx.ReadTimeout,
+        httpx.WriteTimeout,
+        httpx.ReadError,
+        httpx.WriteError,
+        httpx.RemoteProtocolError,
+    ],
+)
+def test_a_secret_use_whose_connection_ends_says_it_may_have_been_sent(
+    tmp_path: Path,
+    deployment: FakeAgentRunDeployment,
+    broken: type[httpx.TransportError],
+) -> None:
+    """The egress had the request, or part of it, and may have forwarded it before the connection went."""
+    runtime = fake_runtime(tmp_path, deployment)
+    _service(runtime).start(ephemeral=False)
+
+    def dropped(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/present":
+            raise broken("The read operation timed out", request=request)
+        return deployment.handle(request)
+
+    runtime.http = httpx.Client(transport=httpx.MockTransport(dropped))
+
+    with pytest.raises(PacificCliError) as raised:
+        _service(runtime).present(ASK)
+
+    message = raised.value.format_message()
+    assert message == (
+        f"No whole answer came back from POST {EGRESS}/v1/present (The read "
+        "operation timed out). Whether the request was sent to the outside "
+        "system is not known: the egress may have sent it before the "
+        "connection ended. Check before repeating a request that is not safe "
+        "to send twice."
+    )
+    assert "\n" not in message
+    assert not isinstance(raised.value, PacificCliAgentRunRefusedError)
+
+
+@pytest.mark.parametrize(
+    "broken", [httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout]
+)
+def test_a_secret_use_that_never_connected_is_not_said_to_be_unknown(
+    tmp_path: Path,
+    deployment: FakeAgentRunDeployment,
+    broken: type[httpx.TransportError],
+) -> None:
+    """No connection, no request: the root command says it could not reach the egress."""
+    runtime = fake_runtime(tmp_path, deployment)
+    _service(runtime).start(ephemeral=False)
+
+    def unreachable(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/present":
+            raise broken("All connection attempts failed", request=request)
+        return deployment.handle(request)
+
+    runtime.http = httpx.Client(transport=httpx.MockTransport(unreachable))
+
+    with pytest.raises(broken):
+        _service(runtime).present(ASK)
+
+
+def test_a_renewal_that_times_out_is_the_apis_failure_and_nothing_was_asked_of_the_egress(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    deployment.token_lifetime = timedelta(seconds=45)
+    runtime = fake_runtime(tmp_path, deployment)
+    _service(runtime).start(ephemeral=False)
+
+    def api_hangs(request: httpx.Request) -> httpx.Response:
+        if request.url.path == TOKEN_PATH:
+            raise httpx.ReadTimeout("The read operation timed out", request=request)
+        return deployment.handle(request)
+
+    runtime.http = httpx.Client(transport=httpx.MockTransport(api_hangs))
+
+    with pytest.raises(httpx.ReadTimeout):
+        _service(runtime).present(ASK)
+
+    assert deployment.outside_requests == []
 
 
 def test_the_egresss_own_502_is_still_its_refusal_and_not_an_unknown_outcome(

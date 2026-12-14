@@ -13,7 +13,6 @@ from pydantic import SecretStr
 from rich.console import Console
 from rich.table import Table
 
-from pacific_cli.agent_run.store import PacificCliAgentRunStore
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import (
     PacificCliApiError,
@@ -64,7 +63,8 @@ def profile_group() -> None:
 @click.option(
     "--egress-url",
     help="The server's agent egress, for `pacific agent-run`, such as "
-    "https://agent-egress.pacific.app. Kept when left out",
+    "https://agent-egress.pacific.app. Kept when left out, while the server "
+    "stays the same",
 )
 @click.option("--use", "make_current", is_flag=True, help="Make it the current profile")
 @click.pass_obj
@@ -78,7 +78,9 @@ def profile_add(
 ) -> None:
     """Add a profile, or repoint one.
 
-    Pointing an existing profile at another server signs it out. Running it again with the same --base-url keeps the sign-in, so it is also
+    Pointing an existing profile at another server signs it out, deletes an
+    agent run saved for it, and drops its agent egress unless one is named.
+    Running it again with the same --base-url keeps the sign-in, so it is also
     how to add an MCP endpoint or an agent egress to a profile you already use.
     """
     profile = runtime.profiles.add(
@@ -152,8 +154,6 @@ def profile_rm(runtime: PacificCliRuntime, name: str) -> None:
     mcp = runtime.sign_out_mcp(name)
     if mcp is not None:
         click.echo(mcp)
-    if PacificCliAgentRunStore.for_profile(name, settings=runtime.settings).delete():
-        click.echo("Deleted its saved agent run.")
     runtime.profiles.remove(name)
     click.echo(f"Removed {name}")
 

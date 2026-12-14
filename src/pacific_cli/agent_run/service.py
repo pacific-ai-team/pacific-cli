@@ -17,8 +17,6 @@ from http import HTTPMethod
 import httpx
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
-from pacific_cli.admin.config import PACIFIC_CLI_INSUFFICIENT_SCOPE
-from pacific_cli.admin.types import PacificCliToolRefusalResponse
 from pacific_cli.agent_run.config import (
     PACIFIC_CLI_AGENT_RUN_APPROVAL_MIN_INTERVAL,
     PACIFIC_CLI_AGENT_RUN_APPROVAL_WAIT,
@@ -26,10 +24,12 @@ from pacific_cli.agent_run.config import (
     PACIFIC_CLI_AGENT_RUN_IDENTITY_PATH,
     PACIFIC_CLI_AGENT_RUN_IDENTITY_TOKEN_PATH,
     PACIFIC_CLI_AGENT_RUN_NEEDS_AGENT_KEY,
+    PACIFIC_CLI_AGENT_RUN_NO_ANSWER,
     PACIFIC_CLI_AGENT_RUN_NO_EGRESS,
     PACIFIC_CLI_AGENT_RUN_NOT_STARTED,
     PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN,
     PACIFIC_CLI_AGENT_RUN_PRESENT_PATH,
+    PACIFIC_CLI_AGENT_RUN_SCOPE_HINT,
     PACIFIC_CLI_AGENT_RUN_SERVER_ERROR_STATUS,
 )
 from pacific_cli.agent_run.keys import (
@@ -73,6 +73,18 @@ from pacific_cli.refusals import PacificCliRefusalService
 
 _JSON = TypeAdapter(JsonValue)
 
+#: The ways a request can fail before any of it has left: no connection was
+#: made, or none could be had. Every other failure of the transport comes
+#: after the egress may have read the request.
+_NOTHING_SENT: tuple[type[httpx.TransportError], ...] = (
+    httpx.ConnectError,
+    httpx.ConnectTimeout,
+    httpx.PoolTimeout,
+    httpx.ProxyError,
+    httpx.UnsupportedProtocol,
+    httpx.LocalProtocolError,
+)
+
 
 class PacificCliAgentRunService:
     """Starts, renews, uses and ends the one run a run file holds."""
@@ -88,9 +100,8 @@ class PacificCliAgentRunService:
         notify: Callable[[str], None],
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
-        """``egress_url`` is the egress named for this command (``--egress-url`` or
-        PACIFIC_EGRESS_URL). None leaves a saved run talking to the egress it was
-        started for, and starts a new one against the profile's."""
+        """``egress_url`` is what ``--egress-url`` named for this command, or None.
+        :meth:`egress_for` is where it is weighed against everything else."""
         self._client = client
         self._http = http
         self._store = store
@@ -107,9 +118,7 @@ class PacificCliAgentRunService:
         and the key pair is dropped, so all it shows is that the agent's key
         can begin a run.
         """
-        egress_url = self._egress_url or self._client.profile.egress_url
-        if egress_url is None:
-            raise PacificCliError(PACIFIC_CLI_AGENT_RUN_NO_EGRESS)
+        egress_url = self.egress_for(None)
         key = PacificCliAgentRunKeyPair.generate()
         issued = self._issued(key.public_jwk())
         run = PacificCliAgentRunSavedRun(
@@ -120,6 +129,7 @@ class PacificCliAgentRunService:
             expires_at=issued.expires_at,
             api_url=self._client.profile.base_url,
             egress_url=egress_url,
+            profile=self._client.profile.name,
         )
         # Read before it is kept: a token for another key is not this run's.
         description = self.described(run, saved=not ephemeral)
@@ -134,27 +144,75 @@ class PacificCliAgentRunService:
             raise PacificCliError(PACIFIC_CLI_AGENT_RUN_NOT_STARTED)
         return run
 
+    def egress_for(self, run: PacificCliAgentRunSavedRun | None) -> str:
+        """The egress a command talks to. This is the one place that decides it.
+
+        What was named for this command comes first (``--egress-url``, then
+        PACIFIC_EGRESS_URL), then the egress ``run`` was started for, then the
+        profile's own. A saved run comes before the profile so that editing a
+        profile's egress does not quietly send a live run somewhere else.
+        Raises ``PacificCliError`` when nothing names one.
+        """
+        profile = self._client.profile
+        from_environment = (
+            profile.egress_url if profile.egress_from_environment else None
+        )
+        chosen = (
+            self._egress_url
+            or from_environment
+            or (run.egress_url if run is not None else None)
+            or profile.egress_url
+        )
+        if chosen is None:
+            raise PacificCliError(PACIFIC_CLI_AGENT_RUN_NO_EGRESS)
+        return chosen
+
+    def usable(self) -> PacificCliAgentRunSavedRun:
+        """The saved run, once it is this profile's to act as.
+
+        Checked on every use, not only when the token is renewed: a run is
+        for the server and the profile it was started under, and a profile
+        that has since been pointed elsewhere must not go on acting as it for
+        as long as the token lasts. Raises ``PacificCliError`` otherwise,
+        before anything is sent.
+        """
+        run = self.saved()
+        profile = self._client.profile
+        if run.api_url != profile.base_url:
+            raise PacificCliError(
+                f"The run in {self._store.path} was started against "
+                f"{run.api_url}, and this profile points at {profile.base_url}, "
+                "so nothing was sent. `pacific agent-run start` begins a run "
+                "here, in place of that one."
+            )
+        if (
+            run.profile is not None
+            and profile.name is not None
+            and run.profile != profile.name
+        ):
+            raise PacificCliError(
+                f"The run in {self._store.path} was started under the profile "
+                f"{run.profile!r}, not {profile.name!r}, so nothing was sent. "
+                f"Use it as that profile (`pacific -p {run.profile} agent-run "
+                "...`), or `pacific agent-run start` to begin one for this "
+                "profile in its place."
+            )
+        return run
+
     def renewed(self) -> PacificCliAgentRunSavedRun:
-        """The saved run with an identity token that is not about to lapse.
+        """The usable run with an identity token that is not about to lapse.
 
         A token within the refresh window is asked for again with the same
         public key, so the run stays the run it was, and the new one is saved.
         """
-        run = self.saved()
+        run = self.usable()
         if not self._lapsing(run):
             return run
         with self._store.locked():
             # Another command may have renewed it while this one waited.
-            run = self.saved()
+            run = self.usable()
             if not self._lapsing(run):
                 return run
-            if run.api_url != self._client.profile.base_url:
-                raise PacificCliError(
-                    f"This run's identity token has lapsed, and it was issued by "
-                    f"{run.api_url}, not {self._client.profile.base_url}. Renew it "
-                    "under the profile it began with (`pacific -p NAME agent-run "
-                    "...`), or `pacific agent-run end` and start again."
-                )
             issued = self._issued(run.public_key)
             if issued.workload != run.workload:
                 raise PacificCliError(
@@ -163,6 +221,9 @@ class PacificCliAgentRunService:
                     "start again."
                 )
             renewed = run.renewed(issued)
+            # Read before it is kept, as a first token is: one for another key
+            # is not this run's, whatever workload the answer names beside it.
+            self.described(renewed)
             self._store.save(renewed)
             return renewed
 
@@ -172,7 +233,7 @@ class PacificCliAgentRunService:
         return PacificCliAgentRunSession(
             run,
             key=self._key_of(run),
-            egress_url=self._egress_url or run.egress_url,
+            egress_url=self.egress_for(run),
             http=self._http,
         )
 
@@ -196,10 +257,15 @@ class PacificCliAgentRunService:
         """Have the egress make ``request`` with the secret it names, and hand back the outside reply.
 
         The request is turned into bytes once: the bytes the proof hashes are
-        the bytes that are sent.
+        the bytes that are sent. Whenever the egress may have sent the request
+        and its own answer did not arrive, the error says the outcome is not
+        known.
         """
+        # Outside the block below: a failure to renew the token is a failure
+        # to reach the API, before the egress has been asked anything.
+        session = self.session()
         try:
-            response = self.session().request(
+            response = session.request(
                 HTTPMethod.POST,
                 path=PACIFIC_CLI_AGENT_RUN_PRESENT_PATH,
                 body=request.body(),
@@ -208,10 +274,22 @@ class PacificCliAgentRunService:
             if unexpected.http_status < PACIFIC_CLI_AGENT_RUN_SERVER_ERROR_STATUS:
                 raise
             # The egress may have sent the request and had its own answer
-            # replaced on the way back: the person has to be told it may have.
+            # replaced on the way back.
             raise PacificCliError(
                 f"{unexpected.format_message()}. {PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN}"
             ) from unexpected
+        except httpx.TransportError as broken:
+            if isinstance(broken, _NOTHING_SENT):
+                raise
+            # A read that timed out, or a connection that dropped, after the
+            # egress had the request: it may have gone out all the same.
+            raise PacificCliError(
+                PACIFIC_CLI_AGENT_RUN_NO_ANSWER.format(
+                    method=HTTPMethod.POST,
+                    url=session.url(PACIFIC_CLI_AGENT_RUN_PRESENT_PATH),
+                    error=str(broken) or type(broken).__name__,
+                )
+            ) from broken
         return self._read(response, model=PacificCliAgentRunPresentedReply).parsed
 
     def present_once_approved(
@@ -351,7 +429,7 @@ class PacificCliAgentRunService:
             issued_at=datetime.fromtimestamp(claims.iat, tz=UTC),
             expires_at=run.expires_at,
             api_url=run.api_url,
-            egress_url=self._egress_url or run.egress_url,
+            egress_url=self.egress_for(run),
             run_file=self._store.path if saved else None,
             identity_token=run.identity_token if with_token else None,
         )
@@ -424,18 +502,9 @@ class PacificCliAgentRunService:
                 f"{exc.format_message()}\n  This server has no route that issues "
                 "run identity tokens; it may predate agent run identity."
             )
-        try:
-            scope = PacificCliToolRefusalResponse.model_validate_json(exc.body).detail
-        except ValidationError:
-            return exc
-        if scope.reason == PACIFIC_CLI_INSUFFICIENT_SCOPE and scope.required:
-            head = f"{exc.status_code} {scope.reason}"
-            return PacificCliError(
-                f"{f'{head}: {scope.message}' if scope.message else head}\n"
-                f"  This API key does not hold {scope.required}, the scope a run's "
-                "identity token is issued under; the agent needs a key that does."
-            )
-        return PacificCliRefusalService.rendered(exc)
+        return PacificCliRefusalService.rendered(
+            exc, scope_hint=PACIFIC_CLI_AGENT_RUN_SCOPE_HINT
+        )
 
     @staticmethod
     def _read[ModelT: BaseModel](

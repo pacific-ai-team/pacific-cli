@@ -33,7 +33,6 @@ from pacific_cli.agent_run.types import (
     PacificCliAgentRunIssuedIdentity,
     PacificCliAgentRunPresentedReply,
     PacificCliAgentRunPresentRequest,
-    PacificCliAgentRunProbeCaseName,
     PacificCliAgentRunPublicJwk,
     PacificCliAgentRunRefusalCode,
     PacificCliAgentRunRefusalResponse,
@@ -308,28 +307,3 @@ def test_a_code_the_cli_does_not_know_is_kept_as_it_was_sent() -> None:
 def test_what_is_not_the_egress_refusal_shape_is_not_read_as_one(body: dict) -> None:
     with pytest.raises(ValidationError):
         PacificCliAgentRunRefusalResponse.model_validate(body)
-
-
-def test_every_probe_case_names_a_door_refusal_and_only_the_valid_one_is_accepted() -> (
-    None
-):
-    expected = {case.value: case.expected for case in PacificCliAgentRunProbeCaseName}
-
-    assert expected == {
-        "no_identity_token": "identity_token_missing",
-        "tampered_identity_token": "identity_token_invalid",
-        "no_proof": "proof_missing",
-        "valid": "accepted",
-        "replayed_proof": "proof_replayed",
-        "proof_from_another_key": "proof_invalid",
-        "proof_for_another_token": "proof_token_mismatch",
-        "proof_for_another_address": "proof_audience",
-        "proof_for_another_method": "proof_method",
-        "proof_for_another_query": "proof_query",
-        "proof_for_another_body": "proof_body",
-        "proof_too_long_lived": "proof_lifetime",
-        "expired_proof": "proof_expired",
-    }
-    assert [case.expected_status for case in PacificCliAgentRunProbeCaseName].count(
-        200
-    ) == 1

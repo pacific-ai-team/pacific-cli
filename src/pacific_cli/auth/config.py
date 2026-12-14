@@ -157,8 +157,3 @@ class PacificCliEnvironment(BaseSettings):
     egress_url: PacificCliBaseUrl | None = Field(
         None, description="The agent egress, instead of the profile's"
     )
-    agent_run_file: Path | None = Field(
-        None,
-        description="Where `pacific agent-run` keeps the run, instead of the "
-        "profile's file under the configuration directory",
-    )

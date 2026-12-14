@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-import secrets
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -19,12 +17,11 @@ from pacific_cli.agent_run.config import (
     PACIFIC_CLI_AGENT_RUN_FILE_MODE,
     PACIFIC_CLI_AGENT_RUN_FILE_SUFFIX,
     PACIFIC_CLI_AGENT_RUN_LOCK_SUFFIX,
-    PACIFIC_CLI_AGENT_RUN_STAGING_NAME_BYTES,
-    PACIFIC_CLI_AGENT_RUN_STAGING_SUFFIX,
 )
 from pacific_cli.agent_run.types import PacificCliAgentRunSavedRun
 from pacific_cli.auth.config import PacificCliSettings
 from pacific_cli.auth.types import PacificCliError, PacificCliProfileName
+from pacific_cli.files import PacificCliFileService
 
 
 class PacificCliAgentRunStore:
@@ -33,6 +30,10 @@ class PacificCliAgentRunStore:
     The file is created owner-only (``0600``) and every directory this makes
     for it is too (``0700``): whoever can read the file can act as the run
     until its identity token lapses.
+
+    Beside it sits an empty lock file, which is never deleted: a command that
+    is waiting on a lock holds the file it opened, so one made anew in its
+    place would be a second lock, and two commands would each hold "the" lock.
     """
 
     def __init__(self, path: Path, *, lock_timeout: timedelta) -> None:
@@ -94,13 +95,20 @@ class PacificCliAgentRunStore:
         a second command sees the first one's token instead of asking for
         another.
         """
-        self._make_directory()
         try:
+            self._make_directory()
             self._lock.acquire()
         except Timeout as exc:
             raise PacificCliError(
                 f"Another pacific command has held {self._lock.lock_file} for "
                 f"{self._lock_timeout}; let it finish and run this again"
+            ) from exc
+        except OSError as exc:
+            # A link left at the lock's path, or a directory that cannot be
+            # made or written: nothing of the run has been read or written.
+            raise PacificCliError(
+                f"Could not lock the run file with {self._lock.lock_file}: "
+                f"{exc.strerror or exc}"
             ) from exc
         try:
             yield
@@ -110,39 +118,32 @@ class PacificCliAgentRunStore:
     def save(self, run: PacificCliAgentRunSavedRun) -> None:
         """Replace the run file atomically, created owner-only so the key is never briefly readable by others.
 
-        The key is first written to a new file of an unguessable name, which
-        must not exist: ``--run-file`` can point into a directory others write
-        to, and a file or link somebody left ready there is never written into.
+        ``--run-file`` can point into a directory others write to, so the key
+        is never written into a file or link somebody left ready there.
         """
         with self.locked():
-            staging = self._path.with_name(
-                f".{self._path.name}."
-                f"{secrets.token_hex(PACIFIC_CLI_AGENT_RUN_STAGING_NAME_BYTES)}"
-                f"{PACIFIC_CLI_AGENT_RUN_STAGING_SUFFIX}"
-            )
-            descriptor = os.open(
-                staging,
-                os.O_WRONLY | os.O_CREAT | os.O_EXCL,
-                PACIFIC_CLI_AGENT_RUN_FILE_MODE,
-            )
             try:
-                with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                    handle.write(run.model_dump_json(indent=2))
-                    handle.write("\n")
-                os.replace(staging, self._path)
-            finally:
-                # Gone already once it is in place; a write that failed leaves no key behind.
-                staging.unlink(missing_ok=True)
+                PacificCliFileService.replace(
+                    self._path,
+                    text=f"{run.model_dump_json(indent=2)}\n",
+                    mode=PACIFIC_CLI_AGENT_RUN_FILE_MODE,
+                )
+            except OSError as exc:
+                # Names the file and the fault, never what was being written.
+                raise PacificCliError(
+                    f"Could not write the run file {self._path}: {exc.strerror or exc}"
+                ) from exc
 
     def delete(self) -> bool:
-        """Delete the run file, key included. Returns whether there was one."""
+        """Delete the run file, key included. Returns whether there was one.
+
+        The lock file stays, for the reason the class gives.
+        """
         if not self._path.parent.is_dir():
             return False
         with self.locked():
             existed = self._path.exists()
             self._path.unlink(missing_ok=True)
-        # The lock is this file's alone, so it goes with it.
-        Path(self._lock.lock_file).unlink(missing_ok=True)
         return existed
 
     def _make_directory(self) -> None:

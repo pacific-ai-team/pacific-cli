@@ -21,7 +21,10 @@ profile (`https://api.pacific.app`, MCP `https://mcp.pacific.app`), so
 pacific-server running on your machine. Each also names its agent egress
 (`https://agent-egress.pacific.app`, `http://localhost:5003`), the address
 [agent runs](#act-as-an-agent-run) send their requests through; another profile
-is given one with `--egress-url`.
+is given one with `--egress-url`. An egress belongs to its server: pointing a
+profile at another server (`profile add` with a new `--base-url`) signs it
+out, drops its egress unless you name the new one, and deletes an agent run
+saved for it.
 
 ```bash
 pacific login                           # signs in to prod, the built-in default
@@ -411,8 +414,13 @@ mode 0600, in a directory only you can open (`--run-file` or
 `$PACIFIC_AGENT_RUN_FILE` moves it). `whoami`, `curl`, `proof` and `probe` get
 a new token for the same key when the saved one is within a minute of lapsing;
 `show` only reads the file. `start --ephemeral` saves nothing: it checks that
-the key can begin a run. `end` deletes the file, and `pacific profile rm`
-deletes the run saved for that profile.
+the key can begin a run. `end` deletes the file, and removing a profile or
+pointing it at another server deletes the run saved for it.
+
+A run is for the server and the profile it was started under, and every
+command that sends anything checks both first. If the profile has since been
+pointed elsewhere, or the run file was started under another profile, the
+command sends nothing and says so; `start` begins a run in its place.
 
 The egress is `--egress-url` (an option of `pacific agent-run`, before the
 command), then `$PACIFIC_EGRESS_URL`, then the one the saved run was started
@@ -460,8 +468,10 @@ naming the request and what answered, with exit 1. For `curl`, a status of 500
 or above adds that whether the request was sent is not known. The egress ends
 some uses with a 502 of its own (`reply_withheld`, when the outside reply
 carried the secret, is one), and a proxy in front of it that shows its own
-page for a 502 hides which ending it was. Check before repeating a request
-that is not safe to send twice.
+page for a 502 hides which ending it was. A `curl` whose connection times out
+or drops after the egress had the request says the same, since the egress may
+have sent it on first. Check before repeating a request that is not safe to
+send twice.
 
 `probe` sends the egress one request it must accept and twelve it must refuse,
 each wrong in one way (no token, a changed token, no proof, a proof used twice,

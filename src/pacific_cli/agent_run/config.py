@@ -14,6 +14,10 @@ sends the way the server's verifier does.
 from __future__ import annotations
 
 from datetime import timedelta
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from pacific_cli.config import PACIFIC_CLI_PUBLIC_API_PREFIX
 
@@ -124,10 +128,20 @@ PACIFIC_CLI_AGENT_RUN_PAGE_TITLE_PATTERN = r"<title[^>]*>(.*?)</title>"
 #: in front of it that shows its own page for a 502 hides which one it was. A
 #: 4xx that is not the egress's was answered before the egress was asked.
 PACIFIC_CLI_AGENT_RUN_SERVER_ERROR_STATUS = 500
+PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN_ADVICE = (
+    "Check before repeating a request that is not safe to send twice."
+)
 PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN = (
     "Whether the request was sent to the outside system is not known: "
-    "something in front of the egress can answer in its place. Check before "
-    "repeating a request that is not safe to send twice."
+    "something in front of the egress can answer in its place. "
+    f"{PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN_ADVICE}"
+)
+#: Said when the connection to the egress ends after a request to have a
+#: secret used was on its way: the egress may have acted on it all the same.
+PACIFIC_CLI_AGENT_RUN_NO_ANSWER = (
+    "No whole answer came back from {method} {url} ({error}). Whether the "
+    "request was sent to the outside system is not known: the egress may have "
+    f"sent it before the connection ended. {PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN_ADVICE}"
 )
 
 #: Under the configuration directory: one file per profile, each holding a
@@ -141,10 +155,6 @@ PACIFIC_CLI_AGENT_RUN_ENVIRONMENT_FILE_STEM = "_environment"
 #: Owner-only, as the credentials file is.
 PACIFIC_CLI_AGENT_RUN_FILE_MODE = 0o600
 PACIFIC_CLI_AGENT_RUN_DIR_MODE = 0o700
-#: A run file is written beside itself under a name nobody can have made
-#: ready, then moved into place.
-PACIFIC_CLI_AGENT_RUN_STAGING_SUFFIX = ".tmp"
-PACIFIC_CLI_AGENT_RUN_STAGING_NAME_BYTES = 8
 
 PACIFIC_CLI_AGENT_RUN_NEEDS_AGENT_KEY = (
     "an agent run needs an agent's own API key; set PACIFIC_API_KEY or run "
@@ -152,6 +162,12 @@ PACIFIC_CLI_AGENT_RUN_NEEDS_AGENT_KEY = (
 )
 PACIFIC_CLI_AGENT_RUN_NOT_STARTED = (
     "There is no saved agent run; run `pacific agent-run start` first"
+)
+#: The second line of the token route's scope refusal. A person gets a scope
+#: by signing in again; an agent's key holds what it was made with.
+PACIFIC_CLI_AGENT_RUN_SCOPE_HINT = (
+    "This API key does not hold {required}, the scope a run's identity token "
+    "is issued under; the agent needs a key that does."
 )
 PACIFIC_CLI_AGENT_RUN_NO_EGRESS = (
     "No agent egress is set. Name one with `pacific agent-run --egress-url URL`, "
@@ -177,3 +193,17 @@ PACIFIC_CLI_AGENT_RUN_PROBE_QUERY = "x=1"
 #: still sends nothing anywhere.
 PACIFIC_CLI_AGENT_RUN_PROBE_PROVED_BODY = b'{"probe":"the body the proof was made for"}'
 PACIFIC_CLI_AGENT_RUN_PROBE_SENT_BODY = b'{"probe":"the body sent in its place"}'
+
+
+class PacificCliAgentRunEnvironment(BaseSettings):
+    """What a shell or CI job sets for ``pacific agent-run`` alone, as ``PACIFIC_AGENT_RUN_*`` variables."""
+
+    model_config = SettingsConfigDict(
+        env_prefix="PACIFIC_AGENT_RUN_", extra="ignore", env_ignore_empty=True
+    )
+
+    file: Path | None = Field(
+        None,
+        description="Where the run is kept, instead of the profile's file "
+        "under the configuration directory",
+    )

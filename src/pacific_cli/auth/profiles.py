@@ -13,8 +13,7 @@ named ``prod`` replaces it.
 
 from __future__ import annotations
 
-import os
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -41,21 +40,32 @@ from pacific_cli.auth.types import (
     PacificCliError,
     PacificCliOAuthCredential,
     PacificCliProfile,
+    PacificCliProfileForgetter,
     PacificCliProfileName,
     PacificCliProfileSource,
     PacificCliResolvedProfile,
     PacificCliSessionSlot,
 )
+from pacific_cli.files import PacificCliFileService
 
 
 class PacificCliProfileService:
     """Reads and writes profiles and credentials, and picks the one a command runs as."""
 
     def __init__(
-        self, settings: PacificCliSettings, *, environment: PacificCliEnvironment
+        self,
+        settings: PacificCliSettings,
+        *,
+        environment: PacificCliEnvironment,
+        forgetters: Sequence[PacificCliProfileForgetter] = (),
     ) -> None:
+        """``forgetters`` are the other areas that keep something under a
+        profile's name (an agent run, for one). Each is called with the name
+        when the profile is removed or pointed at another server, which are
+        the two times what it kept stops being the profile's."""
         self._directory = settings.resolved_config_dir()
         self._environment = environment
+        self._forgetters = tuple(forgetters)
         self._lock_timeout = settings.credentials_lock_timeout
         # One lock object per service, so a save inside a held block re-enters
         # it rather than waiting on itself.
@@ -102,31 +112,32 @@ class PacificCliProfileService:
         egress_url: str | None = None,
         make_current: bool,
     ) -> PacificCliProfile:
-        """Create or repoint a profile. Repointing signs it out: its credential was for the old server.
+        """Create or repoint a profile. Repointing signs it out and forgets what
+        was kept for it: its credential, and its agent run, were for the old server.
 
         Re-adding a profile with the same server keeps its sign-in, so this is
         also how an MCP endpoint or an agent egress is added to an existing
         profile; leaving ``mcp_url`` or ``egress_url`` out keeps the one it had.
+        An egress is one server's, so it is kept only while the server stays.
         """
         config = self.config()
         previous = self.profiles().get(name)
         profile = PacificCliProfile(
             base_url=base_url, mcp_url=mcp_url, egress_url=egress_url
         )
-        if previous is not None and (
-            name in config.profiles or previous.base_url == profile.base_url
-        ):
-            # A built-in's MCP endpoint and egress belong to its server, so
-            # they carry over only while the replacement keeps that server.
-            kept = {
-                "mcp_url": previous.mcp_url if mcp_url is None else profile.mcp_url,
-                "egress_url": (
-                    previous.egress_url if egress_url is None else profile.egress_url
-                ),
-            }
+        same_server = previous is not None and previous.base_url == profile.base_url
+        if previous is not None:
+            kept: dict[str, str | None] = {}
+            # A built-in's MCP endpoint belongs to its server, so it carries
+            # over only while the replacement keeps that server.
+            if mcp_url is None and (name in config.profiles or same_server):
+                kept["mcp_url"] = previous.mcp_url
+            if egress_url is None and same_server:
+                kept["egress_url"] = previous.egress_url
             profile = profile.model_copy(update=kept)
-        if previous is not None and previous.base_url != profile.base_url:
+        if previous is not None and not same_server:
             self.clear_credential(name)
+            self._forget(name)
         if previous is not None and previous.mcp_url != profile.mcp_url:
             self.clear_session(name, slot=PacificCliSessionSlot.MCP)
         current = name if make_current else config.current_profile
@@ -153,6 +164,7 @@ class PacificCliProfileService:
         config = self.config()
         self.clear_credential(name)
         self.clear_session(name, slot=PacificCliSessionSlot.MCP)
+        self._forget(name)
         remaining = {
             key: value for key, value in config.profiles.items() if key != name
         }
@@ -323,6 +335,7 @@ class PacificCliProfileService:
                 credential_from_environment=env_credential is not None,
                 mcp_url=environment.mcp_url,
                 egress_url=environment.egress_url,
+                egress_from_environment=environment.egress_url is not None,
             )
         else:
             source, name = (
@@ -349,7 +362,13 @@ class PacificCliProfileService:
             mcp_url=profile.mcp_url or environment.mcp_url,
             mcp_session=stored.mcp_sessions.get(name),
             egress_url=environment.egress_url or profile.egress_url,
+            egress_from_environment=environment.egress_url is not None,
         )
+
+    def _forget(self, name: PacificCliProfileName) -> None:
+        """Have every other area drop what it keeps under this profile's name."""
+        for forget in self._forgetters:
+            forget(name)
 
     def _write_config(self, config: PacificCliConfig) -> None:
         self._write(
@@ -379,9 +398,6 @@ class PacificCliProfileService:
         self._directory.mkdir(
             mode=PACIFIC_CLI_CONFIG_DIR_MODE, parents=True, exist_ok=True
         )
-        staging = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-        descriptor = os.open(staging, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(model.model_dump_json(indent=2))
-            handle.write("\n")
-        os.replace(staging, path)
+        PacificCliFileService.replace(
+            path, text=f"{model.model_dump_json(indent=2)}\n", mode=mode
+        )

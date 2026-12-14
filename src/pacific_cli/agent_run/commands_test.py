@@ -674,24 +674,20 @@ def test_the_run_file_is_where_the_option_or_the_environment_puts_it(
     runtime = fake_runtime(tmp_path, deployment)
     by_option = tmp_path / "elsewhere" / "run.json"
     by_environment = tmp_path / "from-env" / "run.json"
-    from_environment = fake_runtime(
-        tmp_path,
-        deployment,
-        environment=PacificCliEnvironment(
-            profile=None,
-            api_key=None,
-            base_url=None,
-            mcp_url=None,
-            egress_url=None,
-            agent_run_file=by_environment,
-        ),
-    )
+    environment = {"PACIFIC_AGENT_RUN_FILE": str(by_environment)}
 
     started = _run(runtime, "--run-file", str(by_option), "start", "--json")
     whoami = _run(runtime, "--run-file", str(by_option), "whoami", "--json")
     without = _run(runtime, "whoami")
-    env_started = _run(from_environment, "start", "--json")
-    option_wins = _run(from_environment, "--run-file", str(by_option), "show", "--json")
+    env_started = CliRunner().invoke(
+        agent_run_group, ["start", "--json"], obj=runtime, env=environment
+    )
+    option_wins = CliRunner().invoke(
+        agent_run_group,
+        ["--run-file", str(by_option), "show", "--json"],
+        obj=runtime,
+        env=environment,
+    )
 
     assert json.loads(started.stdout)["run_file"] == str(by_option)
     assert stat.S_IMODE(by_option.stat().st_mode) == 0o600
@@ -833,10 +829,14 @@ def test_removing_a_profile_deletes_the_run_saved_for_it(
     quiet = CliRunner().invoke(profile_group, ["rm", "agent"], obj=nothing_saved)
 
     assert removed.exit_code == 0, removed.output
-    assert "Deleted its saved agent run." in removed.output
+    assert "Deleted the agent run saved for agent." in removed.output
     assert "Removed agent" in removed.output
     assert not _run_file(tmp_path).exists()
-    assert list(_run_file(tmp_path).parent.iterdir()) == []
+    # The lock stays: a command waiting on it must not be left holding a file
+    # that another command has since made anew.
+    assert [path.name for path in _run_file(tmp_path).parent.iterdir()] == [
+        "agent.json.lock"
+    ]
     assert seed not in removed.output
     assert "agent run" not in quiet.output
     assert not (tmp_path / "other" / "config" / "agent-runs").exists()

@@ -20,6 +20,7 @@ from pacific_cli.agent_run.config import (
     PACIFIC_CLI_AGENT_RUN_JSON_MEDIA_TYPE,
     PACIFIC_CLI_AGENT_RUN_OUTSIDE_FAILURE_EXIT_CODE,
     PACIFIC_CLI_AGENT_RUN_OUTSIDE_FAILURE_STATUS,
+    PacificCliAgentRunEnvironment,
 )
 from pacific_cli.agent_run.keys import PacificCliAgentRunTokenReader
 from pacific_cli.agent_run.probe import PacificCliAgentRunProbeService
@@ -34,8 +35,14 @@ from pacific_cli.agent_run.types import (
     PacificCliAgentRunProbeReport,
     PacificCliAgentRunRefusedError,
 )
+from pacific_cli.auth.config import PacificCliSettings
 from pacific_cli.auth.runtime import PacificCliRuntime
-from pacific_cli.auth.types import PacificCliBaseUrl, PacificCliError
+from pacific_cli.auth.types import (
+    PacificCliBaseUrl,
+    PacificCliError,
+    PacificCliProfileForgetter,
+    PacificCliProfileName,
+)
 
 _BASE_URL = TypeAdapter(PacificCliBaseUrl)
 _JSON_OBJECT = TypeAdapter(dict[str, JsonValue])
@@ -69,7 +76,7 @@ class PacificCliAgentRunCommands:
     def store(self) -> PacificCliAgentRunStore:
         """Where this command's run is kept: ``--run-file``, PACIFIC_AGENT_RUN_FILE, then the profile's own file."""
         settings = self._runtime.settings
-        moved = self._run_file or self._runtime.environment.agent_run_file
+        moved = self._run_file or PacificCliAgentRunEnvironment().file
         if moved is not None:
             return PacificCliAgentRunStore(
                 moved, lock_timeout=settings.credentials_lock_timeout
@@ -85,11 +92,26 @@ class PacificCliAgentRunCommands:
             http=self._runtime.http,
             store=self.store(),
             settings=self._runtime.settings,
-            # The profile's own egress comes after a saved run's, so only what
-            # was named for this command is handed over as a choice.
-            egress_url=self._egress_url or self._runtime.environment.egress_url,
+            egress_url=self._egress_url,
             notify=lambda message: click.echo(message, err=True),
         )
+
+
+def pacific_cli_agent_run_forgetter(
+    settings: PacificCliSettings,
+) -> PacificCliProfileForgetter:
+    """What the profile service calls when a profile is removed or pointed at another server.
+
+    The run saved for the profile was for the server it pointed at, and its
+    private key goes with it. A run kept somewhere else (``--run-file``) is
+    not the profile's to delete.
+    """
+
+    def forget(name: PacificCliProfileName) -> None:
+        if PacificCliAgentRunStore.for_profile(name, settings=settings).delete():
+            click.echo(f"Deleted the agent run saved for {name}.")
+
+    return forget
 
 
 def _egress_url(

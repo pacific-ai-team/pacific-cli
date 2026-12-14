@@ -32,6 +32,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, StrictInt, ValidationError
 
+from pacific_cli.agent_run.commands import pacific_cli_agent_run_forgetter
 from pacific_cli.agent_run.types import PacificCliAgentRunRefusalCode
 from pacific_cli.auth.config import PacificCliEnvironment, PacificCliSettings
 from pacific_cli.auth.runtime import PacificCliRuntime
@@ -540,8 +541,9 @@ def fake_runtime(
     environment: PacificCliEnvironment | None = None,
 ) -> PacificCliRuntime:
     """A runtime whose ``agent`` profile is the deployment's API and egress, holding the agent's key."""
+    settings = PacificCliSettings(config_dir=tmp_path / "config")
     runtime = PacificCliRuntime(
-        PacificCliSettings(config_dir=tmp_path / "config"),
+        settings,
         environment=environment
         or PacificCliEnvironment(
             profile=None,
@@ -549,10 +551,11 @@ def fake_runtime(
             base_url=None,
             mcp_url=None,
             egress_url=None,
-            agent_run_file=None,
         ),
         http=httpx.Client(transport=httpx.MockTransport(deployment.handle)),
         requested_profile=None,
+        # As the root command builds it: a profile's run goes when the profile does.
+        profile_forgetters=(pacific_cli_agent_run_forgetter(settings),),
     )
     runtime.profiles.add("agent", base_url=API, egress_url=EGRESS, make_current=True)
     if not signed_out:

@@ -42,14 +42,15 @@ from pacific_cli.agent_run.config import (
     PACIFIC_CLI_AGENT_RUN_KEY_TYPE,
     PACIFIC_CLI_AGENT_RUN_METHOD_CLAIM,
     PACIFIC_CLI_AGENT_RUN_OUTSIDE_FAILURE_EXIT_CODE,
-    PACIFIC_CLI_AGENT_RUN_PROBE_ACCEPTED,
-    PACIFIC_CLI_AGENT_RUN_PROBE_ACCEPTED_STATUS,
-    PACIFIC_CLI_AGENT_RUN_PROBE_REFUSED_STATUS,
     PACIFIC_CLI_AGENT_RUN_PROOF_ID_BYTES,
     PACIFIC_CLI_AGENT_RUN_QUERY_DIGEST_CLAIM,
     PACIFIC_CLI_AGENT_RUN_WORKLOAD_PATTERN,
 )
-from pacific_cli.auth.types import PacificCliBaseUrl, PacificCliError
+from pacific_cli.auth.types import (
+    PacificCliBaseUrl,
+    PacificCliError,
+    PacificCliProfileName,
+)
 
 #: A run's id: the RFC 7638 thumbprint of its public key. A run is whoever
 #: holds the private half.
@@ -118,10 +119,10 @@ class PacificCliAgentRunRefusalCode(StrEnum):
 class PacificCliAgentRunProbeCaseName(StrEnum):
     """Each bad request the probe sends, and the good one it measures them against.
 
-    In the order the probe sends them, which is the order the door checks in
-    apart from the first three. ``identity_token_expired`` is not among them:
-    an identity token cannot be made to lapse early, so showing that refusal
-    takes its whole lifetime.
+    Names only: what each must be answered with, and how it is made, is the
+    probe's one table (``PACIFIC_CLI_AGENT_RUN_PROBE_CASES``).
+    ``identity_token_expired`` is not among them: an identity token cannot be
+    made to lapse early, so showing that refusal takes its whole lifetime.
     """
 
     NO_IDENTITY_TOKEN = "no_identity_token"
@@ -137,53 +138,6 @@ class PacificCliAgentRunProbeCaseName(StrEnum):
     PROOF_FOR_ANOTHER_BODY = "proof_for_another_body"
     PROOF_TOO_LONG_LIVED = "proof_too_long_lived"
     EXPIRED_PROOF = "expired_proof"
-
-    @property
-    def refusal(self) -> PacificCliAgentRunRefusalCode | None:
-        """The code the egress must refuse this request with; None for the one it must admit."""
-        code = PacificCliAgentRunRefusalCode
-        match self:
-            case PacificCliAgentRunProbeCaseName.NO_IDENTITY_TOKEN:
-                return code.IDENTITY_TOKEN_MISSING
-            case PacificCliAgentRunProbeCaseName.TAMPERED_IDENTITY_TOKEN:
-                return code.IDENTITY_TOKEN_INVALID
-            case PacificCliAgentRunProbeCaseName.NO_PROOF:
-                return code.PROOF_MISSING
-            case PacificCliAgentRunProbeCaseName.VALID:
-                return None
-            case PacificCliAgentRunProbeCaseName.REPLAYED_PROOF:
-                return code.PROOF_REPLAYED
-            case PacificCliAgentRunProbeCaseName.PROOF_FROM_ANOTHER_KEY:
-                return code.PROOF_INVALID
-            case PacificCliAgentRunProbeCaseName.PROOF_FOR_ANOTHER_TOKEN:
-                return code.PROOF_TOKEN_MISMATCH
-            case PacificCliAgentRunProbeCaseName.PROOF_FOR_ANOTHER_ADDRESS:
-                return code.PROOF_AUDIENCE
-            case PacificCliAgentRunProbeCaseName.PROOF_FOR_ANOTHER_METHOD:
-                return code.PROOF_METHOD
-            case PacificCliAgentRunProbeCaseName.PROOF_FOR_ANOTHER_QUERY:
-                return code.PROOF_QUERY
-            case PacificCliAgentRunProbeCaseName.PROOF_FOR_ANOTHER_BODY:
-                return code.PROOF_BODY
-            case PacificCliAgentRunProbeCaseName.PROOF_TOO_LONG_LIVED:
-                return code.PROOF_LIFETIME
-            case PacificCliAgentRunProbeCaseName.EXPIRED_PROOF:
-                return code.PROOF_EXPIRED
-
-    @property
-    def expected(self) -> str:
-        """What the probe's table shows as the right answer."""
-        refusal = self.refusal
-        return PACIFIC_CLI_AGENT_RUN_PROBE_ACCEPTED if refusal is None else refusal
-
-    @property
-    def expected_status(self) -> int:
-        """The HTTP status the right answer comes under."""
-        return (
-            PACIFIC_CLI_AGENT_RUN_PROBE_ACCEPTED_STATUS
-            if self.refusal is None
-            else PACIFIC_CLI_AGENT_RUN_PROBE_REFUSED_STATUS
-        )
 
 
 class PacificCliAgentRunTokenRefusalCode(StrEnum):
@@ -693,6 +647,13 @@ class PacificCliAgentRunSavedRun(BaseModel):
     api_url: PacificCliBaseUrl = Field(..., description="The API that issued the token")
     egress_url: PacificCliBaseUrl = Field(
         ..., description="The egress the run was started for"
+    )
+    profile: PacificCliProfileName | None = Field(
+        None,
+        description="The profile the run was started under; None when "
+        "PACIFIC_BASE_URL stood in for one. Two profiles whose names differ "
+        "only in case share one file on a volume that ignores case, and this "
+        "is what tells their runs apart",
     )
 
     @field_serializer("private_key", when_used="json")

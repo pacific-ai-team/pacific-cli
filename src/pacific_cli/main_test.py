@@ -5,8 +5,10 @@ environment); the subcommand journey hands its groups a runtime whose HTTP
 client talks to a fake server, which is how ``ctx.obj`` reaches every command.
 """
 
+import ast
 import json
 import re
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -14,6 +16,12 @@ import pytest
 from click.testing import CliRunner
 from pydantic import JsonValue, SecretStr
 
+from pacific_cli.agent_run.keys import PacificCliAgentRunKeyPair
+from pacific_cli.agent_run.store import PacificCliAgentRunStore
+from pacific_cli.agent_run.types import (
+    PacificCliAgentRunIdentityToken,
+    PacificCliAgentRunSavedRun,
+)
 from pacific_cli.auth.commands import auth_group, profile_group, whoami_command
 from pacific_cli.auth.config import PacificCliEnvironment, PacificCliSettings
 from pacific_cli.auth.runtime import PacificCliRuntime
@@ -458,3 +466,169 @@ def test_agent_run_reads_its_run_file_and_egress_from_the_environment(
     assert not_started.exit_code == 1
     assert "run `pacific agent-run start` first" in not_started.stderr
     assert not run_file.parent.exists()
+
+
+ONE = "https://api.one.example"
+TWO = "https://api.two.example"
+
+
+def _live_run(*, profile: str | None, api_url: str = ONE) -> PacificCliAgentRunSavedRun:
+    """A run whose identity token has ten minutes left: one the egress would still take."""
+    key = PacificCliAgentRunKeyPair.generate()
+    return PacificCliAgentRunSavedRun(
+        private_key=key.seed(),
+        public_key=key.public_jwk(),
+        identity_token=PacificCliAgentRunIdentityToken("aGVhZGVy.Y2xhaW1z.c2ln"),
+        workload=(
+            "wimse://pacific.test/organizations/019b0000-0000-7000-8000-000000000001"
+            f"/agents/019b0000-0000-7000-8000-000000000002/runs/{key.run_id()}"
+        ),
+        expires_at=datetime.now(UTC) + timedelta(minutes=10),
+        api_url=api_url,
+        egress_url="https://egress.one.example",
+        profile=profile,
+    )
+
+
+def _agent_run_env(tmp_path: Path) -> dict[str, str]:
+    return {
+        "PACIFIC_CLI_CONFIG_DIR": str(tmp_path / "config"),
+        # Nothing here may be sent; were it, it would fail fast and not hang.
+        "PACIFIC_CLI_HTTP_TIMEOUT": "PT2S",
+        "PACIFIC_PROFILE": "",
+        "PACIFIC_API_KEY": "sk_agent",
+        "PACIFIC_BASE_URL": "",
+        "PACIFIC_EGRESS_URL": "",
+        "PACIFIC_AGENT_RUN_FILE": "",
+    }
+
+
+def test_pointing_a_profile_at_another_server_ends_the_run_saved_for_it(
+    tmp_path: Path,
+) -> None:
+    """The run was for the old server. Its token has minutes left and the old
+    egress would take it, so it goes when the profile moves, as on ``profile rm``."""
+    runner = CliRunner()
+    env = _agent_run_env(tmp_path)
+    settings = PacificCliSettings(config_dir=tmp_path / "config")
+    add = ["profile", "add", "foo", "--base-url"]
+    runner.invoke(
+        pacific_cli, [*add, ONE, "--egress-url", "https://egress.one.example"], env=env
+    )
+    store = PacificCliAgentRunStore.for_profile("foo", settings=settings)
+    store.save(_live_run(profile="foo"))
+
+    same_server = runner.invoke(pacific_cli, [*add, ONE], env=env)
+    kept = store.load()
+    moved = runner.invoke(pacific_cli, [*add, TWO], env=env)
+    shown = runner.invoke(pacific_cli, ["-p", "foo", "profile", "show"], env=env)
+    whoami = runner.invoke(pacific_cli, ["-p", "foo", "agent-run", "whoami"], env=env)
+    curl = runner.invoke(
+        pacific_cli,
+        ["-p", "foo", "agent-run", "curl", "--secret", "crm_key", "https://x.example/"],
+        env=env,
+    )
+
+    assert same_server.exit_code == 0, same_server.output
+    assert "agent run" not in same_server.output
+    assert kept is not None, "re-adding a profile on its own server keeps its run"
+    assert moved.exit_code == 0, moved.output
+    assert "Deleted the agent run saved for foo." in moved.output
+    assert f"Profile foo -> {TWO}" in moved.output
+    assert "Agent egress" not in moved.output
+    assert not store.path.exists()
+    assert f"server:     {TWO}" in shown.output
+    assert "egress" not in shown.output, "the old server's egress is not the new one's"
+    for refused in (whoami, curl):
+        assert refused.exit_code == 1
+        assert "run `pacific agent-run start` first" in refused.stderr
+        assert refused.stdout == ""
+
+
+def test_removing_a_profile_through_the_root_command_deletes_its_run(
+    tmp_path: Path,
+) -> None:
+    runner = CliRunner()
+    env = _agent_run_env(tmp_path)
+    settings = PacificCliSettings(config_dir=tmp_path / "config")
+    runner.invoke(pacific_cli, ["profile", "add", "foo", "--base-url", ONE], env=env)
+    store = PacificCliAgentRunStore.for_profile("foo", settings=settings)
+    store.save(_live_run(profile="foo"))
+
+    removed = runner.invoke(pacific_cli, ["profile", "rm", "foo"], env=env)
+
+    assert removed.exit_code == 0, removed.output
+    assert "Deleted the agent run saved for foo." in removed.output
+    assert not store.path.exists()
+
+
+def test_a_run_kept_elsewhere_is_not_used_by_a_profile_that_points_at_another_server(
+    tmp_path: Path,
+) -> None:
+    """``--run-file`` is nobody's to delete on a repoint, so every use checks the server."""
+    runner = CliRunner()
+    env = _agent_run_env(tmp_path)
+    run_file = tmp_path / "runs" / "kept.json"
+    PacificCliAgentRunStore(run_file, lock_timeout=timedelta(seconds=5)).save(
+        _live_run(profile="foo")
+    )
+    runner.invoke(
+        pacific_cli,
+        [
+            *["profile", "add", "foo", "--base-url", TWO],
+            *["--egress-url", "https://egress.two.example"],
+        ],
+        env=env,
+    )
+    agent_run = ["-p", "foo", "agent-run", "--run-file", str(run_file)]
+
+    refused = [
+        runner.invoke(pacific_cli, [*agent_run, *command], env=env)
+        for command in (
+            ["whoami"],
+            ["curl", "--secret", "crm_key", "https://x.example/"],
+            ["proof", "GET", "/v1/identity"],
+            ["probe"],
+            # Naming the old egress outright does not bring the run back either.
+            ["--egress-url", "https://egress.one.example", "whoami"],
+        )
+    ]
+    still_there = run_file.exists()
+    ended = runner.invoke(pacific_cli, [*agent_run, "end", "--json"], env=env)
+
+    for result in refused:
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert f"was started against {ONE}" in result.stderr
+        assert f"this profile points at {TWO}" in result.stderr
+        assert "nothing was sent" in result.stderr
+        assert "Could not reach" not in result.stderr
+    # Refusing it deletes nothing; ending it is still the person's to do.
+    assert still_there
+    assert json.loads(ended.stdout) == {"ended": True, "run_file": str(run_file)}
+    assert not run_file.exists()
+
+
+def test_the_profile_code_imports_nothing_of_agent_runs() -> None:
+    """What a profile's removal or repointing must drop elsewhere is registered
+    by the root command, so ``auth`` knows no other area by name."""
+    package = Path(__file__).parent
+    offenders = []
+    for path in sorted((package / "auth").glob("*.py")):
+        if path.name.endswith("_test.py"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names = (
+                [node.module or ""]
+                if isinstance(node, ast.ImportFrom)
+                else [alias.name for alias in node.names]
+                if isinstance(node, ast.Import)
+                else []
+            )
+            offenders += [
+                f"{path.name}: {name}"
+                for name in names
+                if name.startswith("pacific_cli.agent_run")
+            ]
+
+    assert offenders == []

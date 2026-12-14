@@ -1,5 +1,6 @@
 """The probe: every case refused with its own code by an egress that checks, and caught when an egress does not."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -13,7 +14,10 @@ from pacific_cli.agent_run.fake_egress_test import (
     proof_of,
     refusal_body,
 )
-from pacific_cli.agent_run.probe import PacificCliAgentRunProbeService
+from pacific_cli.agent_run.probe import (
+    PACIFIC_CLI_AGENT_RUN_PROBE_CASES,
+    PacificCliAgentRunProbeService,
+)
 from pacific_cli.agent_run.service_test import _service
 from pacific_cli.agent_run.types import (
     PacificCliAgentRunProbeCaseName as Case,
@@ -52,6 +56,20 @@ def _probe(
     return PacificCliAgentRunProbeService(service.session())
 
 
+def test_the_one_table_declares_every_case_in_order_with_the_answer_it_must_get() -> (
+    None
+):
+    """The names are also the ``--only`` choices and the JSON's ``case``: none may be without a row."""
+    assert list(PACIFIC_CLI_AGENT_RUN_PROBE_CASES) == list(Case)
+    assert [
+        (name.value, "accepted" if refusal is None else refusal.value)
+        for name, (refusal, _) in PACIFIC_CLI_AGENT_RUN_PROBE_CASES.items()
+    ] == [(case, expected) for case, expected, _ in EVERY_CASE]
+    assert len({send for _, send in PACIFIC_CLI_AGENT_RUN_PROBE_CASES.values()}) == len(
+        Case
+    )
+
+
 def test_an_egress_that_checks_refuses_every_case_with_its_own_code(
     tmp_path: Path, deployment: FakeAgentRunDeployment
 ) -> None:
@@ -62,9 +80,16 @@ def test_an_egress_that_checks_refuses_every_case_with_its_own_code(
         (case.case.value, case.got, case.http_status) for case in report.cases
     ] == EVERY_CASE
     assert all(case.passed and case.got == case.expected for case in report.cases)
-    # One request a case; the replay is the valid request's second sending.
+    # One request a case, but for the replay, which sends its own admitted
+    # request first: no case leans on another having been sent.
     assert deployment.answers == [
-        "200" if got == "accepted" else got for _, got, _ in EVERY_CASE
+        answer
+        for case, got, _ in EVERY_CASE
+        for answer in (
+            ["200", got]
+            if case == "replayed_proof"
+            else ["200" if got == "accepted" else got]
+        )
     ]
 
 
@@ -77,7 +102,7 @@ def test_the_probe_reaches_nothing_but_the_egress_and_sends_no_key_or_secret(
     probe.report()
 
     sent = deployment.requests[before:]
-    assert len(sent) == 13
+    assert len(sent) == 14
     assert {f"{request.url.scheme}://{request.url.host}" for request in sent} == {
         EGRESS
     }
@@ -140,10 +165,11 @@ def test_an_egress_that_takes_a_proof_twice_fails_the_probe(
         "http_status": 200,
         "passed": False,
     }
+    proofs = [proof_of(request)["jti"] for request in deployment.admitted]
     first, second = (
         request
         for request in deployment.admitted
-        if proof_of(request)["jti"] == proof_of(deployment.admitted[0])["jti"]
+        if proofs.count(proof_of(request)["jti"]) == 2
     )
     assert first.headers["Authorization"] == second.headers["Authorization"]
 
@@ -239,3 +265,47 @@ def test_the_tampered_token_differs_from_the_runs_in_one_character_of_its_signat
         index for index, (a, b) in enumerate(zip(sent, real, strict=True)) if a != b
     ]
     assert differing == [real.rindex(".") + 1]
+
+
+@pytest.mark.parametrize(
+    ("content_type", "body"),
+    [
+        ("text/html", b"<html><title>Welcome</title></html>"),
+        ("application/json", b'{"status": "ok"}'),
+        ("application/json", b""),
+    ],
+)
+def test_a_200_that_is_not_the_egress_saying_who_the_run_is_is_not_accepted(
+    tmp_path: Path,
+    deployment: FakeAgentRunDeployment,
+    content_type: str,
+    body: bytes,
+) -> None:
+    """A proxy in front of the egress can answer 200 with a page of its own to everything."""
+    probe = _probe(tmp_path, deployment)
+    deployment.egress_answer = (200, content_type, body)
+
+    report = probe.report([Case.VALID, Case.REPLAYED_PROOF, Case.NO_PROOF])
+
+    assert not report.passed
+    assert [
+        (case.case, case.got, case.http_status, case.passed) for case in report.cases
+    ] == [
+        (Case.NO_PROOF, "http_200", 200, False),
+        (Case.VALID, "http_200", 200, False),
+        (Case.REPLAYED_PROOF, "http_200", 200, False),
+    ]
+
+
+def test_a_200_that_names_another_run_is_not_this_run_being_accepted(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    probe = _probe(tmp_path, deployment)
+    other = _service(fake_runtime(tmp_path / "other", deployment))
+    other.start(ephemeral=False)
+    theirs = other.whoami().raw
+    deployment.egress_answer = (200, "application/json", json.dumps(theirs).encode())
+
+    report = probe.report([Case.VALID])
+
+    assert [(case.got, case.passed) for case in report.cases] == [("http_200", False)]

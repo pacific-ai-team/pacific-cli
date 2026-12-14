@@ -110,10 +110,17 @@ def test_a_save_that_fails_leaves_no_copy_of_the_key_and_the_old_run_in_place(
     def refuse(source: Path, target: Path) -> None:
         raise OSError("the disk is full")
 
+    second = PacificCliAgentRunKeyPair.generate()
     monkeypatch.setattr(os, "replace", refuse)
-    with pytest.raises(OSError, match="the disk is full"):
-        store.save(_run(PacificCliAgentRunKeyPair.generate()))
+    with pytest.raises(PacificCliError) as raised:
+        store.save(_run(second))
     monkeypatch.undo()
+
+    message = raised.value.format_message()
+    assert message == (
+        f"Could not write the run file {tmp_path / 'run.json'}: the disk is full"
+    )
+    assert second.seed().get_secret_value() not in message
 
     assert sorted(path.name for path in tmp_path.iterdir()) == [
         "run.json",
@@ -136,11 +143,63 @@ def test_the_key_is_never_written_into_a_file_someone_left_ready(
         tmp_path / "run.json", lock_timeout=timedelta(seconds=1)
     )
 
-    with pytest.raises(FileExistsError):
+    with pytest.raises(PacificCliError, match="Could not write the run file"):
         store.save(_run(PacificCliAgentRunKeyPair.generate()))
 
     assert elsewhere.read_text(encoding="utf-8") == ""
     assert not (tmp_path / "run.json").exists()
+
+
+def test_a_link_left_where_the_lock_goes_is_a_one_line_error_and_is_not_followed(
+    tmp_path: Path,
+) -> None:
+    """Nothing is read or written through it, and the command does not end in a traceback."""
+    elsewhere = tmp_path / "somebody-elses.txt"
+    elsewhere.write_text("theirs", encoding="utf-8")
+    (tmp_path / "run.json.lock").symlink_to(elsewhere)
+    store = PacificCliAgentRunStore(
+        tmp_path / "run.json", lock_timeout=timedelta(seconds=1)
+    )
+    key = PacificCliAgentRunKeyPair.generate()
+
+    with pytest.raises(PacificCliError) as saved:
+        store.save(_run(key))
+    with pytest.raises(PacificCliError) as deleted:
+        store.delete()
+
+    for raised in (saved, deleted):
+        message = raised.value.format_message()
+        assert message.startswith(
+            f"Could not lock the run file with {tmp_path / 'run.json.lock'}: "
+        )
+        assert key.seed().get_secret_value() not in message
+    assert elsewhere.read_text(encoding="utf-8") == "theirs"
+    assert not (tmp_path / "run.json").exists()
+
+
+def test_a_command_that_waited_on_the_lock_and_a_later_one_take_turns(
+    tmp_path: Path,
+) -> None:
+    """``delete`` leaves the lock file, so every store for a path locks the one file.
+
+    Were it deleted, a store that already held the old file open and a store
+    that made a new one would each hold a lock, and neither would wait.
+    """
+    path = tmp_path / "run.json"
+    ending = PacificCliAgentRunStore(path, lock_timeout=timedelta(seconds=1))
+    later = PacificCliAgentRunStore(path, lock_timeout=timedelta(milliseconds=50))
+    ending.save(_run(PacificCliAgentRunKeyPair.generate()))
+    lock_file = tmp_path / "run.json.lock"
+    before = lock_file.stat().st_ino
+
+    assert ending.delete()
+
+    assert lock_file.stat().st_ino == before
+    with ending.locked():
+        with pytest.raises(PacificCliError, match="Another pacific command has held"):
+            later.save(_run(PacificCliAgentRunKeyPair.generate()))
+    later.save(_run(PacificCliAgentRunKeyPair.generate()))
+    assert later.load() is not None
 
 
 def test_the_file_holds_the_key_and_the_model_does_not_show_it(tmp_path: Path) -> None:
@@ -157,7 +216,7 @@ def test_the_file_holds_the_key_and_the_model_does_not_show_it(tmp_path: Path) -
     assert loaded.private_key.get_secret_value() == seed
 
 
-def test_ending_deletes_the_file_and_its_lock_and_says_whether_there_was_one(
+def test_ending_deletes_the_file_keeps_its_lock_and_says_whether_there_was_one(
     tmp_path: Path,
 ) -> None:
     store = PacificCliAgentRunStore(
@@ -171,7 +230,9 @@ def test_ending_deletes_the_file_and_its_lock_and_says_whether_there_was_one(
 
     assert (nothing_yet, deleted, again) == (False, True, False)
     assert store.load() is None
-    assert list((tmp_path / "runs").iterdir()) == []
+    # The lock is never deleted: a command that waited on it holds the file it
+    # opened, and one made anew in its place would be a second lock.
+    assert [path.name for path in (tmp_path / "runs").iterdir()] == ["run.json.lock"]
     assert not (tmp_path / "nowhere").exists()
 
 
