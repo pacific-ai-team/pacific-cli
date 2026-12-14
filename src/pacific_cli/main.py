@@ -8,6 +8,10 @@ import click
 import httpx
 
 from pacific_cli.admin.commands import admin_group
+from pacific_cli.agent_run.commands import (
+    agent_run_group,
+    pacific_cli_agent_run_forgetter,
+)
 from pacific_cli.agents.commands import agents_group
 from pacific_cli.aliases.commands import pacific_cli_add_hidden_aliases
 from pacific_cli.aliases.config import PACIFIC_CLI_HIDDEN_ALIASES
@@ -74,6 +78,7 @@ def pacific_cli(ctx: click.Context, requested_profile: str | None) -> None:
         environment=PacificCliEnvironment(),
         http=http,
         requested_profile=requested_profile,
+        profile_forgetters=(pacific_cli_agent_run_forgetter(settings),),
     )
 
 
@@ -98,6 +103,7 @@ for command in (
     auth_group,
     admin_group,
     agents_group,
+    agent_run_group,
     samples_group,
     documents_group,
 ):

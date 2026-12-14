@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 import httpx
 
 from pacific_cli.auth.client import PacificCliApiClient
@@ -11,6 +13,7 @@ from pacific_cli.auth.profiles import PacificCliProfileService
 from pacific_cli.auth.types import (
     PacificCliError,
     PacificCliOAuthCredential,
+    PacificCliProfileForgetter,
     PacificCliProfileName,
     PacificCliResolvedProfile,
     PacificCliSessionSlot,
@@ -30,10 +33,16 @@ class PacificCliRuntime:
         environment: PacificCliEnvironment,
         http: httpx.Client,
         requested_profile: PacificCliProfileName | None,
+        profile_forgetters: Sequence[PacificCliProfileForgetter] = (),
     ) -> None:
+        """``profile_forgetters`` come from the areas that keep something under a
+        profile's name; the root command registers them, so this package
+        imports none of those areas."""
         self.settings = settings
         self.http = http
-        self.profiles = PacificCliProfileService(settings, environment=environment)
+        self.profiles = PacificCliProfileService(
+            settings, environment=environment, forgetters=profile_forgetters
+        )
         self.oauth = PacificCliOAuthService(http, settings=settings)
         self._requested_profile = requested_profile
 
@@ -53,6 +62,7 @@ class PacificCliRuntime:
             name=profile.name,
             base_url=profile.base_url,
             credential_from_environment=profile.credential_from_environment,
+            egress_url=profile.egress_url,
         )
 
     def client(self) -> PacificCliApiClient:

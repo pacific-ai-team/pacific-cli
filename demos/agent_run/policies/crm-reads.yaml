@@ -1,0 +1,30 @@
+# crm-reads, version 1: what crm_reader's runs may do with the stored secret
+# crm_key. They may have it attached to a GET, and to nothing else.
+#
+# The statement names no address. The secret's own list of addresses (its
+# --destination, given when it was stored) is the ceiling whatever a policy
+# allows, so a GET to anywhere else is refused by the secret, as
+# destination_not_listed, and a DELETE is refused here, as not_permitted.
+#
+# crm-reads.approve-deletes.yaml is the edit: the same policy with one more
+# statement. Applying either with --overwrite writes it as the policy's next
+# version. A secret is used only while the organization enforces policies.
+api_version: policy.pacific.app/v1alpha1
+kind: PermissionPolicy
+metadata:
+  name: crm-reads
+  description: Agent run demo - what crm_reader may do with crm_key
+  change_note: Allow reads with crm_key
+spec:
+  role: grant
+  mode: allowlist
+  statements:
+    - sid: CrmReads
+      description: Attach crm_key to a GET
+      effect: allow
+      actions: ["secret:Use"]
+      resources: ["prn:secret:crm_key"]
+      when:
+        - attr: context.destination.method
+          op: in
+          value: ["GET"]

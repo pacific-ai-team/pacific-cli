@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import secrets
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
@@ -46,6 +47,10 @@ PacificCliBaseUrl = Annotated[str, AfterValidator(_normalized_base_url)]
 PacificCliProfileName = Annotated[
     str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
 ]
+
+#: Drops what another area of the CLI keeps under a profile's name. The
+#: profile service calls each one when a profile is removed or repointed.
+PacificCliProfileForgetter = Callable[[PacificCliProfileName], None]
 
 #: The client id the server's OAuth broker issued this CLI at registration.
 PacificCliOAuthClientId = NewType("PacificCliOAuthClientId", str)
@@ -151,6 +156,12 @@ class PacificCliProfile(BaseModel):
         description="The server's MCP endpoint, such as https://mcp.pacific.app; "
         "what acting as an agent goes through",
     )
+    egress_url: PacificCliBaseUrl | None = Field(
+        None,
+        description="The server's agent egress, such as "
+        "https://agent-egress.pacific.app; where an agent run proves itself and "
+        "has a stored secret used for it",
+    )
 
 
 class PacificCliProfiles(RootModel[dict[PacificCliProfileName, PacificCliProfile]]):
@@ -228,6 +239,16 @@ class PacificCliResolvedProfile(BaseModel):
     mcp_session: PacificCliOAuthCredential | None = Field(
         None, description="The MCP sign-in; None when signed out of it"
     )
+    egress_url: PacificCliBaseUrl | None = Field(
+        None,
+        description="The agent egress: PACIFIC_EGRESS_URL, else the profile's; "
+        "None when neither names one",
+    )
+    egress_from_environment: bool = Field(
+        False,
+        description="Whether PACIFIC_EGRESS_URL named the egress: one named for "
+        "this command comes before a saved agent run's, the profile's own after",
+    )
 
 
 class PacificCliStoredProfile(BaseModel):
@@ -239,6 +260,9 @@ class PacificCliStoredProfile(BaseModel):
     base_url: PacificCliBaseUrl = Field(..., description="The server's origin")
     credential_from_environment: bool = Field(
         ..., description="Whether PACIFIC_API_KEY overrides what is stored"
+    )
+    egress_url: PacificCliBaseUrl | None = Field(
+        None, description="The agent egress; None when the profile names none"
     )
 
 

@@ -1,0 +1,39 @@
+# crm-reads, the edit: reads as before, and a DELETE once the person who
+# answers for the run has approved it, for fifteen minutes.
+#
+# A run that asks for a DELETE is refused with needs_approval and a link.
+# That person opens the link, signed in, and approves with a reason; the run
+# asks again and the request goes out. `pacific agent-run curl --wait` prints
+# the link, waits for the decision and asks again. The approval is for that
+# run: another run of the same agent is asked on its own.
+api_version: policy.pacific.app/v1alpha1
+kind: PermissionPolicy
+metadata:
+  name: crm-reads
+  description: Agent run demo - what crm_reader may do with crm_key
+  change_note: Hold deletes with crm_key for the accountable person's approval
+spec:
+  role: grant
+  mode: allowlist
+  statements:
+    - sid: CrmReads
+      description: Attach crm_key to a GET
+      effect: allow
+      actions: ["secret:Use"]
+      resources: ["prn:secret:crm_key"]
+      when:
+        - attr: context.destination.method
+          op: in
+          value: ["GET"]
+    - sid: CrmDeletesAfterApproval
+      description: Attach crm_key to a DELETE once the accountable person approves
+      effect: allow
+      actions: ["secret:Use"]
+      resources: ["prn:secret:crm_key"]
+      when:
+        - attr: context.destination.method
+          op: in
+          value: ["DELETE"]
+      require:
+        step: self_approval
+        ttl_seconds: 900
