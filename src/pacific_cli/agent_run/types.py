@@ -504,6 +504,84 @@ class PacificCliAgentRunPresentedReply(BaseModel):
         )
 
 
+class PacificCliAgentRunUseStanding(StrEnum):
+    """``AgentEgressUseStanding``: where a request stands when it is checked and not sent."""
+
+    ALLOWED = "allowed"
+    NEEDS_APPROVAL = "needs_approval"
+
+
+class PacificCliAgentRunCheckedUse(BaseModel):
+    """``AgentEgressCheckedUse``: what the egress would do with one request, having made none."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    standing: PacificCliAgentRunUseStanding | str = Field(
+        ..., description="allowed, needs_approval, or a standing added later"
+    )
+
+
+class PacificCliAgentRunCatalogRequest(BaseModel):
+    """``AgentEgressCatalogRequest``: one kind of request the policy answered for."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    method: str = Field(..., description="The request's method")
+    path: str = Field(
+        ...,
+        description="The path the policy was asked about: `/`, or one a "
+        "statement spells, a pattern included",
+    )
+    needs_approval: bool = Field(
+        ..., description="Whether it waits for the person who answers for the run"
+    )
+
+
+class PacificCliAgentRunCatalogDestination(BaseModel):
+    """``AgentEgressCatalogDestination``: one address a secret may be sent to."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    address: str = Field(..., description="The address: host, or host:port")
+    requests: list[PacificCliAgentRunCatalogRequest] = Field(
+        ..., description="The requests the policy allowed or holds"
+    )
+
+
+class PacificCliAgentRunCatalogSecret(BaseModel):
+    """``AgentEgressCatalogSecret``: one stored secret the run may use. Never its value."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    name: str = Field(..., description="The name `--secret` takes")
+    description: str | None = Field(
+        None, description="What it is for, as whoever stored it said"
+    )
+    docs_url: str | None = Field(
+        None, description="Where the outside system's documentation is"
+    )
+    attached_as: str = Field(..., description="How the egress attaches it")
+    expires_at: AwareDatetime | None = Field(
+        None, description="When it lapses; None when it does not"
+    )
+    destinations: list[PacificCliAgentRunCatalogDestination] = Field(
+        ..., description="The addresses the policy lets this run reach with it"
+    )
+
+
+class PacificCliAgentRunCatalog(BaseModel):
+    """``AgentEgressCatalog``: the stored secrets one run may use, and for what."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    secrets: list[PacificCliAgentRunCatalogSecret] = Field(
+        ..., description="Each secret a policy lets this run use somewhere"
+    )
+    complete: bool = Field(
+        True, description="False when the egress stopped at its limit"
+    )
+
+
 class PacificCliAgentRunApproval(BaseModel):
     """``SecretUseApprovalAsked``: where a held use is decided, and where its answer is read."""
 

@@ -21,6 +21,7 @@ from pacific_cli.agent_run.config import (
     PACIFIC_CLI_AGENT_RUN_APPROVAL_MIN_INTERVAL,
     PACIFIC_CLI_AGENT_RUN_APPROVAL_WAIT,
     PACIFIC_CLI_AGENT_RUN_APPROVAL_WAIT_PARAM,
+    PACIFIC_CLI_AGENT_RUN_CHECK_PATH,
     PACIFIC_CLI_AGENT_RUN_IDENTITY_PATH,
     PACIFIC_CLI_AGENT_RUN_IDENTITY_TOKEN_PATH,
     PACIFIC_CLI_AGENT_RUN_NEEDS_AGENT_KEY,
@@ -29,7 +30,9 @@ from pacific_cli.agent_run.config import (
     PACIFIC_CLI_AGENT_RUN_NOT_STARTED,
     PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN,
     PACIFIC_CLI_AGENT_RUN_PRESENT_PATH,
+    PACIFIC_CLI_AGENT_RUN_ROUTE_MISSING,
     PACIFIC_CLI_AGENT_RUN_SCOPE_HINT,
+    PACIFIC_CLI_AGENT_RUN_SECRETS_PATH,
     PACIFIC_CLI_AGENT_RUN_SERVER_ERROR_STATUS,
 )
 from pacific_cli.agent_run.keys import (
@@ -42,6 +45,8 @@ from pacific_cli.agent_run.types import (
     PacificCliAgentRunApproval,
     PacificCliAgentRunApprovalState,
     PacificCliAgentRunApprovalStatus,
+    PacificCliAgentRunCatalog,
+    PacificCliAgentRunCheckedUse,
     PacificCliAgentRunDescription,
     PacificCliAgentRunEgressIdentity,
     PacificCliAgentRunEnded,
@@ -250,6 +255,50 @@ class PacificCliAgentRunService:
             HTTPMethod.GET, path=PACIFIC_CLI_AGENT_RUN_IDENTITY_PATH
         )
         return self._read(response, model=PacificCliAgentRunEgressIdentity)
+
+    def secrets(self) -> PacificCliReply[PacificCliAgentRunCatalog]:
+        """The stored secrets the egress says this run may use, and for what.
+
+        The egress asks the organization's policy as this run, so the answer
+        is the run's own: a secret another agent may use is not in it, and no
+        value ever is. Nothing is sent outside the egress.
+        """
+        return self._read(
+            self._asked(HTTPMethod.GET, path=PACIFIC_CLI_AGENT_RUN_SECRETS_PATH),
+            model=PacificCliAgentRunCatalog,
+        )
+
+    def check(
+        self, request: PacificCliAgentRunPresentRequest
+    ) -> PacificCliReply[PacificCliAgentRunCheckedUse]:
+        """What the egress would do with ``request``, having sent nothing.
+
+        Raises :class:`PacificCliAgentRunRefusedError` with the refusal the
+        request itself would meet. A request held for approval is not a
+        refusal here: nobody is asked until it is sent.
+        """
+        return self._read(
+            self._asked(
+                HTTPMethod.POST,
+                path=PACIFIC_CLI_AGENT_RUN_CHECK_PATH,
+                body=request.body(),
+            ),
+            model=PacificCliAgentRunCheckedUse,
+        )
+
+    def _asked(
+        self, method: HTTPMethod, *, path: str, body: bytes = b""
+    ) -> httpx.Response:
+        """One request to a route an older egress may not have, which then says so."""
+        try:
+            return self.session().request(method, path=path, body=body)
+        except PacificCliAgentRunUnexpectedAnswerError as unexpected:
+            if unexpected.http_status != httpx.codes.NOT_FOUND:
+                raise
+            raise PacificCliError(
+                f"{unexpected.format_message()}\n  "
+                + PACIFIC_CLI_AGENT_RUN_ROUTE_MISSING.format(method=method, path=path)
+            ) from unexpected
 
     def present(
         self, request: PacificCliAgentRunPresentRequest

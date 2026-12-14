@@ -114,6 +114,18 @@ def _value(*, from_stdin: bool) -> SecretStr:
     "2027-03-01T09:00:00+00:00. With no offset it is read as UTC",
 )
 @click.option(
+    "--description",
+    help="What it is for, in one line, such as \"Acme's CRM: accounts and "
+    'contacts". An agent run that may use the secret is shown it '
+    "(`pacific agent-run secrets`), so say what an agent needs to know",
+)
+@click.option(
+    "--docs-url",
+    metavar="URL",
+    help="An https link to the outside system's API documentation, shown to "
+    "the run the same way",
+)
+@click.option(
     "--value-stdin",
     is_flag=True,
     help="Read the value from standard input instead of a prompt",
@@ -133,6 +145,8 @@ def agent_secrets_put(
     token_url: str | None,
     scopes: tuple[str, ...],
     expires_at: datetime | None,
+    description: str | None,
+    docs_url: str | None,
     value_stdin: bool,
     as_json: bool,
 ) -> None:
@@ -144,8 +158,14 @@ def agent_secrets_put(
     addresses together, without asking: nothing can look first. Agent runs
     use a new or replaced secret within about a minute.
 
+    --description and --docs-url are for the agent: a run that may use the
+    secret is told what it is for and where the API's documentation is, and
+    never the value.
+
     \b
-    pacific admin agent-secrets put crm_key --destination api.crm.example
+    pacific admin agent-secrets put crm_key --destination api.crm.example \\
+        --description "Acme's CRM: accounts and contacts" \\
+        --docs-url https://docs.crm.example/api
     pacific admin agent-secrets put billing --form header --header X-Api-Key \\
         --destination billing.example:8443
     pass show crm/client-secret | pacific admin agent-secrets put crm_oauth \\
@@ -167,6 +187,8 @@ def agent_secrets_put(
             token_url=token_url,
             scopes=list(scopes),
             expires_at=expires_at,
+            description=description,
+            docs_url=docs_url,
         ),
     )
     if as_json:

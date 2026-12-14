@@ -140,6 +140,15 @@ class PacificCliAgentSecretRequest(BaseModel):
     expires_at: AwareDatetime | None = Field(
         None, description="When it lapses, with its offset"
     )
+    description: str | None = Field(
+        None,
+        description="What it is for, in one line: shown to a run that may use it",
+    )
+    docs_url: str | None = Field(
+        None,
+        description="An https link to the outside system's documentation, "
+        "shown the same way",
+    )
 
     def body(self) -> dict[str, JsonValue]:
         """The request as it is sent: only what was given, and the value itself."""

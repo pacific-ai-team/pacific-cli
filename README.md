@@ -352,7 +352,9 @@ attaches it to the requests of an agent run that policy allows, and only to the
 addresses you listed. The agent never holds it.
 
 ```bash
-pacific admin agent-secrets put crm_key --destination api.crm.example   # asks for the value, hidden
+pacific admin agent-secrets put crm_key --destination api.crm.example \
+    --description "Acme's CRM: accounts and contacts" \
+    --docs-url https://docs.crm.example/api     # asks for the value, hidden
 pacific admin agent-secrets put billing --form header --header X-Api-Key \
     --destination billing.example:8443
 pass show crm/client-secret | pacific admin agent-secrets put crm_oauth \
@@ -369,7 +371,10 @@ default) as `Authorization: Bearer`, `header` in a header you name, `basic` as a
 user name's password, `client_credentials` as an OAuth client secret the server
 exchanges for the access token it sends. `--destination` is every address it may
 ever be sent to, whatever a policy allows; `--expires-at` is when it stops being
-usable.
+usable. `--description` and `--docs-url` are for the agent: a run that may use
+the secret is shown what it is for and where the API's documentation is
+(`pacific agent-run secrets`), and never the value. Say what an agent would
+need to know to call that API.
 
 Nothing reads a stored value back, and there is no command that lists what is
 stored: keep the names you use where your policies are. `put` on a name that is
@@ -395,10 +400,13 @@ export PACIFIC_API_KEY=...               # the agent's own key, not yours
 pacific agent-run start                  # make a key pair, get the run's identity token
 pacific agent-run show                   # the saved run: which agent, who answers for it, until when
 pacific agent-run whoami                 # who the egress takes the run to be
+pacific agent-run secrets                # the stored secrets this run may use, and for what
 pacific agent-run curl --secret crm_key https://api.crm.example/v1/accounts/acme
+pacific agent-run curl --secret crm_key -X DELETE https://api.crm.example/v1/accounts/acme --dry-run
 pacific agent-run proof GET /v1/identity --curl    # one signed request, to send yourself
 pacific agent-run probe                  # every request the egress must refuse, and that it does
 pacific agent-run end                    # delete the run and its private key
+pacific agent-run skill                  # the instructions an AI agent needs to use these
 ```
 
 The run holds a private key, which never leaves its file on this machine, and
@@ -437,6 +445,29 @@ body). A proof is good for a minute and the egress takes it once, so a captured
 request cannot be sent again or changed. `proof` prints the pair for a request
 you send yourself, as headers, as a `curl` command (`--curl`) or as JSON;
 `--body-file` names the body it covers.
+
+`secrets` asks the egress what this run may use. The egress reads the names out
+of the organization's policies, looks each up, and asks the policy, as this
+run, about requests of each kind. It answers each secret with what was said of
+it when it was stored, the addresses it may be sent to, and the requests the
+policy allowed or holds for approval. A secret another agent may use is not
+listed, and no value ever is:
+
+```console
+$ pacific agent-run secrets
+crm_key: Acme's CRM: accounts and contacts
+  docs      https://docs.crm.example/api
+  sent as   bearer
+  api.crm.example
+    GET /
+    DELETE /  (needs approval)
+```
+
+The policy is asked about `/` and the paths its statements spell, so a request
+to another path may be answered differently. `curl --dry-run` answers for one
+request: the egress checks it as it would a use and sends nothing, and nobody
+is asked for an approval. It prints `allowed`, `needs_approval`, or the refusal
+the request would get, with exit 1.
 
 `curl` asks the egress to send one request with the secret attached and prints
 the reply's body as it came:
@@ -480,8 +511,16 @@ body, one made to last too long, one long expired), and prints what it
 expected beside what it got. It exits 1 when any answer differs, so it is a
 check to run against an egress you are about to trust. `--only CASE` sends one.
 
-Every command takes `--json`, which prints one JSON document on stdout and
-nothing else there. A refusal is `{"refused": {"http_status", "error_code",
+`skill` prints instructions for an AI agent: when to reach for a stored secret,
+how to find out what the run may call, how to check and make a request, and
+what each refusal means. `pacific agent-run skill --install` writes them to
+`.claude/skills/pacific-agent-run/SKILL.md` in the current directory, where
+Claude Code reads a project's skills; for any other agent, paste what it
+prints into the agent's instructions.
+
+Every command but `skill` takes `--json`, which prints one JSON document on stdout and
+nothing else there. For `secrets` and `curl --dry-run` it is the egress's own
+answer, unchanged. A refusal is `{"refused": {"http_status", "error_code",
 "message", "approval"}}`, still with exit 1. Neither the private key nor the
 agent's API key is printed by any command. The identity token (`show --token`)
 and a proof (`proof`) are, on request: the token is no use without the key,

@@ -8,6 +8,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from http import HTTPStatus
+from importlib import resources
 from pathlib import Path
 
 import click
@@ -20,6 +21,9 @@ from pacific_cli.agent_run.config import (
     PACIFIC_CLI_AGENT_RUN_JSON_MEDIA_TYPE,
     PACIFIC_CLI_AGENT_RUN_OUTSIDE_FAILURE_EXIT_CODE,
     PACIFIC_CLI_AGENT_RUN_OUTSIDE_FAILURE_STATUS,
+    PACIFIC_CLI_AGENT_RUN_SKILL_DIR,
+    PACIFIC_CLI_AGENT_RUN_SKILL_FILE,
+    PACIFIC_CLI_AGENT_RUN_SKILL_NAME,
     PacificCliAgentRunEnvironment,
 )
 from pacific_cli.agent_run.keys import PacificCliAgentRunTokenReader
@@ -27,6 +31,7 @@ from pacific_cli.agent_run.probe import PacificCliAgentRunProbeService
 from pacific_cli.agent_run.service import PacificCliAgentRunService
 from pacific_cli.agent_run.store import PacificCliAgentRunStore
 from pacific_cli.agent_run.types import (
+    PacificCliAgentRunCatalog,
     PacificCliAgentRunDescription,
     PacificCliAgentRunOutsideFailure,
     PacificCliAgentRunPresentedReply,
@@ -34,6 +39,7 @@ from pacific_cli.agent_run.types import (
     PacificCliAgentRunProbeCaseName,
     PacificCliAgentRunProbeReport,
     PacificCliAgentRunRefusedError,
+    PacificCliAgentRunUseStanding,
 )
 from pacific_cli.auth.config import PacificCliSettings
 from pacific_cli.auth.runtime import PacificCliRuntime
@@ -306,6 +312,12 @@ def agent_run_whoami(commands: PacificCliAgentRunCommands, as_json: bool) -> Non
     help="When a policy holds the use for approval: print the link, wait for "
     "the decision, and ask again",
 )
+@click.option(
+    "--dry-run",
+    is_flag=True,
+    help="Send nothing: say whether the egress would make this request "
+    "(allowed), hold it for approval (needs_approval), or refuse it",
+)
 @_json_option
 @click.pass_obj
 def agent_run_curl(
@@ -318,6 +330,7 @@ def agent_run_curl(
     include: bool,
     fail: bool,
     wait: bool,
+    dry_run: bool,
     as_json: bool,
 ) -> None:
     """Have the egress send a request to URL with a stored secret, and print the reply.
@@ -326,7 +339,15 @@ def agent_run_curl(
     it if a policy lets this agent use it for this destination. Exits 0
     whenever the egress made the request, whatever the outside system
     answered (see --fail), and 1 when the egress refused.
+
+    With --dry-run the egress makes no request and asks nobody for an
+    approval. It answers what this exact request would meet: `allowed`,
+    `needs_approval`, or the refusal, with exit 1, that sending it would get.
     """
+    if dry_run and (wait or include or fail):
+        raise click.UsageError(
+            "--dry-run sends nothing, so --wait, -i and --fail have nothing to act on"
+        )
     body = _json_body(json_body)
     request = PacificCliAgentRunPresentRequest(
         secret=secret,
@@ -343,6 +364,14 @@ def agent_run_curl(
         json_body=body,
     )
     service = commands.service()
+    if dry_run:
+        with _refusal_shown(as_json=as_json):
+            checked = service.check(request)
+        if as_json:
+            click.echo(json.dumps(checked.raw, indent=2))
+            return
+        click.echo(_standing(checked.parsed.standing, request=request))
+        return
     with _refusal_shown(as_json=as_json):
         reply = (
             service.present_once_approved(request) if wait else service.present(request)
@@ -356,6 +385,71 @@ def agent_run_curl(
         raise PacificCliAgentRunOutsideFailure(
             f"The outside system answered {reply.status}"
         )
+
+
+@agent_run_group.command("secrets")
+@_json_option
+@click.pass_obj
+def agent_run_secrets(commands: PacificCliAgentRunCommands, as_json: bool) -> None:
+    """List the stored secrets this run may use, and for what.
+
+    Each with what it is for, where its API's documentation is, the addresses
+    it may be sent to, and the requests the organization's policy allowed or
+    holds for approval when the egress asked it as this run. A secret this
+    agent may not use is not listed, and no value ever is. The policy is
+    asked about `/` and the paths it spells: `curl --dry-run` answers for any
+    one request.
+    """
+    with _refusal_shown(as_json=as_json):
+        reply = commands.service().secrets()
+    if as_json:
+        click.echo(json.dumps(reply.raw, indent=2))
+        return
+    _echo_catalog(reply.parsed)
+
+
+@agent_run_group.command("skill")
+@click.option(
+    "--install",
+    "install_in",
+    is_flag=False,
+    flag_value=".",
+    type=click.Path(file_okay=False, path_type=Path),
+    metavar="[DIR]",
+    help=f"Write it to DIR/{PACIFIC_CLI_AGENT_RUN_SKILL_DIR}/"
+    f"{PACIFIC_CLI_AGENT_RUN_SKILL_NAME}/{PACIFIC_CLI_AGENT_RUN_SKILL_FILE} "
+    "instead of printing it (DIR: this directory when not given)",
+)
+def agent_run_skill(install_in: Path | None) -> None:
+    """Print the instructions an AI agent needs to use these commands.
+
+    A skill: when to reach for a stored secret, how to find out what this
+    run may call, how to check and make a request, and what each refusal
+    means. Paste it into an agent's instructions, or --install it where
+    Claude Code reads a project's skills. Nothing is sent.
+    """
+    skill = (
+        resources.files("pacific_cli.agent_run")
+        .joinpath("skill", PACIFIC_CLI_AGENT_RUN_SKILL_FILE)
+        .read_text(encoding="utf-8")
+    )
+    if install_in is None:
+        click.echo(skill, nl=False)
+        return
+    target = (
+        install_in
+        / PACIFIC_CLI_AGENT_RUN_SKILL_DIR
+        / PACIFIC_CLI_AGENT_RUN_SKILL_NAME
+        / PACIFIC_CLI_AGENT_RUN_SKILL_FILE
+    )
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(skill, encoding="utf-8")
+    except OSError as exc:
+        raise PacificCliError(
+            f"Could not write the skill to {target}: {exc.strerror or exc}"
+        ) from exc
+    click.echo(f"Wrote the skill to {target}.")
 
 
 @agent_run_group.command("proof")
@@ -498,6 +592,55 @@ def _echo_description(description: PacificCliAgentRunDescription) -> None:
         click.echo(
             f"run file:        {description.run_file} (owner-only; it holds the "
             "run's private key)"
+        )
+
+
+def _standing(
+    standing: PacificCliAgentRunUseStanding | str,
+    *,
+    request: PacificCliAgentRunPresentRequest,
+) -> str:
+    """One line on where a checked request stands. Nothing was sent."""
+    asked = f"{request.method} {request.url}"
+    match standing:
+        case PacificCliAgentRunUseStanding.ALLOWED:
+            return f"allowed: the egress would send {asked} with {request.secret}."
+        case PacificCliAgentRunUseStanding.NEEDS_APPROVAL:
+            return (
+                f"needs_approval: the egress would hold {asked} until the person "
+                "who answers for this run approves it. Sending it is what asks "
+                "them; `--wait` then sees it through."
+            )
+        case _:
+            return f"{standing}: the egress answered a standing this CLI does not know."
+
+
+def _echo_catalog(catalog: PacificCliAgentRunCatalog) -> None:
+    """What the run may use, a secret at a time. No value is in a catalog, so none is here."""
+    if not catalog.secrets:
+        click.echo("No stored secret is this run's to use.")
+    for index, secret in enumerate(catalog.secrets):
+        if index:
+            click.echo()
+        click.echo(
+            f"{secret.name}: {secret.description}"
+            if secret.description
+            else secret.name
+        )
+        if secret.docs_url:
+            click.echo(f"  docs      {secret.docs_url}")
+        click.echo(f"  sent as   {secret.attached_as}")
+        if secret.expires_at is not None:
+            click.echo(f"  expires   {_when(secret.expires_at)}")
+        for destination in secret.destinations:
+            click.echo(f"  {destination.address}")
+            for request in destination.requests:
+                held = "  (needs approval)" if request.needs_approval else ""
+                click.echo(f"    {request.method} {request.path}{held}")
+    if not catalog.complete:
+        click.echo(
+            "The egress stopped at its limit, so this list may be missing some.",
+            err=True,
         )
 
 

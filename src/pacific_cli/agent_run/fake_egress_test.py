@@ -206,6 +206,10 @@ class FakeAgentRunDeployment:
         #: Secrets no policy lets this agent use, and ones held for approval.
         self.not_permitted: set[str] = set()
         self.held_for_approval: set[str] = set()
+        #: What was said of each secret when it was stored: (description, docs link).
+        self.said: dict[str, tuple[str | None, str | None]] = {}
+        #: Set to make an egress that predates the listing and the check.
+        self.predates_discovery = False
         #: What each read of the approval's status answers, in turn; the last repeats.
         self.approval_states: list[str] = ["approved"]
         #: Set to make ``/v1/present`` refuse everything admitted: (status, code, message).
@@ -319,10 +323,15 @@ class FakeAgentRunDeployment:
                 json={"detail": {"error_code": refused.code.value, "message": REFUSED}},
             )
         self.admitted.append(request)
-        if request.method == "GET" and request.url.path == "/v1/identity":
+        route = (request.method, request.url.path)
+        if route == ("GET", "/v1/identity"):
             answer = httpx.Response(200, json=identity)
-        elif request.method == "POST" and request.url.path == "/v1/present":
+        elif route == ("POST", "/v1/present"):
             answer = self._present(request)
+        elif route == ("GET", "/v1/secrets") and not self.predates_discovery:
+            answer = httpx.Response(200, json=self._catalog())
+        elif route == ("POST", "/v1/check") and not self.predates_discovery:
+            answer = self._present(request, send=False)
         else:
             answer = httpx.Response(404, json={"detail": "Not Found"})
         detail = json.loads(answer.content).get("detail")
@@ -452,7 +461,39 @@ class FakeAgentRunDeployment:
             raise ValueError(f"not a {token_type} token")
         return header, claims.model_validate_json(unb64url(claims_part))
 
-    def _present(self, request: httpx.Request) -> httpx.Response:
+    def _catalog(self) -> dict:
+        """What the run may use: each stored secret a policy lets it use, and never a value."""
+        host = httpx.URL(OUTSIDE_URL).host
+        return {
+            "secrets": [
+                {
+                    "name": name,
+                    "description": self.said.get(name, (None, None))[0],
+                    "docs_url": self.said.get(name, (None, None))[1],
+                    "attached_as": "bearer",
+                    "expires_at": None,
+                    "destinations": [
+                        {
+                            "address": host,
+                            "requests": [
+                                {
+                                    "method": "GET",
+                                    "path": "/",
+                                    "needs_approval": name in self.held_for_approval,
+                                }
+                            ],
+                        }
+                    ],
+                }
+                for name in sorted(self.secrets)
+                if name not in self.not_permitted
+            ],
+            "complete": True,
+        }
+
+    def _present(self, request: httpx.Request, *, send: bool = True) -> httpx.Response:
+        """One request to have a secret used. With ``send`` False it is the
+        check: the same refusals in the same order, and nothing made or asked."""
         try:
             asked = _PresentRequest.model_validate_json(request.content)
             if asked.method not in _METHODS:
@@ -470,6 +511,8 @@ class FakeAgentRunDeployment:
             return self._refusal(*self.present_refusal)
         if asked.secret in self.not_permitted:
             return self._refusal(403, "not_permitted", NOT_PERMITTED)
+        if asked.secret in self.held_for_approval and not send:
+            return httpx.Response(200, json={"standing": "needs_approval"})
         if asked.secret in self.held_for_approval:
             return self._refusal(
                 403,
@@ -487,6 +530,8 @@ class FakeAgentRunDeployment:
             )
         if asked.secret not in self.secrets:
             return self._refusal(404, "secret_unknown", SECRET_UNKNOWN)
+        if not send:
+            return httpx.Response(200, json={"standing": "allowed"})
         # The request the egress makes outside: the run's, plus the credential.
         self.outside_requests.append(
             {
