@@ -466,6 +466,187 @@ def test_a_command_that_is_written_wrong_is_a_usage_error_and_sends_nothing(
     assert len(deployment.requests) == sent_before
 
 
+def test_secrets_lists_what_the_run_may_use_and_json_is_the_egresss_body_unchanged(
+    runtime: PacificCliRuntime, deployment: FakeAgentRunDeployment
+) -> None:
+    _started(runtime)
+    deployment.secrets["billing"] = "billing-live-0123456789abcdef"
+    deployment.said[SECRET_NAME] = (
+        "Acme's CRM: accounts and contacts",
+        "https://docs.crm.example/api",
+    )
+    deployment.held_for_approval = {"billing"}
+    host = httpx.URL(OUTSIDE_URL).host
+
+    in_words = _run(runtime, "secrets")
+    as_json = _run(runtime, "secrets", "--json")
+
+    assert in_words.exit_code == 0, in_words.output
+    assert in_words.stdout == (
+        "billing\n"
+        "  sent as   bearer\n"
+        f"  {host}\n"
+        "    GET /  (needs approval)\n"
+        "\n"
+        f"{SECRET_NAME}: Acme's CRM: accounts and contacts\n"
+        "  docs      https://docs.crm.example/api\n"
+        "  sent as   bearer\n"
+        f"  {host}\n"
+        "    GET /\n"
+    )
+    assert in_words.stderr == ""
+    listed = json.loads(as_json.stdout)
+    assert listed == deployment._catalog()
+    assert [secret["name"] for secret in listed["secrets"]] == ["billing", SECRET_NAME]
+    for result in (in_words, as_json):
+        assert SECRET_VALUE not in result.output
+        assert "billing-live" not in result.output
+    assert deployment.outside_requests == []
+
+
+def test_secrets_says_so_when_nothing_is_the_runs_to_use_or_the_list_stopped_short(
+    runtime: PacificCliRuntime, deployment: FakeAgentRunDeployment
+) -> None:
+    _started(runtime)
+    deployment.not_permitted = {SECRET_NAME}
+
+    nothing = _run(runtime, "secrets")
+    deployment.egress_answer = (
+        200,
+        "application/json",
+        json.dumps({"secrets": [], "complete": False}).encode(),
+    )
+    short = _run(runtime, "secrets")
+
+    assert nothing.exit_code == 0
+    assert nothing.stdout == "No stored secret is this run's to use.\n"
+    assert nothing.stderr == ""
+    assert short.exit_code == 0
+    assert "this list may be missing some" in short.stderr
+
+
+def test_a_dry_run_says_where_a_request_stands_and_sends_nothing(
+    runtime: PacificCliRuntime, deployment: FakeAgentRunDeployment
+) -> None:
+    _started(runtime)
+    dry = (*CURL, "--dry-run")
+
+    allowed = _run(runtime, *dry)
+    as_json = _run(runtime, *dry, "--json")
+    deployment.held_for_approval = {SECRET_NAME}
+    held = _run(runtime, *dry, "-X", "DELETE")
+    held_json = _run(runtime, *dry, "--json")
+
+    assert allowed.exit_code == 0, allowed.output
+    assert allowed.stdout == (
+        f"allowed: the egress would send GET {OUTSIDE_URL} with {SECRET_NAME}.\n"
+    )
+    assert json.loads(as_json.stdout) == {"standing": "allowed"}
+    assert held.exit_code == 0, held.output
+    assert held.stdout.startswith(
+        f"needs_approval: the egress would hold DELETE {OUTSIDE_URL} until"
+    )
+    assert json.loads(held_json.stdout) == {"standing": "needs_approval"}
+    # Nothing was made outside, and nobody was asked: no status link was read.
+    assert deployment.outside_requests == []
+    assert deployment.status_reads == []
+    for result in (allowed, as_json, held, held_json):
+        assert result.stderr == ""
+        assert SECRET_VALUE not in result.output
+
+
+def test_a_dry_run_is_refused_as_the_request_itself_would_be(
+    runtime: PacificCliRuntime, deployment: FakeAgentRunDeployment
+) -> None:
+    _started(runtime)
+    deployment.not_permitted = {SECRET_NAME}
+
+    in_words = _run(runtime, *CURL, "--dry-run")
+    as_json = _run(runtime, *CURL, "--dry-run", "--json")
+
+    for result in (in_words, as_json):
+        assert result.exit_code == 1
+        assert result.stderr == f"not_permitted: {NOT_PERMITTED}\n"
+    assert in_words.stdout == ""
+    assert json.loads(as_json.stdout)["refused"]["error_code"] == "not_permitted"
+    assert deployment.outside_requests == []
+
+
+@pytest.mark.parametrize("flag", ["--wait", "-i", "--fail"])
+def test_a_dry_run_takes_no_option_that_acts_on_a_reply(
+    runtime: PacificCliRuntime, deployment: FakeAgentRunDeployment, flag: str
+) -> None:
+    _started(runtime)
+    sent_before = len(deployment.requests)
+
+    result = _run(runtime, *CURL, "--dry-run", flag)
+
+    assert result.exit_code == 2
+    assert "--dry-run sends nothing" in result.stderr
+    assert len(deployment.requests) == sent_before
+
+
+@pytest.mark.parametrize(
+    ("command", "route"),
+    [(("secrets",), "GET /v1/secrets"), ((*CURL, "--dry-run"), "POST /v1/check")],
+)
+def test_an_egress_that_predates_a_route_is_said_to_and_curl_still_works(
+    runtime: PacificCliRuntime,
+    deployment: FakeAgentRunDeployment,
+    command: tuple[str, ...],
+    route: str,
+) -> None:
+    _started(runtime)
+    deployment.predates_discovery = True
+
+    asked = _run(runtime, *command)
+    used = _run(runtime, *CURL)
+
+    assert asked.exit_code == 1
+    assert asked.stdout == ""
+    assert f"This egress has no {route}; it may predate it." in asked.stderr
+    assert used.exit_code == 0, used.output
+    assert used.stdout_bytes == OUTSIDE_BODY
+
+
+def test_skill_prints_the_instructions_and_installs_them_where_a_project_keeps_skills(
+    tmp_path: Path,
+) -> None:
+    """It needs no profile, no run and no egress: nothing is sent."""
+    printed = CliRunner().invoke(pacific_cli, ["agent-run", "skill"])
+    here = tmp_path / "project"
+    here.mkdir()
+    installed = CliRunner().invoke(
+        pacific_cli, ["agent-run", "skill", "--install", str(here)]
+    )
+    target = here / ".claude" / "skills" / "pacific-agent-run" / "SKILL.md"
+
+    assert printed.exit_code == 0, printed.output
+    assert printed.stdout.startswith("---\nname: pacific-agent-run\ndescription: ")
+    for command in ("secrets --json", "--dry-run", "whoami", "start", "--wait"):
+        assert f"{command}" in printed.stdout
+    assert installed.exit_code == 0, installed.output
+    assert installed.stdout == f"Wrote the skill to {target}.\n"
+    assert target.read_text(encoding="utf-8") == printed.stdout
+
+
+def test_every_agent_run_command_the_skill_shows_is_one_the_cli_takes() -> None:
+    """The skill is instructions an agent follows to the letter."""
+    skill = CliRunner().invoke(pacific_cli, ["agent-run", "skill"]).stdout
+    shown = [
+        line.strip().removesuffix("\\").strip()
+        for line in skill.splitlines()
+        if line.strip().startswith("pacific agent-run ")
+    ]
+
+    assert len(shown) >= 5
+    for line in shown:
+        words = shlex.split(line)[2:]
+        command = agent_run_group.commands[words[0]]
+        # Parsing alone: a wrong flag or a missing argument fails here.
+        command.make_context(words[0], words[1:], resilient_parsing=False)
+
+
 def test_proof_prints_two_headers_another_client_can_send_once(
     runtime: PacificCliRuntime, deployment: FakeAgentRunDeployment
 ) -> None:
@@ -784,13 +965,20 @@ def test_no_command_prints_the_private_key_the_agent_key_or_the_secret(
         ("proof", "POST", "/v1/present", "--body-file", str(body_file), "--curl"),
         ("probe",),
         ("probe", "--json"),
+        ("secrets",),
+        ("secrets", "--json"),
+        (*CURL, "--dry-run"),
+        (*CURL, "--dry-run", "--json"),
+        ("skill",),
     ]
     printed += [_run(runtime, *command) for command in commands]
     deployment.not_permitted = {SECRET_NAME}
     printed += [_run(runtime, *CURL), _run(runtime, *CURL, "--json")]
+    printed += [_run(runtime, "secrets"), _run(runtime, *CURL, "--dry-run", "--json")]
     deployment.not_permitted = set()
     deployment.held_for_approval = {SECRET_NAME}
     printed += [_run(runtime, *CURL, "--json"), _run(runtime, *CURL, "--wait")]
+    printed += [_run(runtime, "secrets", "--json"), _run(runtime, *CURL, "--dry-run")]
     deployment.egress_answer = (500, "text/plain", b"upstream fell over")
     printed += [_run(runtime, "whoami"), _run(runtime, "probe", "--json")]
     deployment.egress_answer = None
@@ -804,7 +992,7 @@ def test_no_command_prints_the_private_key_the_agent_key_or_the_secret(
     printed += [_run(runtime, "show"), _run(runtime, "whoami", "--json")]
     printed += [_run(runtime, "end"), _run(runtime, "end", "--json")]
 
-    assert len(printed) == 28
+    assert len(printed) == 37
     assert {result.exit_code for result in printed} == {0, 1}
     for result in printed:
         shown = result.output + result.stdout + result.stderr + repr(result.exception)
@@ -842,7 +1030,7 @@ def test_removing_a_profile_deletes_the_run_saved_for_it(
     assert not (tmp_path / "other" / "config" / "agent-runs").exists()
 
 
-def test_the_root_command_has_the_group_and_its_seven_commands() -> None:
+def test_the_root_command_has_the_group_and_its_nine_commands() -> None:
     listed = CliRunner().invoke(pacific_cli, ["agent-run", "--help"])
     root = CliRunner().invoke(pacific_cli, ["--help"])
 
@@ -853,10 +1041,21 @@ def test_the_root_command_has_the_group_and_its_seven_commands() -> None:
         for line in listed.stdout.split("Commands:\n", 1)[1].splitlines()
         if line.startswith("  ") and not line.startswith("   ")
     ]
-    assert commands == ["curl", "end", "probe", "proof", "show", "start", "whoami"]
+    assert commands == [
+        "curl",
+        "end",
+        "probe",
+        "proof",
+        "secrets",
+        "show",
+        "skill",
+        "start",
+        "whoami",
+    ]
     for name in commands:
         helped = CliRunner().invoke(pacific_cli, ["agent-run", name, "--help"])
         assert helped.exit_code == 0
-        assert "--json" in helped.stdout
+        # `skill` prints one document; every other command answers in JSON on request.
+        assert ("--json" in helped.stdout) == (name != "skill")
     assert "--egress-url" in listed.stdout
     assert "--run-file" in listed.stdout

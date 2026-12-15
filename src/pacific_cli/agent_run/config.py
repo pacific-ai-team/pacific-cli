@@ -29,6 +29,10 @@ PACIFIC_CLI_AGENT_RUN_IDENTITY_TOKEN_PATH = (
 #: with a stored secret.
 PACIFIC_CLI_AGENT_RUN_IDENTITY_PATH = "/v1/identity"
 PACIFIC_CLI_AGENT_RUN_PRESENT_PATH = "/v1/present"
+#: What the run may use, and whether one request would be made. Neither has
+#: the egress send anything.
+PACIFIC_CLI_AGENT_RUN_SECRETS_PATH = "/v1/secrets"
+PACIFIC_CLI_AGENT_RUN_CHECK_PATH = "/v1/check"
 
 #: Where a request carries each token: the identity token in a header of its
 #: own, the proof as the request's credentials.
@@ -169,6 +173,15 @@ PACIFIC_CLI_AGENT_RUN_SCOPE_HINT = (
     "This API key does not hold {required}, the scope a run's identity token "
     "is issued under; the agent needs a key that does."
 )
+#: Said when an egress answers 404 to a route newer than it is.
+PACIFIC_CLI_AGENT_RUN_ROUTE_MISSING = (
+    "This egress has no {method} {path}; it may predate it. `pacific agent-run "
+    "curl` still says, for one request, whether the egress makes it."
+)
+#: Where `agent-run skill --install` puts the skill, under the directory named.
+PACIFIC_CLI_AGENT_RUN_SKILL_NAME = "pacific-agent-run"
+PACIFIC_CLI_AGENT_RUN_SKILL_FILE = "SKILL.md"
+PACIFIC_CLI_AGENT_RUN_SKILL_DIR = ".claude/skills"
 PACIFIC_CLI_AGENT_RUN_NO_EGRESS = (
     "No agent egress is set. Name one with `pacific agent-run --egress-url URL`, "
     "with PACIFIC_EGRESS_URL, or on the profile: `pacific profile add NAME "

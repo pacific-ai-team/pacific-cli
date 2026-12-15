@@ -61,11 +61,17 @@ pacific-server and a stand-in CRM on loopback.
    pacific -p crm-agent auth set-key     # paste the agent's key at the prompt
    ```
 
-4. **The secret**, and every address it may ever be sent to:
+4. **The secret**, every address it may ever be sent to, and what an agent
+   needs to know of it:
 
    ```bash
-   pacific admin agent-secrets put crm_key --destination api.crm.example
+   pacific admin agent-secrets put crm_key --destination api.crm.example \
+       --description "Acme's CRM: accounts and contacts" \
+       --docs-url https://docs.crm.example/api
    ```
+
+   The description and the link are for the agent. A run that may use the
+   secret is shown both, and never the value.
 
 5. **The policy**, attached to the agent. To see the refusal first, leave the
    `attach` until after the first request below.
@@ -116,6 +122,34 @@ pacific -p crm-agent agent-run whoami    # who the egress takes the run to be
 established from the token and a proof: the same organization, agent, run and
 accountable person, or a refusal.
 
+## What the run may use
+
+Before the policy is attached, the run is told of no secret at all, though
+one is stored:
+
+```console
+$ pacific -p crm-agent agent-run secrets
+No stored secret is this run's to use.
+```
+
+Attach the policy (step 5) and ask again:
+
+```console
+$ pacific -p crm-agent agent-run secrets
+crm_key: Acme's CRM: accounts and contacts
+  docs      https://docs.crm.example/api
+  sent as   bearer
+  api.crm.example
+    GET /
+```
+
+The egress built that answer for this run. It read the secret's name out of
+the organization's policies, looked the secret up, and asked the policy, as
+this run, whether each kind of request to each of its addresses is allowed.
+Another agent in the same organization is told nothing of `crm_key`. This is
+how an agent finds out which APIs it may call: it asks, and it is told what
+it can use and nothing else.
+
 ## One request
 
 Before the policy is attached, the agent may not use the secret, and nothing
@@ -159,6 +193,16 @@ A refusal exits 1. With `--json` it is one document on stdout, for a script:
 }
 ```
 
+A request can be asked about without being made. `--dry-run` has the egress
+check it as it would a use and send nothing:
+
+```console
+$ pacific -p crm-agent agent-run curl --secret crm_key https://api.crm.example/v1/accounts/acme --dry-run
+allowed: the egress would send GET https://api.crm.example/v1/accounts/acme with crm_key.
+$ pacific -p crm-agent agent-run curl --secret crm_key -X DELETE https://api.crm.example/v1/accounts/acme --dry-run
+not_permitted: No policy allows this agent to use that secret for this request.
+```
+
 ### A request a person approves
 
 Edit the policy so that a `DELETE` waits for you:
@@ -166,6 +210,22 @@ Edit the policy so that a `DELETE` waits for you:
 ```bash
 pacific policy apply -f demos/agent_run/policies/crm-reads.approve-deletes.yaml --overwrite
 ```
+
+The run is told so before it tries, and nobody is asked yet:
+
+```console
+$ pacific -p crm-agent agent-run secrets
+crm_key: Acme's CRM: accounts and contacts
+  docs      https://docs.crm.example/api
+  sent as   bearer
+  api.crm.example
+    GET /
+    DELETE /  (needs approval)
+$ pacific -p crm-agent agent-run curl --secret crm_key -X DELETE https://api.crm.example/v1/accounts/acme --dry-run
+needs_approval: the egress would hold DELETE https://api.crm.example/v1/accounts/acme until the person who answers for this run approves it. Sending it is what asks them; `--wait` then sees it through.
+```
+
+Sending it is what asks:
 
 ```console
 $ pacific -p crm-agent agent-run curl --secret crm_key -X DELETE https://api.crm.example/v1/accounts/acme --wait
@@ -182,6 +242,22 @@ Open the link signed in as the key's owner and approve with a reason. The
 command waits for the decision (ten minutes at most), then asks again with a
 new proof. Without `--wait` it exits 1 with the same link. The approval is for
 that run: start another and it is asked on its own.
+
+## Hand it to an AI agent
+
+The commands are enough for a person. An agent also needs to be told when to
+reach for them and what each answer means, and that is a skill:
+
+```bash
+pacific -p crm-agent agent-run skill              # print it, to paste into any agent's instructions
+pacific -p crm-agent agent-run skill --install    # or write it where Claude Code reads a project's skills
+```
+
+`--install` writes `.claude/skills/pacific-agent-run/SKILL.md` under the
+current directory. With it, an agent asked to "look up Acme in the CRM" runs
+`secrets` to see what it may call, checks a request that changes something
+before it makes it, and shows you the approval link when a policy holds one.
+It is never given a key, and the skill tells it not to ask for one.
 
 ## What an attacker gets
 

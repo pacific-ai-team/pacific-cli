@@ -4402,6 +4402,30 @@
             ],
             "title": "Expires At"
           },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description",
+            "description": "What it is for, in one line. A run of an agent identity that may use the secret is shown it."
+          },
+          "docs_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Docs Url",
+            "description": "Where the outside system's documentation is, as an https link. A run that may use the secret is shown it."
+          },
           "value": {
             "type": "string",
             "format": "password",
