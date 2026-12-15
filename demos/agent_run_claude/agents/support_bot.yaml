@@ -1,0 +1,29 @@
+# support_bot: the agent Claude Code acts as in this demo.
+#
+# It acts as the admin running the demo, and only that admin may use it. That
+# is also who may own a key for it: an agent key belongs to a person who can
+# use the agent, and that person answers for every run the key starts and
+# approves what the policy holds for them.
+#
+# What its runs may do with the stored Pacific API key comes from the
+# support-bot-pacific-api policy (policies/), attached to it afterwards.
+#
+# {{ADMIN}} stands for that admin's Pacific user id (a UUID): demo.sh puts in
+# the id `pacific whoami` prints as `user`. Creating an agent accepts the
+# Pacific MCP terms, so it is applied with --accept-mcp-terms.
+api_version: policy.pacific.app/v1alpha1
+kind: Agent
+metadata:
+  name: support_bot
+  description: Agent run demo - calls Pacific's API with a key it never holds
+  change_note: Create support_bot; what it may use comes from support-bot-pacific-api
+spec:
+  credential_mode: delegated
+  acts_as: "prn:user:{{ADMIN}}"
+  trust:
+    statements:
+      - sid: DemoAdmin
+        description: The admin running the demo may use it, and so may own its key
+        effect: allow
+        principals: ["prn:user:{{ADMIN}}"]
+        actions: ["agent:Assume"]

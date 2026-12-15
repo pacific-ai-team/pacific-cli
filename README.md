@@ -393,7 +393,8 @@ uses a [stored secret](#secrets-for-agents) through the agent egress without
 holding it. The set-up is assumed here: the organization enforces policies, the
 agent has its own API key that a person owns, a secret is stored and a policy
 lets the agent use it. [demos/agent_run](demos/agent_run/README.md) goes through
-all of it.
+all of it, and [demos/agent_run_claude](demos/agent_run_claude/README.md) sets it
+up from the CLI and has Claude Code act as the agent, ready to record.
 
 ```bash
 export PACIFIC_API_KEY=...               # the agent's own key, not yours
