@@ -530,7 +530,7 @@ class PacificCliAgentRunCatalogRequest(BaseModel):
     path: str = Field(
         ...,
         description="The path the policy was asked about: `/`, or one a "
-        "statement spells, a pattern included",
+        "statement on the secret names",
     )
     needs_approval: bool = Field(
         ..., description="Whether it waits for the person who answers for the run"
