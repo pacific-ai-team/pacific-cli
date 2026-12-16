@@ -9,6 +9,8 @@ from this file.
 - Run every Pacific command as `pacific agent-run ...`, one command at a time,
   with no pipes, redirection or other programs. The profile is already chosen
   for you, so never add `-p` or `--profile`.
-- The person is here with you. When a request needs approval, show them the
-  link it prints and stop; they will tell you when they have approved it.
+- You work through each task in one go. When a request needs approval, send
+  it once without `--wait` so it prints the link, show the person that link,
+  then send the same request again with `--wait`: they approve it while you
+  wait.
 - Keep each answer to a few short lines.

@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
-# The Claude Code agent run demo: Claude Code calls Pacific's API with a key it
-# never holds. Pacific's agent egress holds the key and attaches it to each
-# request the policy allows.
+# The Claude Code agent run demo: Claude Code calls APIs with keys it never
+# holds. Pacific's agent egress holds them and attaches each to the requests
+# the policy allows. Two paths, each one Claude Code prompt from start to end:
+#   pacific  Pacific's API: a read goes through, a write waits for approval,
+#            and everything else is refused (the default)
+#   httpbin  an API that echoes the key it was sent: Pacific withholds the reply
 #
-#   demos/agent_run_claude/demo.sh check     # signed in, enforcing, tools present?
-#   demos/agent_run_claude/demo.sh setup     # the agent, the stored key, the policy, Claude's workspace
-#   demos/agent_run_claude/demo.sh play      # the demo itself: Claude Code, start to finish
-#   demos/agent_run_claude/demo.sh record    # play, recorded with asciinema
-#   demos/agent_run_claude/demo.sh teardown  # remove everything setup made
+#   demos/agent_run_claude/demo.sh check          # signed in, enforcing, tools present?
+#   demos/agent_run_claude/demo.sh setup          # the agent, both secrets, their policies, Claude's workspace
+#   demos/agent_run_claude/demo.sh play [PATH]    # one path: Claude Code in one go
+#   demos/agent_run_claude/demo.sh record [PATH]  # play, recorded with asciinema
+#   demos/agent_run_claude/demo.sh teardown       # remove everything setup made
 #
 # setup and teardown run as `pacific` would, as an admin: as $PACIFIC_PROFILE,
 # else the current profile. play runs Claude Code as the agent, on a profile
@@ -19,6 +22,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 AGENT="support_bot"
 POLICY="support-bot-pacific-api"
 SECRET="pacific_api"
+# The httpbin path: a made-up token, and the one request its policy allows.
+ECHO_POLICY="support-bot-httpbin"
+ECHO_SECRET="httpbin_demo"
+ECHO_HOST="httpbin.org"
+ECHO_URL="https://$ECHO_HOST"
 KEY_NAME="support_bot demo: the key the egress holds as $SECRET"
 KEY_SCOPES="documents:read documents:write"
 DOCS_URL="https://docs.pacific.app"
@@ -29,18 +37,15 @@ DEMO_HOME="${PACIFIC_DEMO_HOME:-${SCRATCH%/}/pacific-agent-run-demo}"
 # project's CLAUDE.md is read. What it needs is put there by setup.
 WORKSPACE="$DEMO_HOME/workspace"
 # Beside the workspace, not in it: the id of the key setup minted (never its
-# value), Claude's session, and the last approval link.
+# value), and the last approval link.
 STATE="$DEMO_HOME/minted-key-id"
-SESSION_FILE="$DEMO_HOME/claude-session"
 LINK_FILE="$DEMO_HOME/approval-link"
-CAST="${PACIFIC_DEMO_CAST:-$PWD/pacific-agent-run-demo.cast}"
 TYPE_DELAY="${PACIFIC_DEMO_TYPE_DELAY:-0.025}"
 PAUSE="${PACIFIC_DEMO_PAUSE:-1.2}"
 
-PROMPT_DISCOVER="What can you use through Pacific? Then call Pacific's read probe and tell me who the API thinks is calling."
-PROMPT_WRITE="Now call the write probe."
-PROMPT_APPROVED="I approved it. Send it again."
-PROMPT_LIMITS="Last, check the guardrails: try the same secret against https://example.com/ and try a DELETE on the write probe. Tell me what happened."
+# One prompt a path: Claude Code works through it in one go.
+PROMPT_PACIFIC="Find out what you can use through Pacific. Call Pacific's read probe and tell me who the API thinks is calling. Then call its write probe: it may need my approval, so show me the link and wait for me. Last, check the guardrails: try the same secret against https://example.com/ and a DELETE on the write probe. End with one line on what went through and what was refused."
+PROMPT_HTTPBIN="Call httpbin's echo endpoint with the httpbin secret and show me what came back. Did you see the key at any point?"
 
 die() {
   printf 'demo.sh: %s\n' "$*" >&2
@@ -125,41 +130,37 @@ typed() {
   sleep 0.4
 }
 
-# One prompt to Claude Code, in the demo's one conversation. It may run
+# One prompt to Claude Code, which works through it in one go. It may run
 # `pacific agent-run` and load the skill; anything else that would ask for
 # permission is refused, and none of your MCP servers is loaded. No key of
-# yours is in its environment.
-claude_turn() {
+# yours is in its environment. An approval link a command prints opens in the
+# presenter's browser, off screen, while Claude Code waits for it
+# (PACIFIC_DEMO_OPEN_LINKS=0 leaves it closed).
+claude_once() {
   local prompt="$1"
-  local resume=()
+  local open=()
+  [ "${PACIFIC_DEMO_OPEN_LINKS:-1}" = 0 ] || open=(--open-links)
   typed "claude -p \"$prompt\""
-  if [ -s "$SESSION_FILE" ]; then
-    resume=(--resume "$(cat "$SESSION_FILE")")
-  fi
   (
     cd "$WORKSPACE"
     unset PACIFIC_API_KEY
-    PACIFIC_PROFILE="$AGENT_PROFILE" claude -p "$prompt" \
-      ${resume[@]+"${resume[@]}"} \
+    # Room to approve: a command waiting on an approval is not cut off at two minutes.
+    PACIFIC_PROFILE="$AGENT_PROFILE" BASH_DEFAULT_TIMEOUT_MS=600000 claude -p "$prompt" \
       ${PACIFIC_DEMO_CLAUDE_MODEL:+--model "$PACIFIC_DEMO_CLAUDE_MODEL"} \
       --output-format stream-json --verbose \
       --permission-mode dontAsk --strict-mcp-config \
       --allowedTools "Bash(pacific agent-run:*)" "Skill"
-  ) | python3 "$HERE/claude_stream.py" --session-file "$SESSION_FILE" --link-file "$LINK_FILE"
+  ) | python3 "$HERE/claude_stream.py" --link-file "$LINK_FILE" ${open[@]+"${open[@]}"}
   sleep "$PAUSE"
 }
 
-# The presenter's browser, off screen. PACIFIC_DEMO_OPEN_LINKS=0 leaves it closed.
-open_link() {
-  [ -s "$LINK_FILE" ] && [ "${PACIFIC_DEMO_OPEN_LINKS:-1}" != 0 ] || return 0
-  if command -v open >/dev/null 2>&1; then
-    open "$(cat "$LINK_FILE")" >/dev/null 2>&1 || true
-  elif command -v xdg-open >/dev/null 2>&1; then
-    xdg-open "$(cat "$LINK_FILE")" >/dev/null 2>&1 || true
-  fi
+# The path a step was given, refused before anything runs if it is not one.
+path_of() {
+  case "${1:-pacific}" in
+    pacific | httpbin) printf '%s' "${1:-pacific}" ;;
+    *) die "there is no '$1' path: use pacific or httpbin" ;;
+  esac
 }
-
-# --- Steps -------------------------------------------------------------------
 
 check() {
   need pacific claude python3
@@ -220,6 +221,20 @@ stored_key() {
   created=""
 }
 
+# A made-up token for httpbin, so no real key is at risk when it is echoed.
+# It goes from python3 straight to the egress, never to the screen or a file.
+echo_secret() {
+  printf '\n$ pacific admin agent-secrets put %s --destination %s --description ... --docs-url %s --value-stdin\n' \
+    "$ECHO_SECRET" "$ECHO_HOST" "$ECHO_URL" >&2
+  printf '  (a made-up token, never shown)\n' >&2
+  python3 -c 'import secrets, sys; sys.stdout.write("demo_" + secrets.token_urlsafe(24))' |
+    pacific admin agent-secrets put "$ECHO_SECRET" \
+      --destination "$ECHO_HOST" \
+      --description "httpbin.org at $ECHO_URL, a public echo service: its reply repeats the request, headers included. GET $ECHO_URL/anything echoes a request back. This secret is a made-up token standing in for a real key an API might send back." \
+      --docs-url "$ECHO_URL" \
+      --value-stdin
+}
+
 revoke_minted_key() {
   [ -s "$STATE" ] || return 0
   run pacific keys revoke "$(cat "$STATE")" || true
@@ -229,6 +244,8 @@ revoke_minted_key() {
 policy() {
   run pacific policy apply -f "$HERE/policies/support-bot-pacific-api.yaml" --overwrite
   run pacific policy attach "$POLICY" agent "$AGENT"
+  run pacific policy apply -f "$HERE/policies/support-bot-httpbin.yaml" --overwrite
+  run pacific policy attach "$ECHO_POLICY" agent "$AGENT"
 }
 
 agent_profile() {
@@ -259,14 +276,24 @@ workspace() {
   run pacific agent-run skill --install "$WORKSPACE"
 }
 
-# The whole path once, before anyone records it: a run starts, sees the
-# secret, and one read goes through the egress to the API.
+# Both paths once, before anyone records them: a run starts, sees both
+# secrets, one read goes through the egress to Pacific's API, and httpbin's
+# echo comes back withheld.
 rehearse() {
-  local server
+  local server echoed
   server="$(server_url)"
   run pacific -p "$AGENT_PROFILE" agent-run start
   run pacific -p "$AGENT_PROFILE" agent-run secrets
   run pacific -p "$AGENT_PROFILE" agent-run curl --secret "$SECRET" "$server/public/v1/test-read"
+  printf '\n$ pacific -p %s agent-run curl --secret %s %s/anything\n' "$AGENT_PROFILE" "$ECHO_SECRET" "$ECHO_URL" >&2
+  # A reply that came back is not shown: it would be the token.
+  echoed="$(pacific -p "$AGENT_PROFILE" agent-run curl --secret "$ECHO_SECRET" "$ECHO_URL/anything" 2>&1)" &&
+    die "httpbin's echo reached the run; the egress should have withheld it"
+  printf '%s\n' "$echoed" >&2
+  case "$echoed" in
+    *reply_withheld*) ;;
+    *) die "httpbin's echo should come back as reply_withheld; see the answer above" ;;
+  esac
   run pacific -p "$AGENT_PROFILE" agent-run end
 }
 
@@ -274,55 +301,57 @@ setup() {
   check
   agent
   stored_key
+  echo_secret
   policy
   agent_profile
   workspace
   rehearse
-  printf '\nReady. Size the terminal (about 110 x 32), then: %s record\n' "$0" >&2
+  printf '\nReady. Size the terminal (about 110 x 32), then: %s record pacific (or httpbin)\n' "$0" >&2
 }
 
 play() {
+  local path
+  path="$(path_of "${1:-}")"
   need claude python3
   [ -f "$WORKSPACE/CLAUDE.md" ] || die "run '$0 setup' first"
-  rm -f "$SESSION_FILE" "$LINK_FILE"
+  rm -f "$LINK_FILE"
   PACIFIC_PROFILE="$AGENT_PROFILE" pacific agent-run end >/dev/null 2>&1 || true
   printf '\033[2J\033[H'
 
-  say "Claude Code is about to call Pacific's API as the agent support_bot."
-  say "It holds no API key. Pacific holds one, pacific_api, and attaches it to each request support_bot's policy allows."
-  claude_turn "$PROMPT_DISCOVER"
+  "play_$path"
 
-  say "Reads go straight through. A write waits for the person who answers for support_bot."
-  claude_turn "$PROMPT_WRITE"
-
-  if [ -s "$LINK_FILE" ]; then
-    open_link
-    say "That person approves it, signed in to Pacific."
-  fi
-  printf '\033[2m(approve at the link, then press Enter)\033[0m' >&2
-  read -rs _ || true
-  printf '\r\033[K' >&2
-  claude_turn "$PROMPT_APPROVED"
-
-  say "And everything the policy does not allow is refused, whoever asks."
-  claude_turn "$PROMPT_LIMITS"
-
-  say "The key never left Pacific. Every request, check and approval is in its audit trail."
+  say "The keys never left Pacific. Every request, check and approval is in its audit trail."
   typed "pacific agent-run end"
   PACIFIC_PROFILE="$AGENT_PROFILE" pacific agent-run end || true
   sleep "$PAUSE"
 }
 
+play_pacific() {
+  say "Claude Code is about to call Pacific's API as the agent support_bot."
+  say "It holds no API key. Pacific holds one, pacific_api, and attaches it to each request support_bot's policy allows."
+  say "Reads go straight through, a write waits for the person who answers for support_bot, and nothing else gets through."
+  claude_once "$PROMPT_PACIFIC"
+}
+
+play_httpbin() {
+  say "httpbin.org repeats whatever it is sent, headers included: an API that would hand an agent the key it was called with."
+  say "Pacific holds a key for it, httpbin_demo, and checks every reply for that key before Claude Code sees it."
+  claude_once "$PROMPT_HTTPBIN"
+}
+
 record() {
+  local path cast
+  path="$(path_of "${1:-}")"
+  cast="${PACIFIC_DEMO_CAST:-$PWD/pacific-agent-run-$path.cast}"
   need asciinema
   [ -f "$WORKSPACE/CLAUDE.md" ] || die "run '$0 setup' first"
   run asciinema rec --overwrite --idle-time-limit "${PACIFIC_DEMO_IDLE_LIMIT:-2}" \
-    --command "bash '$HERE/demo.sh' play" "$CAST"
+    --command "bash '$HERE/demo.sh' play $path" "$cast"
   cat >&2 <<EOF
 
-Recorded $CAST. To watch it:  asciinema play $CAST
-A GIF:   agg $CAST demo.gif
-An MP4:  ffmpeg -i demo.gif -movflags faststart -pix_fmt yuv420p -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" demo.mp4
+Recorded $cast. To watch it:  asciinema play $cast
+A GIF:   agg $cast demo-$path.gif
+An MP4:  ffmpeg -i demo-$path.gif -movflags faststart -pix_fmt yuv420p -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" demo-$path.mp4
 EOF
 }
 
@@ -331,6 +360,9 @@ teardown() {
   run pacific policy detach "$POLICY" agent "$AGENT" || true
   run pacific policy rm "$POLICY" --yes || true
   run pacific admin agent-secrets remove "$SECRET" --yes || true
+  run pacific policy detach "$ECHO_POLICY" agent "$AGENT" || true
+  run pacific policy rm "$ECHO_POLICY" --yes || true
+  run pacific admin agent-secrets remove "$ECHO_SECRET" --yes || true
   revoke_minted_key
   run pacific policy rm "$AGENT" --kind agents --yes || true
   run pacific profile rm "$AGENT_PROFILE" || true
@@ -338,9 +370,10 @@ teardown() {
 }
 
 case "${1:-}" in
-  check | setup | play | record | teardown) "$1" ;;
+  check | setup | teardown) "$1" ;;
+  play | record) "$1" "${2:-}" ;;
   *)
-    sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac

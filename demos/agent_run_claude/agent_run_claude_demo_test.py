@@ -59,14 +59,22 @@ case "$1 ${2:-}" in
       "$PACIFIC_FAKE_MINTED_KEY_ID" "$PACIFIC_FAKE_MINTED_KEY"
     ;;
   "admin agent-secrets")
-    if [ "$3" = "put" ]; then cat >"$PACIFIC_FAKE_DIR/stored-value"; fi
+    if [ "$3" = "put" ]; then cat >"$PACIFIC_FAKE_DIR/stored-value.$4"; fi
     ;;
   "auth set-key") cat >"$PACIFIC_FAKE_DIR/agent-key" ;;
   "agent-run skill")
     mkdir -p "$4/.claude/skills/pacific-agent-run"
     printf -- '---\nname: pacific-agent-run\n---\n' >"$4/.claude/skills/pacific-agent-run/SKILL.md"
     ;;
-  "agent-run curl") printf '{"data": {"ok": true, "auth_type": "pat"}}\n' ;;
+  "agent-run curl")
+    case "$*" in
+      *httpbin.org*)
+        printf 'reply_withheld: The outside system answered and the reply is withheld: it carried the secret, or could not be checked for it.\n' >&2
+        exit 1
+        ;;
+      *) printf '{"data": {"ok": true, "auth_type": "pat"}}\n' ;;
+    esac
+    ;;
 esac
 """
 
@@ -78,16 +86,15 @@ turn=$(ls "$dir"/claude.* 2>/dev/null | wc -l | tr -d ' ')
   printf 'cwd=%s\n' "$PWD"
   printf 'PACIFIC_PROFILE=%s\n' "${PACIFIC_PROFILE:-}"
   printf 'PACIFIC_API_KEY=%s\n' "${PACIFIC_API_KEY-<unset>}"
+  printf 'BASH_DEFAULT_TIMEOUT_MS=%s\n' "${BASH_DEFAULT_TIMEOUT_MS-<unset>}"
 } >"$dir/claude.$turn"
 printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$PACIFIC_FAKE_SESSION"
-printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t%s","name":"Bash","input":{"command":"pacific agent-run secrets"}}]}}\n' "$turn"
-if [ "$turn" = 1 ]; then
-  result="needs_approval: A policy holds this use.\nThe person who answers for this run decides at:\n\n  $PACIFIC_FAKE_LINK\n"
-else
-  result="pacific_api: Pacific's public API"
-fi
-printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t%s","content":"%s"}]}}\n' "$turn" "$result"
-printf '{"type":"assistant","message":{"content":[{"type":"text","text":"Turn %s done."}]}}\n' "$turn"
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"pacific agent-run secrets"}}]}}\n'
+printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"pacific_api: Pacific'"'"'s public API"}]}}\n'
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"pacific agent-run curl --secret pacific_api -X POST"}}]}}\n'
+result="needs_approval: A policy holds this use.\nThe person who answers for this run decides at:\n\n  $PACIFIC_FAKE_LINK\n"
+printf '{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t2","is_error":true,"content":"%s"}]}}\n' "$result"
+printf '{"type":"assistant","message":{"content":[{"type":"text","text":"Run %s done."}]}}\n' "$turn"
 printf '{"type":"result","subtype":"success","session_id":"%s","result":"ok"}\n' "$PACIFIC_FAKE_SESSION"
 """
 
@@ -95,7 +102,7 @@ printf '{"type":"result","subtype":"success","session_id":"%s","result":"ok"}\n'
 def _run(
     tmp_path: Path,
     step: str,
-    *,
+    *arguments: str,
     stdin: str = "",
     **environment: str,
 ) -> subprocess.CompletedProcess[str]:
@@ -125,7 +132,7 @@ def _run(
     }
     env.pop("PACIFIC_PROFILE", None)
     return subprocess.run(
-        ["bash", str(SCRIPT), step],
+        ["bash", str(SCRIPT), step, *arguments],
         env=env,
         input=stdin,
         capture_output=True,
@@ -161,9 +168,15 @@ def test_setup_hands_the_minted_key_to_the_egress_and_shows_it_nowhere(
 
     assert result.returncode == 0, result.stderr
     fakes = tmp_path / "fakes"
-    assert (fakes / "stored-value").read_text(encoding="utf-8") == MINTED_KEY
-    assert MINTED_KEY not in result.stdout + result.stderr
-    assert AGENT_KEY not in result.stdout + result.stderr
+    assert (fakes / "stored-value.pacific_api").read_text(
+        encoding="utf-8"
+    ) == MINTED_KEY
+    # httpbin's is a made-up token, new each setup, shown nowhere either.
+    token = (fakes / "stored-value.httpbin_demo").read_text(encoding="utf-8")
+    assert token.startswith("demo_")
+    assert len(token) > 30
+    for value in (MINTED_KEY, AGENT_KEY, token):
+        assert value not in result.stdout + result.stderr
     # Only the key's id is kept, for teardown to revoke it.
     kept = "".join(
         path.read_text(encoding="utf-8")
@@ -171,6 +184,7 @@ def test_setup_hands_the_minted_key_to_the_egress_and_shows_it_nowhere(
         if path.is_file()
     )
     assert MINTED_KEY not in kept
+    assert token not in kept
     assert (tmp_path / "home" / "minted-key-id").read_text(
         encoding="utf-8"
     ).strip() == MINTED_KEY_ID
@@ -181,10 +195,16 @@ def test_setup_hands_the_minted_key_to_the_egress_and_shows_it_nowhere(
         "documents:read",
         "documents:write",
     }
-    [put] = [call for call in calls if call[:3] == ["admin", "agent-secrets", "put"]]
+    put, echo = [
+        call for call in calls if call[:3] == ["admin", "agent-secrets", "put"]
+    ]
     assert put[3] == "pacific_api"
     assert put[put.index("--destination") + 1] == "api.pacific.app"
     assert "--value-stdin" in put
+    assert echo[3] == "httpbin_demo"
+    assert echo[echo.index("--destination") + 1] == "httpbin.org"
+    assert "--value-stdin" in echo
+    assert "https://httpbin.org/anything" in echo[echo.index("--description") + 1]
     # The stored description is what tells an agent the API's address and what
     # each probe does: `agent-run secrets` returns it, and Claude Code is told
     # nothing else about the API.
@@ -205,14 +225,11 @@ def test_setup_makes_the_agent_its_policy_its_profile_and_claudes_workspace(
     assert agent["spec"]["acts_as"] == f"prn:user:{ADMIN}"
     policy = yaml.safe_load((fakes / "applied.1").read_text(encoding="utf-8"))
     assert policy == _yaml("policies/support-bot-pacific-api.yaml")
+    echo_policy = yaml.safe_load((fakes / "applied.2").read_text(encoding="utf-8"))
+    assert echo_policy == _yaml("policies/support-bot-httpbin.yaml")
     calls = _pacific_calls(tmp_path)
-    assert [
-        "policy",
-        "attach",
-        "support-bot-pacific-api",
-        "agent",
-        "support_bot",
-    ] in calls
+    for name in ("support-bot-pacific-api", "support-bot-httpbin"):
+        assert ["policy", "attach", name, "agent", "support_bot"] in calls
     assert [
         "profile",
         "add",
@@ -233,7 +250,8 @@ def test_setup_makes_the_agent_its_policy_its_profile_and_claudes_workspace(
     for learned_from_pacific in ("api.pacific.app", "/public/v1/", "{{"):
         assert learned_from_pacific not in instructions
     assert (workspace / ".claude/skills/pacific-agent-run/SKILL.md").is_file()
-    # The path is tried once, as the agent, before anyone records it.
+    # Both paths are tried once, as the agent, before anyone records them:
+    # httpbin's echo comes back withheld.
     rehearsed = [
         call[3:] for call in calls if call[:3] == ["-p", "support-bot", "agent-run"]
     ]
@@ -246,8 +264,10 @@ def test_setup_makes_the_agent_its_policy_its_profile_and_claudes_workspace(
             "pacific_api",
             "https://api.pacific.app/public/v1/test-read",
         ],
+        ["curl", "--secret", "httpbin_demo", "https://httpbin.org/anything"],
         ["end"],
     ]
+    assert "reply_withheld" in result.stderr
 
 
 def test_setup_keeps_an_agent_key_the_profile_already_holds(tmp_path: Path) -> None:
@@ -270,35 +290,56 @@ def test_an_organization_that_does_not_enforce_stops_setup_before_anything_is_ma
     assert all(call[:2] in (["whoami"], ["policy", "enforcement"]) for call in made)
 
 
-def test_play_boxes_claude_in_to_agent_run_on_the_agents_profile_in_one_conversation(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    ("path", "asked"), [("pacific", "write probe"), ("httpbin", "httpbin")]
+)
+def test_play_runs_claude_once_boxed_in_to_agent_run_on_the_agents_profile(
+    tmp_path: Path, path: str, asked: str
 ) -> None:
     assert _run(tmp_path, "setup", stdin=AGENT_KEY).returncode == 0
 
-    result = _run(tmp_path, "play", stdin="\n")
+    result = _run(tmp_path, "play", path)
 
     assert result.returncode == 0, result.stderr
-    turns = _claude_turns(tmp_path)
-    assert len(turns) == 4
-    workspace = tmp_path / "home" / "workspace"
-    for index, (arguments, cwd, profile, key) in enumerate(turns):
-        words = shlex.split(arguments)
-        assert words[0] == "-p"
-        assert words[words.index("--permission-mode") + 1] == "dontAsk"
-        assert "--strict-mcp-config" in words
-        assert words[words.index("--allowedTools") + 1 :] == [
-            "Bash(pacific agent-run:*)",
-            "Skill",
-        ]
-        assert ("--resume" in words) == (index > 0)
-        if index > 0:
-            assert words[words.index("--resume") + 1] == SESSION
-        assert cwd == f"cwd={workspace}"
-        assert profile == "PACIFIC_PROFILE=support-bot"
-        assert key == "PACIFIC_API_KEY=<unset>"
+    [(arguments, cwd, profile, key, timeout)] = _claude_turns(tmp_path)
+    words = shlex.split(arguments)
+    assert words[0] == "-p"
+    assert asked in words[1]
+    assert words[words.index("--permission-mode") + 1] == "dontAsk"
+    assert "--strict-mcp-config" in words
+    assert "--resume" not in words
+    assert words[words.index("--allowedTools") + 1 :] == [
+        "Bash(pacific agent-run:*)",
+        "Skill",
+    ]
+    assert cwd == f"cwd={tmp_path / 'home' / 'workspace'}"
+    assert profile == "PACIFIC_PROFILE=support-bot"
+    assert key == "PACIFIC_API_KEY=<unset>"
+    # A command waiting on an approval is not cut off before it is approved.
+    assert timeout == "BASH_DEFAULT_TIMEOUT_MS=600000"
     assert "Bash(pacific agent-run secrets)" in result.stdout
-    assert "Turn 3 done." in result.stdout
+    assert "Run 0 done." in result.stdout
     assert (tmp_path / "home" / "approval-link").read_text(encoding="utf-8") == LINK
+
+
+def test_play_with_no_path_plays_pacific(tmp_path: Path) -> None:
+    assert _run(tmp_path, "setup", stdin=AGENT_KEY).returncode == 0
+
+    assert _run(tmp_path, "play").returncode == 0
+
+    [(arguments, *_)] = _claude_turns(tmp_path)
+    assert "write probe" in shlex.split(arguments)[1]
+
+
+@pytest.mark.parametrize("step", ["play", "record"])
+def test_a_path_that_is_not_one_is_refused_before_anything_runs(
+    tmp_path: Path, step: str
+) -> None:
+    result = _run(tmp_path, step, "nowhere")
+
+    assert result.returncode == 1
+    assert "there is no 'nowhere' path" in result.stderr
+    assert not list((tmp_path / "fakes").glob("claude.*"))
 
 
 def test_teardown_removes_what_setup_made_and_revokes_the_minted_key(
@@ -323,6 +364,9 @@ def test_teardown_removes_what_setup_made_and_revokes_the_minted_key(
         ["policy", "detach", "support-bot-pacific-api", "agent"],
         ["policy", "rm", "support-bot-pacific-api", "--yes"],
         ["admin", "agent-secrets", "remove", "pacific_api"],
+        ["policy", "detach", "support-bot-httpbin", "agent"],
+        ["policy", "rm", "support-bot-httpbin", "--yes"],
+        ["admin", "agent-secrets", "remove", "httpbin_demo"],
         ["keys", "revoke", MINTED_KEY_ID],
         ["policy", "rm", "support_bot", "--kind"],
         ["profile", "rm", "support-bot"],
@@ -418,6 +462,34 @@ def test_the_printer_keeps_the_last_approval_link_a_command_printed(
     assert (tmp_path / "link").read_text(encoding="utf-8") == LINK
 
 
+def test_the_printer_opens_each_new_approval_link_once(tmp_path: Path) -> None:
+    opened: list[str] = []
+    printer = ClaudeStreamPrinter(
+        io.StringIO(),
+        session_file=None,
+        link_file=tmp_path / "link",
+        width=100,
+        open_link=opened.append,
+    )
+    other = LINK.replace("tok_123", "tok_456")
+    for link in (LINK, LINK, other):
+        printer.event(
+            json.dumps(
+                {
+                    "type": "user",
+                    "message": {
+                        "content": [
+                            {"type": "tool_result", "content": f"held:\n  {link}\n"}
+                        ]
+                    },
+                }
+            )
+        )
+
+    assert opened == [LINK, other]
+    assert (tmp_path / "link").read_text(encoding="utf-8") == other
+
+
 def test_the_printer_shows_a_line_that_is_not_an_event_and_an_early_end(
     tmp_path: Path,
 ) -> None:
@@ -463,6 +535,23 @@ def test_the_policy_reads_freely_and_writes_only_after_approval() -> None:
         },
     ]
     assert writes["require"] == {"step": "self_approval", "ttl_seconds": 900}
+
+
+def test_the_httpbin_policy_allows_one_get_of_the_echo_and_nothing_else() -> None:
+    policy = _yaml("policies/support-bot-httpbin.yaml")
+
+    assert policy["kind"] == "PermissionPolicy"
+    assert policy["metadata"]["name"] == "support-bot-httpbin"
+    assert policy["spec"]["mode"] == "allowlist"
+    [echo] = policy["spec"]["statements"]
+    assert echo["effect"] == "allow"
+    assert echo["actions"] == ["secret:Use"]
+    assert echo["resources"] == ["prn:secret:httpbin_demo"]
+    assert echo["when"] == [
+        {"attr": "context.destination.method", "op": "in", "value": ["GET"]},
+        {"attr": "context.destination.path", "op": "in", "value": ["/anything"]},
+    ]
+    assert "require" not in echo
 
 
 def test_the_agent_is_one_only_its_admin_may_use() -> None:

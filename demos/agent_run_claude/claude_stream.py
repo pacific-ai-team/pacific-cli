@@ -7,14 +7,16 @@ would want them: the model's words, each command it ran, and the start of
 each command's output.
 
 It also keeps two things for demo.sh, each in a file it is given: the
-session's id, so the next prompt continues the same conversation, and the
-last approval link a command printed, so the presenter's browser can open it.
+session's id, and the last approval link a command printed. With
+``--open-links`` it opens each new approval link in the presenter's browser,
+off screen, as soon as a command prints it: Claude Code is then waiting for
+that approval, and the person approves it without anything typed on screen.
 
 Only the Python standard library, and nothing newer than Python 3.8: it runs
 under the ``python3`` macOS ships.
 
     claude -p "..." --output-format stream-json --verbose \\
-        | python3 claude_stream.py --session-file s --link-file l
+        | python3 claude_stream.py --link-file l --open-links
 """
 
 from __future__ import annotations
@@ -23,10 +25,11 @@ import argparse
 import json
 import re
 import shutil
+import subprocess
 import sys
 import textwrap
 from pathlib import Path
-from typing import TextIO
+from typing import Callable, Optional, TextIO
 
 #: How much of one command's output is shown before it is cut short.
 SHOWN_OUTPUT_LINES = 14
@@ -41,6 +44,17 @@ GREEN = "\033[32m"
 CYAN = "\033[36m"
 
 
+def open_in_browser(link: str) -> None:
+    """The presenter's browser, off screen: macOS ``open``, else ``xdg-open``. Nothing is printed."""
+    for opener in ("open", "xdg-open"):
+        found = shutil.which(opener)
+        if found:
+            subprocess.Popen(
+                [found, link], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            )
+            return
+
+
 class ClaudeStreamPrinter:
     """Prints a stream of Claude Code events, and remembers the session and the last approval link."""
 
@@ -51,11 +65,14 @@ class ClaudeStreamPrinter:
         session_file: Path | None,
         link_file: Path | None,
         width: int,
+        open_link: Optional[Callable[[str], None]] = None,
     ) -> None:
         self._out = out
         self._session_file = session_file
         self._link_file = link_file
         self._width = width
+        self._open_link = open_link
+        self._opened: set[str] = set()
 
     def event(self, line: str) -> None:
         """One line of the stream. A line that is not an event is shown as it is."""
@@ -113,9 +130,9 @@ class ClaudeStreamPrinter:
 
     def _answered(self, block: dict) -> None:
         text = self._text(block.get("content"))
-        link = APPROVAL_LINK.findall(text)
-        if link and self._link_file is not None:
-            self._link_file.write_text(link[-1], encoding="utf-8")
+        links = APPROVAL_LINK.findall(text)
+        if links:
+            self._approval(links[-1])
         lines = text.rstrip("\n").splitlines() or ["(no output)"]
         shown = lines[:SHOWN_OUTPUT_LINES]
         colour = RED if block.get("is_error") else DIM
@@ -124,6 +141,14 @@ class ClaudeStreamPrinter:
             self._print(f"{colour}{lead}{line}{RESET}")
         if len(lines) > len(shown):
             self._print(f"{DIM}     … {len(lines) - len(shown)} more lines{RESET}")
+
+    def _approval(self, link: str) -> None:
+        """Keep the link, and open it once: the same request may print it again."""
+        if self._link_file is not None:
+            self._link_file.write_text(link, encoding="utf-8")
+        if self._open_link is not None and link not in self._opened:
+            self._opened.add(link)
+            self._open_link(link)
 
     @staticmethod
     def _text(content: object) -> str:
@@ -166,12 +191,18 @@ def main() -> None:
     parser.add_argument(
         "--link-file", type=Path, help="Where to keep the last approval link"
     )
+    parser.add_argument(
+        "--open-links",
+        action="store_true",
+        help="Open each new approval link in the browser, off screen",
+    )
     arguments = parser.parse_args()
     printer = ClaudeStreamPrinter(
         sys.stdout,
         session_file=arguments.session_file,
         link_file=arguments.link_file,
         width=min(shutil.get_terminal_size((100, 30)).columns, 110),
+        open_link=open_in_browser if arguments.open_links else None,
     )
     for line in sys.stdin:
         printer.event(line)

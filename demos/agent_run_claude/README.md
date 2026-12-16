@@ -1,29 +1,49 @@
-# Claude Code calls Pacific's API with a key it never holds
+# Claude Code calls APIs with keys it never holds
 
-Claude Code acts as an agent, `support_bot`, and calls Pacific's own public
-API. The API key it calls with is stored in Pacific. Pacific's agent egress
-attaches it to each request `support_bot`'s policy allows, and Claude Code
-never has it. One script sets everything up from the CLI, plays the demo, and
-records it with a terminal recorder, ready to turn into a video.
+Claude Code acts as an agent, `support_bot`, and calls APIs whose keys are
+stored in Pacific. Pacific's agent egress attaches a key to each request
+`support_bot`'s policy allows, and Claude Code never has it. One script sets
+everything up from the CLI, plays the demo, and records it with a terminal
+recorder, ready to turn into a video.
 
-Pacific's API stands in for any API whose key you would rather an agent did
-not hold. Using our own means anyone with a Pacific organization can run the
-demo with no other account.
+The demo has two paths, each one Claude Code prompt that it works through in
+one go:
 
-## What the recording shows
+- **`pacific`** (the default): Pacific's own public API, standing in for any
+  API whose key you would rather an agent did not hold. Its probes check the
+  key and answer whose it is, without ever sending it back, so they prove the
+  right key was attached. Anyone with a Pacific organization can run it with
+  no other account.
+- **`httpbin`**: [httpbin.org](https://httpbin.org), a public service that
+  repeats whatever it is sent, headers included: an API that would hand an
+  agent the key it was called with. The key here is a made-up token.
+
+## What each path shows
+
+**`pacific`**
 
 1. **What it may use.** Claude Code asks Pacific what it may use and is told:
-   one secret, `pacific_api`, with the requests the policy allows.
+   `pacific_api` (and `httpbin_demo`), each with its description and the
+   requests the policy allows.
 2. **A read goes through.** It calls the read probe. The API answers who the
    key it received belongs to and what that key may do; Claude Code never saw
    the key.
 3. **A write waits for a person.** It calls the write probe and is told the
-   request needs approval, with a link. The person who answers for
-   `support_bot` approves it, and the request goes through.
+   request needs approval, with a link, and waits. The person who answers for
+   `support_bot` approves it in their browser, and the request goes through.
 4. **Everything else is refused.** The same secret sent to another host is
    refused (`destination_not_listed`), and so is a `DELETE`
    (`not_permitted`), however the agent asks.
 5. **The run ends.** Nothing on the machine can use the key afterwards.
+
+**`httpbin`**
+
+1. **It calls the echo.** Claude Code calls `GET https://httpbin.org/anything`
+   with `httpbin_demo`. The egress attaches the token and httpbin repeats it
+   back in its reply.
+2. **The reply is withheld.** The egress checks every reply for the secret,
+   in the forms an API echoes one in, and withholds a reply that carries it
+   (`reply_withheld`). Claude Code is told why and never sees the token.
 
 ## The two keys
 
@@ -31,9 +51,10 @@ demo with no other account.
 |---|---|---|---|
 | `support_bot`'s own key | The agent's, owned by you | The `support-bot` CLI profile | Start runs of `support_bot`, and nothing else |
 | `pacific_api` | Yours, minted for the demo | Pacific's agent egress, never on the machine | Whatever its scopes allow (`documents:read`, `documents:write`), but only through the egress, only to Pacific's API, and only for the requests the policy allows |
+| `httpbin_demo` | A made-up token, new each `setup` | Pacific's agent egress, never on the machine | Nothing: httpbin accepts any token. It is there to be echoed back |
 
-`pacific_api` is never on the machine, so nothing Claude Code runs can show
-it: every request it makes names only the secret. Claude Code starts runs with
+Neither is ever on the machine, so nothing Claude Code runs can show one:
+every request it makes names only the secret. Claude Code starts runs with
 the agent's own key through the CLI, which is allowed to and is all that key
 can do.
 
@@ -46,15 +67,19 @@ can do.
 - [`policies/support-bot-pacific-api.yaml`](policies/support-bot-pacific-api.yaml):
   what its runs may do with `pacific_api`: `GET` the read probe and the
   document list; `POST` the write probe once you approve; nothing else.
+- [`policies/support-bot-httpbin.yaml`](policies/support-bot-httpbin.yaml):
+  what its runs may do with `httpbin_demo`: `GET` httpbin's echo; nothing
+  else.
 - [`workspace/CLAUDE.md`](workspace/CLAUDE.md): who Claude Code is and how the
   demo is presented, nothing about the API. `setup` copies it into Claude
   Code's working directory beside the `pacific-agent-run` skill. Claude Code
-  learns what it may call from Pacific: `pacific agent-run secrets` returns the
-  secret's stored description (the API's address and what each probe does) and
+  learns what it may call from Pacific: `pacific agent-run secrets` returns each
+  secret's stored description (the API's address and what its requests do) and
   the requests its policy allows.
 - [`claude_stream.py`](claude_stream.py): prints Claude Code's headless output
   the way its own terminal would: what it says, each command it runs, and the
-  start of each command's output.
+  start of each command's output. It opens an approval link in your browser,
+  off screen, as soon as a command prints it.
 - [`agent_run_claude_demo_test.py`](agent_run_claude_demo_test.py): runs the
   script against stand-ins for `pacific` and `claude`.
 
@@ -95,7 +120,9 @@ demos/agent_run_claude/demo.sh setup
    server's address only. The value is never printed or written to a file;
    only the key's id is kept, so `teardown` can revoke it. If your sign-in
    cannot create keys, the CLI opens a browser to sign you in for it once.
-3. Applies the policy and attaches it to `support_bot`.
+   Then stores a made-up token as `httpbin_demo`, for `httpbin.org` only, the
+   same way: generated, piped in, and never shown.
+3. Applies both policies and attaches them to `support_bot`.
 4. Adds the `support-bot` profile, with the server and agent egress yours
    has, and asks you for `support_bot`'s own key. **This is the one step the
    CLI cannot do:** an agent's key is minted in the Pacific console. Open
@@ -105,49 +132,55 @@ demos/agent_run_claude/demo.sh setup
 5. Makes Claude Code's working directory, outside any repository so no other
    project's `CLAUDE.md` is read, with `CLAUDE.md` and the
    `pacific-agent-run` skill in it (`pacific agent-run skill --install`).
-6. Tries the whole path once as the agent: starts a run, lists what it may
-   use, makes one read through the egress, and ends the run.
+6. Tries both paths once as the agent: starts a run, lists what it may use,
+   makes one read of Pacific's API through the egress, calls httpbin's echo
+   and checks that its reply comes back withheld (`reply_withheld`), and ends
+   the run.
 
 If step 6 is refused with `destination_blocked`, the agent egress cannot
-reach your server's address. That is the egress's outbound guard, not the
+reach that address. That is the egress's outbound guard, not the
 demo: an egress may only reach public addresses unless it is a local one
 started with `AGENT_EGRESS_ALLOW_LOCAL_DESTINATIONS=true`.
 
 ## Play it, then record it
 
 ```bash
-demos/agent_run_claude/demo.sh play      # a rehearsal: nothing is recorded
-demos/agent_run_claude/demo.sh record    # the same, recorded to ./pacific-agent-run-demo.cast
+demos/agent_run_claude/demo.sh play pacific      # a rehearsal: nothing is recorded
+demos/agent_run_claude/demo.sh record pacific    # the same, recorded to ./pacific-agent-run-pacific.cast
+demos/agent_run_claude/demo.sh play httpbin
+demos/agent_run_claude/demo.sh record httpbin    # ./pacific-agent-run-httpbin.cast
 ```
 
 Size the terminal first: about 110 columns by 32 rows reads well in a video.
 Each `play` starts a new run and a new conversation, so rehearse as often as
 you like; Claude Code's wording changes from take to take.
 
-When Claude Code shows the approval link, `play` opens it in your browser,
-off screen. Approve it there, signed in as yourself, then press Enter in the
-terminal: the key you press is not recorded. The approval holds for that run
-for fifteen minutes.
+On the `pacific` path, when the write needs approval, Claude Code shows the
+link and waits, and `play` opens the link in your browser, off screen.
+Approve it there, signed in as yourself; Claude Code sees the approval and
+carries on, with nothing typed on screen. The approval holds for that run for
+fifteen minutes. Claude Code waits up to ten minutes for it.
 
 The recorder keeps the real timing except that any pause longer than two
 seconds is cut to two (`PACIFIC_DEMO_IDLE_LIMIT`), so waiting for Claude Code
 and for the approval costs nothing in the video. Then:
 
 ```bash
-asciinema play pacific-agent-run-demo.cast
-agg pacific-agent-run-demo.cast demo.gif
-ffmpeg -i demo.gif -movflags faststart -pix_fmt yuv420p \
-    -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" demo.mp4
+asciinema play pacific-agent-run-pacific.cast
+agg pacific-agent-run-pacific.cast demo-pacific.gif
+ffmpeg -i demo-pacific.gif -movflags faststart -pix_fmt yuv420p \
+    -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" demo-pacific.mp4
 ```
 
 ## How Claude Code is run
 
-Each of the four prompts is one headless call in the same conversation:
+Each path is one headless call, one prompt that Claude Code works through
+in one go:
 
 ```bash
 cd "$PACIFIC_DEMO_HOME/workspace"
 unset PACIFIC_API_KEY
-PACIFIC_PROFILE=support-bot claude -p "<prompt>" [--resume <session>] \
+PACIFIC_PROFILE=support-bot BASH_DEFAULT_TIMEOUT_MS=600000 claude -p "<prompt>" \
     --output-format stream-json --verbose \
     --permission-mode dontAsk --strict-mcp-config \
     --allowedTools "Bash(pacific agent-run:*)" "Skill"
@@ -164,6 +197,8 @@ PACIFIC_PROFILE=support-bot claude -p "<prompt>" [--resume <session>] \
   server cannot become a second way in.
 - `PACIFIC_API_KEY` is unset, so a key of yours in your shell is not the one
   the CLI uses, and not one Claude Code could see.
+- `BASH_DEFAULT_TIMEOUT_MS`: a command waiting on an approval is given ten
+  minutes, not Claude Code's default two.
 - The screen shows the call as `claude -p "<prompt>"`; this section is the
   rest of it.
 
@@ -189,9 +224,9 @@ The prompts are at the top of `demo.sh`.
 | `PACIFIC_PROFILE` | the current profile | The admin profile setup and teardown run as |
 | `PACIFIC_DEMO_AGENT_PROFILE` | `support-bot` | The agent's profile |
 | `PACIFIC_DEMO_EGRESS_URL` | your profile's egress, else the hosted one | The agent egress the agent's profile uses |
-| `PACIFIC_DEMO_HOME` | `$TMPDIR/pacific-agent-run-demo` | Claude Code's workspace, its session and the minted key's id |
+| `PACIFIC_DEMO_HOME` | `$TMPDIR/pacific-agent-run-demo` | Claude Code's workspace, the last approval link and the minted key's id |
 | `PACIFIC_DEMO_CLAUDE_MODEL` | Claude Code's own | The model Claude Code runs |
-| `PACIFIC_DEMO_CAST` | `./pacific-agent-run-demo.cast` | Where `record` writes |
+| `PACIFIC_DEMO_CAST` | `./pacific-agent-run-PATH.cast` | Where `record` writes |
 | `PACIFIC_DEMO_IDLE_LIMIT` | `2` | The longest pause the recording keeps, in seconds |
 | `PACIFIC_DEMO_PAUSE`, `PACIFIC_DEMO_TYPE_DELAY` | `1.2`, `0.025` | The pace of the narration and of the typed commands |
 | `PACIFIC_DEMO_OPEN_LINKS` | `1` | `0` leaves the approval link for you to open |
@@ -203,6 +238,7 @@ The prompts are at the top of `demo.sh`.
 demos/agent_run_claude/demo.sh teardown
 ```
 
-Ends the agent's run, detaches and removes the policy, removes `pacific_api`
-from the egress, revokes the key setup minted, removes `support_bot` and the
-`support-bot` profile, and deletes Claude Code's workspace.
+Ends the agent's run, detaches and removes both policies, removes
+`pacific_api` and `httpbin_demo` from the egress, revokes the key setup
+minted, removes `support_bot` and the `support-bot` profile, and deletes
+Claude Code's workspace.
