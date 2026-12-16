@@ -37,6 +37,10 @@ Each destination is an `address` the secret may be sent to, with the
 `requests` the policy answered for: a `method`, a `path`, and
 `needs_approval`.
 
+The `description` is the administrator's note on the system behind the secret:
+its address and what its requests do. Read it before you call anything. This
+list, not your instructions or a guess, is what says what you may call.
+
 - Use only the names listed. If the list is empty, no policy lets this agent
   use a secret: say so, and do not guess names.
 - The policy was asked about `/` and the paths it spells. A request to
@@ -81,7 +85,7 @@ The command exits 1 and prints `<code>: <sentence>`.
 | Code | What it means | What to do |
 |---|---|---|
 | `not_permitted` | No policy lets this agent make this request with that secret | Stop. Tell the person which request was refused. Do not try other secrets, methods or addresses to get around it |
-| `needs_approval` | A policy holds the request until the person who answers for this run approves it | Show the person the link it prints, then run the same command with `--wait` |
+| `needs_approval` | A policy holds the request until the person who answers for this run approves it | Show the person the link it prints. If they are in the conversation with you, stop and send the same request again once they say they approved it; if you work on your own, run the same command with `--wait` |
 | `destination_not_listed` | The secret is not one that may be sent to that address | Use an address from step 2, or tell the person |
 | `secret_unknown`, `secret_expired` | Nothing usable is stored under that name | Tell the person; an administrator stores it |
 | `not_enforcing` | The organization does not enforce policies, so no secret is used | Tell the person |

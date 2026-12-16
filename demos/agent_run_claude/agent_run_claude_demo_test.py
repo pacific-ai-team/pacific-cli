@@ -185,6 +185,12 @@ def test_setup_hands_the_minted_key_to_the_egress_and_shows_it_nowhere(
     assert put[3] == "pacific_api"
     assert put[put.index("--destination") + 1] == "api.pacific.app"
     assert "--value-stdin" in put
+    # The stored description is what tells an agent the API's address and what
+    # each probe does: `agent-run secrets` returns it, and Claude Code is told
+    # nothing else about the API.
+    described = put[put.index("--description") + 1]
+    assert "https://api.pacific.app/public/v1/test-read" in described
+    assert "https://api.pacific.app/public/v1/test-write" in described
 
 
 def test_setup_makes_the_agent_its_policy_its_profile_and_claudes_workspace(
@@ -219,8 +225,13 @@ def test_setup_makes_the_agent_its_policy_its_profile_and_claudes_workspace(
     assert (fakes / "agent-key").read_text(encoding="utf-8") == AGENT_KEY
     workspace = tmp_path / "home" / "workspace"
     instructions = (workspace / "CLAUDE.md").read_text(encoding="utf-8")
-    assert "Pacific's API is at https://api.pacific.app." in instructions
-    assert "{{" not in instructions
+    # Who the agent is and how the demo runs; what it may call comes from Pacific.
+    assert instructions == (HERE / "workspace" / "CLAUDE.md").read_text(
+        encoding="utf-8"
+    )
+    assert "pacific-agent-run" in instructions
+    for learned_from_pacific in ("api.pacific.app", "/public/v1/", "{{"):
+        assert learned_from_pacific not in instructions
     assert (workspace / ".claude/skills/pacific-agent-run/SKILL.md").is_file()
     # The path is tried once, as the agent, before anyone records it.
     rehearsed = [

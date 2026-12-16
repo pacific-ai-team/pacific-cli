@@ -214,7 +214,7 @@ stored_key() {
   printf '%s' "$created" | json_field token |
     pacific admin agent-secrets put "$SECRET" \
       --destination "$(authority_of "$server")" \
-      --description "Pacific's public API, as the person who owns this key. Read probe: GET /public/v1/test-read. Write probe: POST /public/v1/test-write." \
+      --description "Pacific's public API at $server, as the person who owns this key. Read probe: GET $server/public/v1/test-read answers who the key is and what it may do. Write probe: POST $server/public/v1/test-write, no body, answers the same for a write and changes nothing." \
       --docs-url "$DOCS_URL" \
       --value-stdin
   created=""
@@ -249,12 +249,13 @@ EOF
   run pacific -p "$AGENT_PROFILE" auth set-key
 }
 
+# Who the agent is and how the demo is presented, plus the skill. What it may
+# call and how comes from Pacific at run time: the stored secret's description
+# and the requests its policy allows (`pacific agent-run secrets`).
 workspace() {
-  local server
-  server="$(server_url)"
   rm -rf "$WORKSPACE"
   mkdir -p "$WORKSPACE"
-  sed "s#{{API_BASE}}#$server#g" "$HERE/workspace/CLAUDE.md" >"$WORKSPACE/CLAUDE.md"
+  cp "$HERE/workspace/CLAUDE.md" "$WORKSPACE/CLAUDE.md"
   run pacific agent-run skill --install "$WORKSPACE"
 }
 

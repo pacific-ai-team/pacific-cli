@@ -46,9 +46,12 @@ can do.
 - [`policies/support-bot-pacific-api.yaml`](policies/support-bot-pacific-api.yaml):
   what its runs may do with `pacific_api`: `GET` the read probe and the
   document list; `POST` the write probe once you approve; nothing else.
-- [`workspace/CLAUDE.md`](workspace/CLAUDE.md): what Claude Code is told about
-  the demo. `setup` copies it into Claude Code's working directory with the
-  API's address filled in.
+- [`workspace/CLAUDE.md`](workspace/CLAUDE.md): who Claude Code is and how the
+  demo is presented, nothing about the API. `setup` copies it into Claude
+  Code's working directory beside the `pacific-agent-run` skill. Claude Code
+  learns what it may call from Pacific: `pacific agent-run secrets` returns the
+  secret's stored description (the API's address and what each probe does) and
+  the requests its policy allows.
 - [`claude_stream.py`](claude_stream.py): prints Claude Code's headless output
   the way its own terminal would: what it says, each command it runs, and the
   start of each command's output.
