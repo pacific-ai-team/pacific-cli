@@ -137,6 +137,48 @@ def test_start_in_words_says_who_answers_for_the_run_and_where_it_is_kept(
     assert "UTC" in result.stdout
 
 
+def test_starting_again_carries_on_the_run_and_new_begins_another(
+    tmp_path: Path, runtime: PacificCliRuntime
+) -> None:
+    first = _started(runtime)
+
+    again = _run(runtime, "start")
+    replaced = _run(runtime, "start", "--new", "--json")
+
+    assert again.exit_code == 0, again.output
+    assert again.stdout.startswith(
+        "Carried on the saved agent run; its run id is unchanged.\n"
+    )
+    assert f"run id:          {first['run_id']}" in again.stdout
+    assert replaced.exit_code == 0, replaced.output
+    assert json.loads(replaced.stdout)["run_id"] != first["run_id"]
+
+
+def test_renew_keeps_the_run_id_and_says_whether_it_asked(
+    runtime: PacificCliRuntime, deployment: FakeAgentRunDeployment
+) -> None:
+    first = _started(runtime)
+
+    renewed = _run(runtime, "renew", "--json")
+    not_due = _run(runtime, "renew", "--if-due")
+
+    assert renewed.exit_code == 0, renewed.output
+    assert json.loads(renewed.stdout)["run_id"] == first["run_id"]
+    assert len(deployment.issued) == 2
+    assert not_due.exit_code == 0, not_due.output
+    assert not_due.stdout.startswith(
+        "The run's identity token is not due for renewal, so nothing was asked.\n"
+    )
+    assert len(deployment.issued) == 2
+
+
+def test_renew_with_no_saved_run_says_to_start(runtime: PacificCliRuntime) -> None:
+    result = _run(runtime, "renew")
+
+    assert result.exit_code != 0
+    assert "pacific agent-run start" in result.output
+
+
 def test_an_ephemeral_start_keeps_nothing_and_says_so(
     tmp_path: Path, runtime: PacificCliRuntime
 ) -> None:
@@ -1030,7 +1072,7 @@ def test_removing_a_profile_deletes_the_run_saved_for_it(
     assert not (tmp_path / "other" / "config" / "agent-runs").exists()
 
 
-def test_the_root_command_has_the_group_and_its_nine_commands() -> None:
+def test_the_root_command_has_the_group_and_its_ten_commands() -> None:
     listed = CliRunner().invoke(pacific_cli, ["agent-run", "--help"])
     root = CliRunner().invoke(pacific_cli, ["--help"])
 
@@ -1046,6 +1088,7 @@ def test_the_root_command_has_the_group_and_its_nine_commands() -> None:
         "end",
         "probe",
         "proof",
+        "renew",
         "secrets",
         "show",
         "skill",

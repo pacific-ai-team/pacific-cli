@@ -218,6 +218,9 @@ class FakeAgentRunDeployment:
         #: carries: (status, content type, body). A door in a state the CLI
         #: cannot bring about by sending a right request, or a proxy in front.
         self.egress_answer: tuple[int, str, bytes] | None = None
+        #: How many requests in a row the door finds the identity token lapsed,
+        #: as an egress whose clock runs ahead of the CLI's does.
+        self.lapsed_at_the_door = 0
         #: What the outside system answers.
         self.outside_status = 200
         self.outside_headers: dict[str, str] = {"content-type": "application/json"}
@@ -372,6 +375,9 @@ class FakeAgentRunDeployment:
         if identity.iss != API:
             raise _Refused(code.IDENTITY_TOKEN_INVALID)
         if identity.exp + _CLOCK_SKEW <= now:
+            raise _Refused(code.IDENTITY_TOKEN_EXPIRED)
+        if self.lapsed_at_the_door > 0:
+            self.lapsed_at_the_door -= 1
             raise _Refused(code.IDENTITY_TOKEN_EXPIRED)
         if (
             identity.iat - _CLOCK_SKEW > now

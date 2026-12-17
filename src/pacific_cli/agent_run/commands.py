@@ -186,26 +186,69 @@ def agent_run_group(
     help="Keep nothing: the key pair is dropped and no run file is written, so "
     "this only checks that the agent's key can begin a run",
 )
+@click.option(
+    "--new",
+    is_flag=True,
+    help="Begin a new run, with a new key and run id, in place of the saved one",
+)
 @_json_option
 @click.pass_obj
 def agent_run_start(
-    commands: PacificCliAgentRunCommands, ephemeral: bool, as_json: bool
+    commands: PacificCliAgentRunCommands, ephemeral: bool, new: bool, as_json: bool
 ) -> None:
-    """Begin a run: make a key pair and get its identity token.
+    """Begin a run, or carry on the saved one: get an identity token for it.
 
     The private key stays in the run file, which only you can read. A run
-    already saved there is replaced.
+    already saved for this profile is carried on: it keeps its key, so its
+    run id stays the same, and its identity token is renewed now. --new
+    begins a new run in its place.
     """
-    description = commands.service().start(ephemeral=ephemeral)
+    started = commands.service().start(ephemeral=ephemeral, new=new)
     if as_json:
-        click.echo(description.printed())
+        click.echo(started.description.printed())
+        return
+    if ephemeral:
+        click.echo(
+            "The agent's key can begin a run. Nothing was kept, so this one cannot be used."
+        )
+    elif started.resumed:
+        click.echo("Carried on the saved agent run; its run id is unchanged.")
+    else:
+        click.echo("Started an agent run.")
+    _echo_description(started.description)
+
+
+@agent_run_group.command("renew")
+@click.option(
+    "--if-due",
+    "only_if_due",
+    is_flag=True,
+    help="Renew only when the token lapses within the refresh window, as every "
+    "other command does before it sends anything",
+)
+@_json_option
+@click.pass_obj
+def agent_run_renew(
+    commands: PacificCliAgentRunCommands, only_if_due: bool, as_json: bool
+) -> None:
+    """Get a new identity token for the saved run now.
+
+    The run keeps its key, so its run id and workload stay the same, and an
+    approval given to the run still applies. It needs the agent's API key,
+    as start does. Every command renews a token about to lapse on its own;
+    this is for a harness that holds the token itself, or a long step that
+    should start with a full lifetime.
+    """
+    renewal = commands.service().renew(only_if_due=only_if_due)
+    if as_json:
+        click.echo(renewal.description.printed())
         return
     click.echo(
-        "The agent's key can begin a run. Nothing was kept, so this one cannot be used."
-        if ephemeral
-        else "Started an agent run."
+        "Renewed the run's identity token; its run id is unchanged."
+        if renewal.renewed
+        else "The run's identity token is not due for renewal, so nothing was asked."
     )
-    _echo_description(description)
+    _echo_description(renewal.description)
 
 
 @agent_run_group.command("show")
@@ -584,7 +627,11 @@ def _echo_description(description: PacificCliAgentRunDescription) -> None:
     click.echo(f"issued:          {_when(description.issued_at)}")
     click.echo(
         f"expires:         {_when(description.expires_at)}"
-        + (" (lapsed; the next request renews it)" if lapsed else "")
+        + (
+            " (lapsed; the next request renews it, or `pacific agent-run renew`)"
+            if lapsed
+            else ""
+        )
     )
     click.echo(f"api:             {description.api_url}")
     click.echo(f"egress:          {description.egress_url}")

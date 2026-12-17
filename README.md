@@ -398,7 +398,8 @@ up from the CLI and has Claude Code act as the agent, ready to record.
 
 ```bash
 export PACIFIC_API_KEY=...               # the agent's own key, not yours
-pacific agent-run start                  # make a key pair, get the run's identity token
+pacific agent-run start                  # make a key pair, get the run's identity token (or carry on the saved run)
+pacific agent-run renew                  # a new identity token for the same run, now
 pacific agent-run show                   # the saved run: which agent, who answers for it, until when
 pacific agent-run whoami                 # who the egress takes the run to be
 pacific agent-run secrets                # the stored secrets this run may use, and for what
@@ -420,11 +421,32 @@ not an agent, and is refused before anything is sent. It makes an Ed25519 key
 pair, sends the public half to `/public/v1/agent-runs/identity-token`, and
 saves the run in `agent-runs/<profile>.json` under the configuration directory:
 mode 0600, in a directory only you can open (`--run-file` or
-`$PACIFIC_AGENT_RUN_FILE` moves it). `whoami`, `curl`, `proof` and `probe` get
-a new token for the same key when the saved one is within a minute of lapsing;
-`show` only reads the file. `start --ephemeral` saves nothing: it checks that
-the key can begin a run. `end` deletes the file, and removing a profile or
-pointing it at another server deletes the run saved for it.
+`$PACIFIC_AGENT_RUN_FILE` moves it). `start --ephemeral` saves nothing: it
+checks that the key can begin a run. `end` deletes the file, and removing a
+profile or pointing it at another server deletes the run saved for it.
+
+**The run id stays the same for the life of the run.** It is the thumbprint of
+the run's public key, so every new identity token for that key names the same
+run, and an approval given to the run keeps applying:
+
+- `whoami`, `secrets`, `curl`, `proof` and `probe` get a new token for the same
+  key when the saved one is within a minute of lapsing, or has lapsed. `show`
+  only reads the file.
+- If the egress still finds the token lapsed (its clock is ahead of yours, or
+  the token ran out on the way), it refuses at its door with
+  `identity_token_expired` before anything is sent on. The CLI then renews the
+  token and sends the request once more, with a new proof.
+- `renew` gets a new token now, with a full lifetime: for a long step, or a
+  harness that holds the token itself. `renew --if-due` renews only when the
+  token is within a minute of lapsing.
+- `start` with a run already saved for this profile carries it on: same key,
+  same run id, a new token, and the agent's key is checked again. Run it at the
+  beginning of every session, or after setting a new key for the same agent.
+  `start --new` begins a new run, with a new key and run id, in its place. If
+  the key now names another agent, `start` begins a new run and says so.
+
+Every renewal spends the agent's API key, so it needs the profile's key to be
+the agent's own, as `start` does.
 
 A run is for the server and the profile it was started under, and every
 command that sends anything checks both first. If the profile has since been

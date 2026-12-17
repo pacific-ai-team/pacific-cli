@@ -657,6 +657,10 @@ class PacificCliAgentRunRefusedOutput(BaseModel):
     refused: PacificCliAgentRunRefused = Field(..., description="The refusal")
 
 
+class PacificCliAgentRunAgentChangedError(PacificCliError):
+    """The agent's API key now names another agent than the one a saved run began as."""
+
+
 class PacificCliAgentRunRefusedError(PacificCliError):
     """The egress refused a request. Shown as ``<error_code>: <message>``, as the egress worded it."""
 
@@ -787,6 +791,29 @@ class PacificCliAgentRunDescription(BaseModel):
         return self.model_dump_json(
             indent=2, exclude=None if self.identity_token else {"identity_token"}
         )
+
+
+class PacificCliAgentRunStart(BaseModel):
+    """What ``start`` came to: a run begun, or the saved one carried on."""
+
+    description: PacificCliAgentRunDescription = Field(
+        ..., description="The run, as its identity token names it"
+    )
+    resumed: bool = Field(
+        ...,
+        description="True when the saved run was carried on, with its key and run id",
+    )
+
+
+class PacificCliAgentRunRenewal(BaseModel):
+    """What ``renew`` came to."""
+
+    description: PacificCliAgentRunDescription = Field(
+        ..., description="The run, as its identity token now names it"
+    )
+    renewed: bool = Field(
+        ..., description="False when the token was not due and nothing was asked"
+    )
 
 
 class PacificCliAgentRunEnded(BaseModel):

@@ -42,6 +42,7 @@ from pacific_cli.agent_run.keys import (
 from pacific_cli.agent_run.session import PacificCliAgentRunSession
 from pacific_cli.agent_run.store import PacificCliAgentRunStore
 from pacific_cli.agent_run.types import (
+    PacificCliAgentRunAgentChangedError,
     PacificCliAgentRunApproval,
     PacificCliAgentRunApprovalState,
     PacificCliAgentRunApprovalStatus,
@@ -60,7 +61,9 @@ from pacific_cli.agent_run.types import (
     PacificCliAgentRunRefusalCode,
     PacificCliAgentRunRefusalResponse,
     PacificCliAgentRunRefusedError,
+    PacificCliAgentRunRenewal,
     PacificCliAgentRunSavedRun,
+    PacificCliAgentRunStart,
     PacificCliAgentRunTokenHeader,
     PacificCliAgentRunTokenRefusalCode,
     PacificCliAgentRunUnexpectedAnswerError,
@@ -115,14 +118,49 @@ class PacificCliAgentRunService:
         self._notify = notify
         self._sleep = sleep
 
-    def start(self, *, ephemeral: bool) -> PacificCliAgentRunDescription:
-        """Make a key pair, have the API identify it as a run of the agent, and save the run.
+    def start(self, *, ephemeral: bool, new: bool = False) -> PacificCliAgentRunStart:
+        """Begin a run, or carry on the one saved for this profile.
 
-        A run already saved is replaced: its key is gone, and its identity
-        token is of no use without it. With ``ephemeral`` nothing is written
-        and the key pair is dropped, so all it shows is that the agent's key
-        can begin a run.
+        A saved run that is this profile's is resumed: it keeps its key, so
+        its run id and workload stay the same, and its identity token is
+        renewed now, which asks the API again whether the agent's key may run
+        it. With ``new``, or when the agent's key now names another agent, a
+        new run replaces it: a new key pair, a new run id. With ``ephemeral``
+        nothing is written and the key pair is dropped, so all it shows is
+        that the agent's key can begin a run.
         """
+        if not ephemeral and not new:
+            saved = self._store.load()
+            if saved is not None and self._mismatch(saved) is None:
+                try:
+                    run = self.renewed(force=True)
+                except PacificCliAgentRunAgentChangedError as changed:
+                    self._notify(f"{changed.format_message()} Starting a new run.")
+                else:
+                    return PacificCliAgentRunStart(
+                        description=self.described(run), resumed=True
+                    )
+        return PacificCliAgentRunStart(
+            description=self._begun(ephemeral=ephemeral), resumed=False
+        )
+
+    def renew(self, *, only_if_due: bool) -> PacificCliAgentRunRenewal:
+        """A new identity token for the saved run, for the same key.
+
+        The run id and workload stay the same, and so does whatever a person
+        approved for the run. With ``only_if_due`` the token is renewed only
+        when it lapses within the refresh window, as every command does
+        before it sends anything.
+        """
+        before = self.usable()
+        run = self.renewed(force=not only_if_due)
+        return PacificCliAgentRunRenewal(
+            description=self.described(run),
+            renewed=run.identity_token != before.identity_token,
+        )
+
+    def _begun(self, *, ephemeral: bool) -> PacificCliAgentRunDescription:
+        """A new key pair, identified by the API as a run of the agent, and saved unless ``ephemeral``."""
         egress_url = self.egress_for(None)
         key = PacificCliAgentRunKeyPair.generate()
         issued = self._issued(key.public_jwk())
@@ -182,9 +220,16 @@ class PacificCliAgentRunService:
         before anything is sent.
         """
         run = self.saved()
+        mismatch = self._mismatch(run)
+        if mismatch is not None:
+            raise PacificCliError(mismatch)
+        return run
+
+    def _mismatch(self, run: PacificCliAgentRunSavedRun) -> str | None:
+        """Why ``run`` is not this profile's to act as, or None when it is."""
         profile = self._client.profile
         if run.api_url != profile.base_url:
-            raise PacificCliError(
+            return (
                 f"The run in {self._store.path} was started against "
                 f"{run.api_url}, and this profile points at {profile.base_url}, "
                 "so nothing was sent. `pacific agent-run start` begins a run "
@@ -195,35 +240,36 @@ class PacificCliAgentRunService:
             and profile.name is not None
             and run.profile != profile.name
         ):
-            raise PacificCliError(
+            return (
                 f"The run in {self._store.path} was started under the profile "
                 f"{run.profile!r}, not {profile.name!r}, so nothing was sent. "
                 f"Use it as that profile (`pacific -p {run.profile} agent-run "
                 "...`), or `pacific agent-run start` to begin one for this "
                 "profile in its place."
             )
-        return run
+        return None
 
-    def renewed(self) -> PacificCliAgentRunSavedRun:
+    def renewed(self, *, force: bool = False) -> PacificCliAgentRunSavedRun:
         """The usable run with an identity token that is not about to lapse.
 
-        A token within the refresh window is asked for again with the same
-        public key, so the run stays the run it was, and the new one is saved.
+        A token within the refresh window, or any token with ``force``, is
+        asked for again with the same public key, so the run stays the run it
+        was, and the new one is saved.
         """
         run = self.usable()
-        if not self._lapsing(run):
+        if not force and not self._lapsing(run):
             return run
         with self._store.locked():
             # Another command may have renewed it while this one waited.
             run = self.usable()
-            if not self._lapsing(run):
+            if not force and not self._lapsing(run):
                 return run
             issued = self._issued(run.public_key)
             if issued.workload != run.workload:
-                raise PacificCliError(
+                raise PacificCliAgentRunAgentChangedError(
                     "The agent key no longer names the agent this run began as "
-                    f"(it began as {run.workload}). `pacific agent-run end` and "
-                    "start again."
+                    f"(it began as {run.workload}). `pacific agent-run start "
+                    "--new` begins a run for the agent it names."
                 )
             renewed = run.renewed(issued)
             # Read before it is kept, as a first token is: one for another key
@@ -251,10 +297,40 @@ class PacificCliAgentRunService:
 
     def whoami(self) -> PacificCliReply[PacificCliAgentRunEgressIdentity]:
         """Who the egress takes this run to be, having checked its token and a proof."""
-        response = self.session().request(
-            HTTPMethod.GET, path=PACIFIC_CLI_AGENT_RUN_IDENTITY_PATH
+        response = self._sent(
+            self.session(), HTTPMethod.GET, path=PACIFIC_CLI_AGENT_RUN_IDENTITY_PATH
         )
         return self._read(response, model=PacificCliAgentRunEgressIdentity)
+
+    def _sent(
+        self,
+        session: PacificCliAgentRunSession,
+        method: HTTPMethod,
+        *,
+        path: str,
+        body: bytes = b"",
+    ) -> httpx.Response:
+        """One proved request to the egress, sent again once if the egress
+        finds the identity token lapsed.
+
+        That happens when the egress's clock is ahead of this one, or the
+        token lapses between the check here and its arrival there. The
+        egress refuses at its door, before any route runs, so nothing went
+        on to an outside system: the token is renewed, for the same key, and
+        the request is sent with a new proof. Asked a second time, the answer
+        stands.
+        """
+        try:
+            return session.request(method, path=path, body=body)
+        except PacificCliAgentRunRefusedError as refused:
+            if (
+                refused.refused.error_code
+                != PacificCliAgentRunRefusalCode.IDENTITY_TOKEN_EXPIRED
+            ):
+                raise
+        self._notify("The egress found the run's identity token lapsed; renewing it.")
+        self.renewed(force=True)
+        return self.session().request(method, path=path, body=body)
 
     def secrets(self) -> PacificCliReply[PacificCliAgentRunCatalog]:
         """The stored secrets the egress says this run may use, and for what.
@@ -291,7 +367,7 @@ class PacificCliAgentRunService:
     ) -> httpx.Response:
         """One request to a route an older egress may not have, which then says so."""
         try:
-            return self.session().request(method, path=path, body=body)
+            return self._sent(self.session(), method, path=path, body=body)
         except PacificCliAgentRunUnexpectedAnswerError as unexpected:
             if unexpected.http_status != httpx.codes.NOT_FOUND:
                 raise
@@ -314,7 +390,8 @@ class PacificCliAgentRunService:
         # to reach the API, before the egress has been asked anything.
         session = self.session()
         try:
-            response = session.request(
+            response = self._sent(
+                session,
                 HTTPMethod.POST,
                 path=PACIFIC_CLI_AGENT_RUN_PRESENT_PATH,
                 body=request.body(),

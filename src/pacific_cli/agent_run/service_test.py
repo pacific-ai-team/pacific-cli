@@ -132,7 +132,7 @@ def test_a_run_starts_is_recognised_by_the_egress_and_has_a_secret_used_for_it(
 ) -> None:
     service = _service(fake_runtime(tmp_path, deployment))
 
-    started = service.start(ephemeral=False)
+    started = service.start(ephemeral=False).description
     identity = service.whoami().parsed
     reply = service.present(ASK)
 
@@ -257,7 +257,7 @@ def test_a_lapsing_token_is_renewed_with_the_same_key_and_the_run_stays_the_run(
 ) -> None:
     deployment.token_lifetime = timedelta(seconds=45)
     service = _service(fake_runtime(tmp_path, deployment))
-    started = service.start(ephemeral=False)
+    started = service.start(ephemeral=False).description
     seed = _seed(tmp_path)
     deployment.token_lifetime = timedelta(seconds=900)
 
@@ -467,7 +467,7 @@ def test_a_run_file_written_before_runs_named_their_profile_still_loads(
     assert service.whoami().parsed.run_key == service.saved().public_key.thumbprint()
 
 
-def test_starting_again_replaces_the_run_with_a_new_key(
+def test_starting_again_carries_on_the_run_with_its_key_and_a_new_token(
     tmp_path: Path, deployment: FakeAgentRunDeployment
 ) -> None:
     service = _service(fake_runtime(tmp_path, deployment))
@@ -476,9 +476,119 @@ def test_starting_again_replaces_the_run_with_a_new_key(
     first_seed = _seed(tmp_path)
     second = service.start(ephemeral=False)
 
-    assert first.run_id != second.run_id
+    assert not first.resumed
+    assert second.resumed
+    assert second.description.run_id == first.description.run_id
+    assert second.description.workload == first.description.workload
+    assert _seed(tmp_path) == first_seed
+    # Carrying on asks the API again, so the agent's key is checked once more.
+    assert len(deployment.issued) == 2
+    assert service.saved().identity_token == deployment.issued[-1]
+    assert service.whoami().parsed.run_key == first.description.run_id
+
+
+def test_starting_a_new_run_replaces_the_run_with_a_new_key(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    service = _service(fake_runtime(tmp_path, deployment))
+
+    first = service.start(ephemeral=False)
+    first_seed = _seed(tmp_path)
+    second = service.start(ephemeral=False, new=True)
+
+    assert not second.resumed
+    assert first.description.run_id != second.description.run_id
     assert _seed(tmp_path) != first_seed
-    assert service.whoami().parsed.run_key == second.run_id
+    assert service.whoami().parsed.run_key == second.description.run_id
+
+
+def test_starting_when_the_key_names_another_agent_begins_a_new_run(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    terminal = Terminal()
+    runtime = fake_runtime(tmp_path, deployment)
+    service = _service(runtime, terminal=terminal)
+    first = service.start(ephemeral=False)
+    store = PacificCliAgentRunStore.for_profile("agent", settings=runtime.settings)
+    saved = service.saved()
+    store.save(
+        saved.model_copy(
+            update={"workload": saved.workload.replace("0002/runs", "0009/runs")}
+        )
+    )
+
+    second = service.start(ephemeral=False)
+
+    assert not second.resumed
+    assert second.description.run_id != first.description.run_id
+    assert any("no longer names the agent" in line for line in terminal.said)
+
+
+def test_renew_gets_a_new_token_for_the_same_run_even_after_it_lapsed(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    runtime = fake_runtime(tmp_path, deployment)
+    service = _service(runtime)
+    started = service.start(ephemeral=False).description
+    store = PacificCliAgentRunStore.for_profile("agent", settings=runtime.settings)
+    saved = service.saved()
+    store.save(
+        saved.model_copy(update={"expires_at": datetime.now(UTC) - timedelta(hours=1)})
+    )
+
+    renewal = service.renew(only_if_due=False)
+
+    assert renewal.renewed
+    assert renewal.description.run_id == started.run_id
+    assert renewal.description.workload == started.workload
+    assert renewal.description.expires_at - datetime.now(UTC) > timedelta(minutes=14)
+    assert service.whoami().parsed.run_key == started.run_id
+
+
+def test_renew_if_due_asks_nothing_of_a_token_that_is_not_lapsing(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    service = _service(fake_runtime(tmp_path, deployment))
+    service.start(ephemeral=False)
+
+    renewal = service.renew(only_if_due=True)
+
+    assert not renewal.renewed
+    assert len(deployment.issued) == 1
+
+
+def test_an_identity_token_the_egress_finds_lapsed_is_renewed_and_the_request_sent_once_more(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    terminal = Terminal()
+    service = _service(fake_runtime(tmp_path, deployment), terminal=terminal)
+    started = service.start(ephemeral=False).description
+    # The egress's clock is ahead of this one: it finds the first token lapsed.
+    deployment.lapsed_at_the_door = 1
+
+    reply = service.present(ASK)
+
+    assert reply.status == 200
+    assert deployment.answers[-2:] == ["identity_token_expired", "200"]
+    assert len(deployment.issued) == 2
+    assert len(deployment.outside_requests) == 1
+    assert service.whoami().parsed.run_key == started.run_id
+    assert any("lapsed; renewing it" in line for line in terminal.said)
+
+
+def test_an_identity_token_the_egress_still_finds_lapsed_is_refused_after_one_renewal(
+    tmp_path: Path, deployment: FakeAgentRunDeployment
+) -> None:
+    service = _service(fake_runtime(tmp_path, deployment))
+    service.start(ephemeral=False)
+    deployment.lapsed_at_the_door = 5
+
+    with pytest.raises(PacificCliAgentRunRefusedError) as raised:
+        service.present(ASK)
+
+    assert raised.value.refused.error_code == "identity_token_expired"
+    assert len(deployment.issued) == 2
+    assert deployment.outside_requests == []
 
 
 def test_an_ephemeral_start_writes_nothing(
@@ -486,7 +596,7 @@ def test_an_ephemeral_start_writes_nothing(
 ) -> None:
     service = _service(fake_runtime(tmp_path, deployment))
 
-    started = service.start(ephemeral=True)
+    started = service.start(ephemeral=True).description
 
     assert started.run_file is None
     assert started.organization_id == ORGANIZATION_ID
@@ -709,7 +819,7 @@ def test_a_run_keeps_talking_to_the_egress_it_was_started_for(
     runtime.profiles.add(
         "agent", base_url=API, egress_url="https://old.egress.test", make_current=True
     )
-    started = _service(runtime, egress_url=EGRESS).start(ephemeral=False)
+    started = _service(runtime, egress_url=EGRESS).start(ephemeral=False).description
 
     # No flag now, and the profile names another egress: the run's own wins.
     identity = _service(runtime).whoami().parsed

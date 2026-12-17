@@ -16,11 +16,16 @@ command whose output you will parse.
 ## 1. Be a run
 
 ```bash
-pacific agent-run whoami
+pacific agent-run start
 ```
 
-If it says there is no saved run, begin one with `pacific agent-run start`.
-If that says an agent run needs an agent's own API key, stop and tell the
+It carries on the run already saved for this profile, keeping its run id, or
+begins one when there is none, so run it first every time. You never renew the
+run's identity token yourself: every command renews it when it is about to
+lapse, and again if the egress finds it lapsed. `pacific agent-run whoami`
+shows who the egress takes the run to be, when you need to check.
+
+If it says an agent run needs an agent's own API key, stop and tell the
 person: only they can supply it (`pacific auth set-key`, or the
 `PACIFIC_API_KEY` variable). Do not ask them to paste a key into the
 conversation.
@@ -89,6 +94,7 @@ The command exits 1 and prints `<code>: <sentence>`.
 | `destination_not_listed` | The secret is not one that may be sent to that address | Use an address from step 2, or tell the person |
 | `secret_unknown`, `secret_expired` | Nothing usable is stored under that name | Tell the person; an administrator stores it |
 | `not_enforcing` | The organization does not enforce policies, so no secret is used | Tell the person |
+| `identity_token_expired` | The egress still found the run's identity token lapsed after the CLI renewed it once | Tell the person: this machine's clock may be wrong. Do not start a new run to get around it |
 | A message that ends "is not known ... Check before repeating" | The egress's own answer did not arrive, and the request may have been sent | Do not repeat a request that changes something until you have checked whether it took effect |
 
 ## What not to do
