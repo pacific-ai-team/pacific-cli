@@ -4,7 +4,9 @@
 line: what the model said, each tool it called and what came back, and the
 result. This reads those events on stdin and prints them as a person watching
 would want them: the model's words, each command it ran, and the start of
-each command's output.
+each command's output. A command is printed when its output arrives, with that
+output under it: Claude Code may run several at once, and their outputs come
+back in any order.
 
 It also keeps two things for demo.sh, each in a file it is given: the
 session's id, and the last approval link a command printed. With
@@ -73,6 +75,8 @@ class ClaudeStreamPrinter:
         self._width = width
         self._open_link = open_link
         self._opened: set[str] = set()
+        # Calls whose output has not arrived, by Claude Code's id for each.
+        self._waiting: dict[str, str] = {}
 
     def event(self, line: str) -> None:
         """One line of the stream. A line that is not an event is shown as it is."""
@@ -96,6 +100,7 @@ class ClaudeStreamPrinter:
                 if block.get("type") == "tool_result":
                     self._answered(block)
         elif kind == "result":
+            self._flush_waiting()
             self._ended(event)
 
     @staticmethod
@@ -111,11 +116,15 @@ class ClaudeStreamPrinter:
         if kind == "text":
             text = str(block.get("text", "")).strip()
             if text:
+                self._flush_waiting()
                 self._print("")
                 self._print(self._bullet(text, colour=BOLD))
         elif kind == "tool_use":
-            self._print("")
-            self._print(f"{GREEN}⏺{RESET} {BOLD}{self._call(block)}{RESET}")
+            call_id = block.get("id")
+            if isinstance(call_id, str) and call_id:
+                self._waiting[call_id] = self._call(block)
+            else:
+                self._print_call(self._call(block))
 
     @staticmethod
     def _call(block: dict) -> str:
@@ -128,7 +137,20 @@ class ClaudeStreamPrinter:
             return f"Skill({arguments.get('skill', arguments.get('command', ''))})"
         return name
 
+    def _print_call(self, call: str) -> None:
+        self._print("")
+        self._print(f"{GREEN}⏺{RESET} {BOLD}{call}{RESET}")
+
+    def _flush_waiting(self) -> None:
+        """Calls still running when the model speaks or the run ends, shown without output."""
+        for call in self._waiting.values():
+            self._print_call(call)
+        self._waiting.clear()
+
     def _answered(self, block: dict) -> None:
+        call = self._waiting.pop(str(block.get("tool_use_id", "")), None)
+        if call is not None:
+            self._print_call(call)
         text = self._text(block.get("content"))
         links = APPROVAL_LINK.findall(text)
         if links:

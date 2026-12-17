@@ -458,6 +458,56 @@ def test_the_printer_shows_each_command_and_the_start_of_its_output(
     assert (tmp_path / "session").read_text(encoding="utf-8") == "s-1"
 
 
+def _call(call_id: str, command: str) -> dict:
+    return {
+        "type": "tool_use",
+        "id": call_id,
+        "name": "Bash",
+        "input": {"command": command},
+    }
+
+
+def _result(call_id: str, text: str) -> dict:
+    return {
+        "type": "user",
+        "message": {
+            "content": [
+                {"type": "tool_result", "tool_use_id": call_id, "content": text}
+            ]
+        },
+    }
+
+
+def test_the_printer_shows_each_output_under_its_own_command_when_run_at_once(
+    tmp_path: Path,
+) -> None:
+    printed = _printed(
+        {
+            "type": "assistant",
+            "message": {
+                "content": [
+                    _call("read", "pacific agent-run curl GET /v1/organizations/me"),
+                    _call("write", "pacific agent-run curl POST /v1/demo/test-write"),
+                    _call("stray", "pacific agent-run curl GET https://example.com"),
+                ]
+            },
+        },
+        _result("write", "needs_approval: held"),
+        _result("read", "HTTP 200 OK"),
+        {"type": "result", "subtype": "success", "is_error": False},
+        tmp_path=tmp_path,
+    )
+
+    write = printed.index("test-write")
+    held = printed.index("needs_approval: held")
+    read = printed.index("organizations/me")
+    ok = printed.index("HTTP 200 OK")
+    assert write < held < read < ok
+    # A command whose output never came is still shown, once the run ends.
+    assert printed.count("example.com") == 1
+    assert printed.index("example.com") > ok
+
+
 def test_the_printer_keeps_the_last_approval_link_a_command_printed(
     tmp_path: Path,
 ) -> None:
