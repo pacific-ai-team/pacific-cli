@@ -153,9 +153,11 @@ demos/agent_run_claude/demo.sh play httpbin
 demos/agent_run_claude/demo.sh record httpbin    # ./pacific-agent-run-httpbin.cast
 ```
 
-Size the terminal first: about 110 columns by 32 rows reads well in a video.
-Each `play` starts a new run and a new conversation, so rehearse as often as
-you like; Claude Code's wording changes from take to take.
+Size the terminal first: about 120 columns by 32 rows reads well and fits a
+16:9 slide; a taller terminal makes a taller video. Each `play` starts a new
+run on screen (`pacific agent-run start`) before Claude Code begins, and a new
+conversation, so rehearse as often as you like; Claude Code's wording changes
+from take to take.
 
 On the `pacific` path the write stops at its approval link: Claude Code shows
 it and leaves the write held. **Approval links the egress prints do not open
@@ -168,13 +170,16 @@ off screen, you approve it there, and the write goes through with nothing
 typed on screen. Claude Code waits up to ten minutes; the approval then holds
 for that run for fifteen minutes.
 
-The recorder keeps the real timing except that any pause longer than two
-seconds is cut to two (`PACIFIC_DEMO_IDLE_LIMIT`), so waiting for Claude Code
-and for the approval costs nothing in the video. Then:
+The recorder keeps the real timing except that any pause longer than four
+seconds is cut to four (`PACIFIC_DEMO_IDLE_LIMIT`), so waiting for Claude Code
+and for the approval costs little, and each step stays up long enough to
+read. A typed command takes at most three seconds to appear
+(`PACIFIC_DEMO_TYPE_SECONDS`), however long the prompt. Then, with the last
+frame held for twelve seconds so Claude Code's summary can be read:
 
 ```bash
 asciinema play pacific-agent-run-pacific.cast
-agg pacific-agent-run-pacific.cast demo-pacific.gif
+agg --font-size 18 --last-frame-duration 12 pacific-agent-run-pacific.cast demo-pacific.gif
 ffmpeg -i demo-pacific.gif -movflags faststart -pix_fmt yuv420p \
     -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" demo-pacific.mp4
 ```
@@ -234,8 +239,9 @@ The prompts are at the top of `demo.sh`.
 | `PACIFIC_DEMO_HOME` | `$TMPDIR/pacific-agent-run-demo` | Claude Code's workspace, the last approval link and the minted key's id |
 | `PACIFIC_DEMO_CLAUDE_MODEL` | Claude Code's own | The model Claude Code runs |
 | `PACIFIC_DEMO_CAST` | `./pacific-agent-run-PATH.cast` | Where `record` writes |
-| `PACIFIC_DEMO_IDLE_LIMIT` | `2` | The longest pause the recording keeps, in seconds |
+| `PACIFIC_DEMO_IDLE_LIMIT` | `4` | The longest pause the recording keeps, in seconds |
 | `PACIFIC_DEMO_PAUSE`, `PACIFIC_DEMO_TYPE_DELAY` | `1.2`, `0.025` | The pace of the narration and of the typed commands |
+| `PACIFIC_DEMO_TYPE_SECONDS` | `3` | The longest a typed command takes to appear |
 | `PACIFIC_DEMO_WAIT_FOR_APPROVAL` | `0` | `1` has Claude Code wait at the approval link while you approve, and the write go through |
 | `PACIFIC_DEMO_OPEN_LINKS` | `1` | `0` leaves the approval link for you to open when waiting |
 | `PACIFIC_DEMO_NEW_AGENT_KEY` | unset | `1` makes setup ask for the agent's key again |

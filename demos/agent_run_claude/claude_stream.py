@@ -3,8 +3,8 @@
 ``claude -p --output-format stream-json --verbose`` prints one JSON event per
 line: what the model said, each tool it called and what came back, and the
 result. This reads those events on stdin and prints them as a person watching
-would want them: the model's words, each command it ran, and the start of
-each command's output. A command is printed when its output arrives, with that
+would want them: the model's words, with the markdown it writes drawn rather
+than shown, each command it ran, and the start of each command's output. A command is printed when its output arrives, with that
 output under it: Claude Code may run several at once, and their outputs come
 back in any order.
 
@@ -29,7 +29,8 @@ import re
 import shutil
 import subprocess
 import sys
-import textwrap
+from itertools import groupby
+from operator import itemgetter
 from pathlib import Path
 from typing import Callable, Optional, TextIO
 
@@ -37,6 +38,17 @@ from typing import Callable, Optional, TextIO
 SHOWN_OUTPUT_LINES = 14
 #: A link the egress prints for a request held for a person's approval.
 APPROVAL_LINK = re.compile(r"https?://\S+/approvals/requests/[A-Za-z0-9._~-]+")
+#: The markdown in the model's words that is drawn: **bold** and `code`.
+INLINE_MARKUP = re.compile(r"\*\*(.+?)\*\*|`([^`]+)`")
+#: A line that opens or closes a fenced block.
+FENCE = re.compile(r"^\s*```")
+#: A heading, drawn in bold without its hashes.
+HEADING = re.compile(r"^#{1,6}\s+")
+#: The marker of a list item; the item's later lines hang under its text.
+LIST_ITEM = re.compile(r"^\s*(?:[-*]|\d+[.)])\s+")
+#: Before each thing that happens. A plain circle: some renderers draw the
+#: record symbol Claude Code uses as an emoji.
+BULLET = "●"
 
 RESET = "\033[0m"
 BOLD = "\033[1m"
@@ -118,7 +130,7 @@ class ClaudeStreamPrinter:
             if text:
                 self._flush_waiting()
                 self._print("")
-                self._print(self._bullet(text, colour=BOLD))
+                self._print(self._said_text(text))
         elif kind == "tool_use":
             call_id = block.get("id")
             if isinstance(call_id, str) and call_id:
@@ -139,7 +151,7 @@ class ClaudeStreamPrinter:
 
     def _print_call(self, call: str) -> None:
         self._print("")
-        self._print(f"{GREEN}⏺{RESET} {BOLD}{call}{RESET}")
+        self._print(f"{GREEN}{BULLET}{RESET} {BOLD}{call}{RESET}")
 
     def _flush_waiting(self) -> None:
         """Calls still running when the model speaks or the run ends, shown without output."""
@@ -190,15 +202,85 @@ class ClaudeStreamPrinter:
             reason = event.get("result") or event.get("subtype") or "it stopped"
             self._print(f"{RED}Claude Code ended early: {reason}{RESET}")
 
-    def _bullet(self, text: str, *, colour: str) -> str:
-        wrapped = [
-            textwrap.fill(
-                paragraph, width=max(self._width - 2, 20), subsequent_indent="  "
-            )
-            for paragraph in text.splitlines()
+    def _said_text(self, text: str) -> str:
+        """The model's words as its own terminal draws them: **bold** in bold,
+        `code` in cyan, a fenced block's fences dropped, a heading's hashes
+        dropped, and every line wrapped under the bullet."""
+        lines: list[str] = []
+        fenced = False
+        for line in text.splitlines():
+            if FENCE.match(line):
+                fenced = not fenced
+            elif fenced:
+                lines.extend(self._wrapped([(line, CYAN)], hang=0))
+            elif HEADING.match(line):
+                lines.extend(self._wrapped([(HEADING.sub("", line), BOLD)], hang=0))
+            else:
+                item = LIST_ITEM.match(line)
+                lines.extend(
+                    self._wrapped(self._marked(line), hang=item.end() if item else 0)
+                )
+        return f"{CYAN}{BULLET}{RESET} " + "\n".join(
+            ("  " + line) if line else "" for line in lines
+        ).lstrip(" ")
+
+    @staticmethod
+    def _marked(line: str) -> list[tuple[str, str]]:
+        """One line as runs of text, each with the style its markdown asks for."""
+        runs: list[tuple[str, str]] = []
+        at = 0
+        for match in INLINE_MARKUP.finditer(line):
+            runs.append((line[at : match.start()], ""))
+            if match.group(1) is not None:
+                runs.append((match.group(1), BOLD))
+            else:
+                runs.append((match.group(2), CYAN))
+            at = match.end()
+        runs.append((line[at:], ""))
+        return runs
+
+    def _wrapped(self, runs: list[tuple[str, str]], *, hang: int) -> list[str]:
+        """Styled runs wrapped to the width under the bullet, by the characters
+        that show: a line keeps its own indent, and one that wraps continues
+        ``hang`` columns in."""
+        width = max(self._width - 2, 20)
+        chars = [(char, style) for text, style in runs for char in text]
+        indent = 0
+        while indent < len(chars) and chars[indent][0] == " ":
+            indent += 1
+        words: list[list[tuple[str, str]]] = [[]]
+        for char, style in chars[indent:]:
+            if char != " ":
+                words[-1].append((char, style))
+            elif words[-1]:
+                words.append([])
+        lines: list[list[list[tuple[str, str]]]] = [[]]
+        used = indent
+        for word in words:
+            if not word:
+                continue
+            if lines[-1] and used + 1 + len(word) > width:
+                lines.append([])
+                used = hang
+            used += len(word) + (1 if lines[-1] else 0)
+            lines[-1].append(word)
+        return [
+            " " * (indent if index == 0 else hang)
+            + " ".join(self._drawn(word) for word in line)
+            for index, line in enumerate(lines)
         ]
-        body = "\n  ".join(wrapped)
-        return f"{CYAN}⏺{RESET} {colour}{body}{RESET}"
+
+    @staticmethod
+    def _drawn(word: list[tuple[str, str]]) -> str:
+        """One word, each run of one style drawn in it."""
+        return "".join(
+            f"{style}{''.join(char for char, _ in run)}{RESET}"
+            if style
+            else "".join(char for char, _ in run)
+            for style, run in (
+                (style, list(run)) for style, run in groupby(word, key=itemgetter(1))
+            )
+        )
 
     def _print(self, text: str) -> None:
         self._out.write(text + "\n")

@@ -41,6 +41,8 @@ WORKSPACE="$DEMO_HOME/workspace"
 STATE="$DEMO_HOME/minted-key-id"
 LINK_FILE="$DEMO_HOME/approval-link"
 TYPE_DELAY="${PACIFIC_DEMO_TYPE_DELAY:-0.025}"
+# The longest a typed command takes to appear: a long prompt types faster.
+TYPE_SECONDS="${PACIFIC_DEMO_TYPE_SECONDS:-3}"
 PAUSE="${PACIFIC_DEMO_PAUSE:-1.2}"
 
 # One prompt a path: Claude Code works through it in one go. The write stops at
@@ -130,11 +132,13 @@ say() {
 }
 
 typed() {
-  local text="$1" index
+  local text="$1" index delay
+  delay="$(awk -v d="$TYPE_DELAY" -v s="$TYPE_SECONDS" -v n="${#text}" \
+    'BEGIN { if (n > 0 && s / n < d) d = s / n; printf "%.4f", d }')"
   printf '\n\033[1m$\033[0m '
   for ((index = 0; index < ${#text}; index++)); do
     printf '%s' "${text:index:1}"
-    sleep "$TYPE_DELAY"
+    sleep "$delay"
   done
   printf '\n'
   sleep 0.4
@@ -153,6 +157,11 @@ claude_once() {
   if [ "$WAIT_FOR_APPROVAL" = 1 ] && [ "${PACIFIC_DEMO_OPEN_LINKS:-1}" != 0 ]; then
     open=(--open-links)
   fi
+  # The run Claude Code works in, started on screen, so its first command
+  # finds one: an identity of its own, for this session only.
+  typed "pacific agent-run start"
+  PACIFIC_PROFILE="$AGENT_PROFILE" pacific agent-run start || die "the agent run did not start"
+  sleep "$PAUSE"
   typed "claude -p \"$prompt\""
   (
     cd "$WORKSPACE"
@@ -319,7 +328,7 @@ setup() {
   agent_profile
   workspace
   rehearse
-  printf '\nReady. Size the terminal (about 110 x 32), then: %s record pacific (or httpbin)\n' "$0" >&2
+  printf '\nReady. Size the terminal (about 120 x 32, which fits a slide), then: %s record pacific (or httpbin)\n' "$0" >&2
 }
 
 play() {
@@ -358,12 +367,14 @@ record() {
   cast="${PACIFIC_DEMO_CAST:-$PWD/pacific-agent-run-$path.cast}"
   need asciinema
   [ -f "$WORKSPACE/CLAUDE.md" ] || die "run '$0 setup' first"
-  run asciinema rec --overwrite --idle-time-limit "${PACIFIC_DEMO_IDLE_LIMIT:-2}" \
+  printf 'Recording a %s x %s terminal; about 120 x 32 fits a 16:9 slide.\n' \
+    "$(tput cols 2>/dev/null || echo '?')" "$(tput lines 2>/dev/null || echo '?')" >&2
+  run asciinema rec --overwrite --idle-time-limit "${PACIFIC_DEMO_IDLE_LIMIT:-4}" \
     --command "bash '$HERE/demo.sh' play $path" "$cast"
   cat >&2 <<EOF
 
 Recorded $cast. To watch it:  asciinema play $cast
-A GIF:   agg $cast demo-$path.gif
+A GIF:   agg --font-size 18 --last-frame-duration 12 $cast demo-$path.gif
 An MP4:  ffmpeg -i demo-$path.gif -movflags faststart -pix_fmt yuv420p -vf "scale=trunc(iw/2)*2:trunc(ih/2)*2" demo-$path.mp4
 EOF
 }

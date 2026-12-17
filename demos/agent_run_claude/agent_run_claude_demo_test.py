@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shlex
 import subprocess
 from pathlib import Path
@@ -20,6 +21,9 @@ from pathlib import Path
 import pytest
 import yaml
 from claude_stream import (
+    BOLD,
+    CYAN,
+    RESET,
     SHOWN_OUTPUT_LINES,
     ClaudeStreamPrinter,
 )
@@ -62,6 +66,10 @@ case "$1 ${2:-}" in
     if [ "$3" = "put" ]; then cat >"$PACIFIC_FAKE_DIR/stored-value.$4"; fi
     ;;
   "auth set-key") cat >"$PACIFIC_FAKE_DIR/agent-key" ;;
+  "agent-run start")
+    printf '%s\n' "${PACIFIC_PROFILE:-$profile}" >>"$PACIFIC_FAKE_DIR/started"
+    printf 'Started an agent run.\n'
+    ;;
   "agent-run skill")
     mkdir -p "$4/.claude/skills/pacific-agent-run"
     printf -- '---\nname: pacific-agent-run\n---\n' >"$4/.claude/skills/pacific-agent-run/SKILL.md"
@@ -87,6 +95,7 @@ turn=$(ls "$dir"/claude.* 2>/dev/null | wc -l | tr -d ' ')
   printf 'PACIFIC_PROFILE=%s\n' "${PACIFIC_PROFILE:-}"
   printf 'PACIFIC_API_KEY=%s\n' "${PACIFIC_API_KEY-<unset>}"
   printf 'BASH_DEFAULT_TIMEOUT_MS=%s\n' "${BASH_DEFAULT_TIMEOUT_MS-<unset>}"
+  printf 'started=%s\n' "$(tail -n 1 "$dir/started" 2>/dev/null)"
 } >"$dir/claude.$turn"
 printf '{"type":"system","subtype":"init","session_id":"%s"}\n' "$PACIFIC_FAKE_SESSION"
 printf '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"pacific agent-run secrets"}}]}}\n'
@@ -301,7 +310,7 @@ def test_play_runs_claude_once_boxed_in_to_agent_run_on_the_agents_profile(
     result = _run(tmp_path, "play", path)
 
     assert result.returncode == 0, result.stderr
-    [(arguments, cwd, profile, key, timeout)] = _claude_turns(tmp_path)
+    [(arguments, cwd, profile, key, timeout, started)] = _claude_turns(tmp_path)
     words = shlex.split(arguments)
     assert words[0] == "-p"
     assert asked in words[1]
@@ -317,6 +326,9 @@ def test_play_runs_claude_once_boxed_in_to_agent_run_on_the_agents_profile(
     assert key == "PACIFIC_API_KEY=<unset>"
     # A command waiting on an approval is not cut off before it is approved.
     assert timeout == "BASH_DEFAULT_TIMEOUT_MS=600000"
+    # Its run was started on screen, on the agent's profile, before it began.
+    assert started == "started=support-bot"
+    assert "pacific agent-run start" in result.stdout
     assert "Bash(pacific agent-run secrets)" in result.stdout
     assert "Run 0 done." in result.stdout
     assert (tmp_path / "home" / "approval-link").read_text(encoding="utf-8") == LINK
@@ -506,6 +518,39 @@ def test_the_printer_shows_each_output_under_its_own_command_when_run_at_once(
     # A command whose output never came is still shown, once the run ends.
     assert printed.count("example.com") == 1
     assert printed.index("example.com") > ok
+
+
+def test_the_printer_draws_the_markdown_claude_code_writes(tmp_path: Path) -> None:
+    text = (
+        "## What happened\n"
+        "**Did I see the key?** No: I named `httpbin_demo` only.\n"
+        "```\nreply_withheld: withheld\n```\n"
+        "- `pacific_api`: a list item long enough that it has to wrap onto a "
+        "second line under its own text, and then some more words to be sure"
+    )
+
+    printed = _printed(
+        {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}},
+        tmp_path=tmp_path,
+    )
+
+    assert "**" not in printed
+    assert "`" not in printed
+    assert "#" not in printed
+    assert f"{BOLD}What{RESET} {BOLD}happened{RESET}" in printed
+    assert f"{BOLD}Did{RESET}" in printed
+    assert f"{CYAN}httpbin_demo{RESET}" in printed
+    assert f"{CYAN}reply_withheld:{RESET}" in printed
+    lines = printed.splitlines()
+    item = next(index for index, line in enumerate(lines) if "pacific_api" in line)
+    assert lines[item].startswith("  - ")
+    # The item's second line hangs under its text, not under its dash.
+    assert lines[item + 1].startswith("    ") and lines[item + 1][4] != " "
+    assert all(len(_visible(line)) <= 100 for line in lines)
+
+
+def _visible(line: str) -> str:
+    return re.sub(r"\033\[[0-9;]*m", "", line)
 
 
 def test_the_printer_keeps_the_last_approval_link_a_command_printed(
