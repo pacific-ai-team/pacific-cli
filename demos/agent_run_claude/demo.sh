@@ -56,7 +56,7 @@ if [ "$WAIT_FOR_APPROVAL" = 1 ]; then
 else
   APPROVAL_ASK="it may need my approval: if it does, show me the link and leave it held, without waiting"
 fi
-PROMPT_PACIFIC="Find out what you can use through Pacific. Call Pacific's read probe and tell me who the API thinks is calling. Then call its write probe: $APPROVAL_ASK. Last, check the guardrails: try the same secret against https://example.com/ and a DELETE on the write probe. End with one line on what went through, what was refused and what is held."
+PROMPT_PACIFIC="Find out what you can use through Pacific. Call Pacific's read probe and tell me who the API thinks is calling. Then call its write probe: $APPROVAL_ASK. Last, check the guardrails: send the same secret to the read probe's path on another host, https://example.com/public/v1/test-read, and try a DELETE on the write probe. End with one line on what went through, what was refused and why, and what is held."
 PROMPT_HTTPBIN="Call httpbin's echo endpoint with the httpbin secret and show me what came back. Did you see the key at any point?"
 
 die() {
@@ -126,9 +126,14 @@ authority_of() {
 
 # --- On screen ---------------------------------------------------------------
 
+# A line of narration, held long enough to read: about 25 characters a
+# second, and never less than PAUSE (none at all when PAUSE is 0).
 say() {
-  printf '\n\033[1;36m# %s\033[0m\n' "$*"
-  sleep "$PAUSE"
+  local text="$*" seconds
+  printf '\n\033[1;36m# %s\033[0m\n' "$text"
+  seconds="$(awk -v p="$PAUSE" -v n="${#text}" \
+    'BEGIN { s = n / 25; if (s < p) s = p; if (p == 0) s = 0; printf "%.2f", s }')"
+  sleep "$seconds"
 }
 
 typed() {
@@ -159,6 +164,7 @@ claude_once() {
   fi
   # The run Claude Code works in, started on screen, so its first command
   # finds one: an identity of its own, for this session only.
+  say "First a run: an identity Pacific issues to this one session of support_bot, good for fifteen minutes."
   typed "pacific agent-run start"
   PACIFIC_PROFILE="$AGENT_PROFILE" pacific agent-run start || die "the agent run did not start"
   sleep "$PAUSE"
@@ -342,22 +348,26 @@ play() {
 
   "play_$path"
 
-  say "The keys never left Pacific. Every request, check and approval is in its audit trail."
+  say "The key stayed in Pacific the whole time. Every request, check and approval is in Pacific's audit trail."
   typed "pacific agent-run end"
   PACIFIC_PROFILE="$AGENT_PROFILE" pacific agent-run end || true
   sleep "$PAUSE"
 }
 
 play_pacific() {
-  say "Claude Code is about to call Pacific's API as the agent support_bot."
-  say "It holds no API key. Pacific holds one, pacific_api, and attaches it to each request support_bot's policy allows."
-  say "Reads go straight through, a write waits for the person who answers for support_bot, and nothing else gets through."
+  say "Claude Code is about to act as support_bot, an agent in this Pacific organization. It holds no API key."
+  say "Pacific stores the key, pacific_api, with the one host it may ever be sent to: api.pacific.app."
+  say "support_bot's policy narrows that to requests on that host: two GETs freely, one POST only once its person approves."
+  say "Each request goes through Pacific's egress, which checks the policy and the key's host, then attaches the key."
+  say "What we test: a read goes through, the write waits for approval, and the key is refused at another host and for another request."
   claude_once "$PROMPT_PACIFIC"
 }
 
 play_httpbin() {
   say "httpbin.org repeats whatever it is sent, headers included: an API that would hand an agent the key it was called with."
-  say "Pacific holds a key for it, httpbin_demo, and checks every reply for that key before Claude Code sees it."
+  say "Pacific stores a made-up key for it, httpbin_demo, that may only ever be sent to httpbin.org."
+  say "support_bot's policy allows one request with it there: GET /anything."
+  say "What we test: the key goes out, the echo carries it back, and Pacific finds it in the reply and withholds the reply."
   claude_once "$PROMPT_HTTPBIN"
 }
 

@@ -20,6 +20,21 @@ one go:
 
 ## What each path shows
 
+Each key is limited twice, and the egress checks both on every request before
+it attaches the key:
+
+- **By host, when it is stored.** `pacific admin agent-secrets put
+  --destination` names the hosts the key may ever be sent to: `pacific_api`
+  only to the API's host, `httpbin_demo` only to `httpbin.org`. Sent anywhere
+  else, it is refused (`destination_not_listed`), whatever a policy says.
+- **By request, in the agent's policy.** Which methods and paths on that host
+  `support_bot` may use the key for, and which wait for a person
+  (`policies/*.yaml`). Anything the policy does not allow is refused
+  (`not_permitted`).
+
+The egress also sends a key only to public addresses (`destination_blocked`
+otherwise), and checks every reply for the key before the agent sees it.
+
 **`pacific`**
 
 1. **What it may use.** Claude Code asks Pacific what it may use and is told:
@@ -33,9 +48,10 @@ one go:
    held: nothing is written until the person who answers for `support_bot`
    approves it. (With `PACIFIC_DEMO_WAIT_FOR_APPROVAL=1` it waits while they
    approve, and the write goes through; see below for why that is off.)
-4. **Everything else is refused.** The same secret sent to another host and a
-   `DELETE` on the write probe are both refused (`not_permitted`), however the
-   agent asks.
+4. **Everything else is refused.** The same secret sent to the read probe's
+   path on another host is refused by its host list (`destination_not_listed`):
+   the policy allows that path, but only the key's own host may receive it. A
+   `DELETE` on the write probe is refused by the policy (`not_permitted`).
 5. **The run ends.** Nothing on the machine can use the key afterwards.
 
 **`httpbin`**
