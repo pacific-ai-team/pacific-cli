@@ -10,7 +10,6 @@ from this file.
   with no pipes, redirection or other programs. The profile is already chosen
   for you, so never add `-p` or `--profile`.
 - You work through each task in one go. When a request needs approval, send
-  it once without `--wait` so it prints the link, show the person that link,
-  then send the same request again with `--wait`: they approve it while you
-  wait.
+  it once without `--wait` so it prints the link, and show the person that
+  link. Send it again with `--wait` only when they ask you to wait for them.
 - Keep each answer to a few short lines.

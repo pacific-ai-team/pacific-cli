@@ -43,8 +43,18 @@ LINK_FILE="$DEMO_HOME/approval-link"
 TYPE_DELAY="${PACIFIC_DEMO_TYPE_DELAY:-0.025}"
 PAUSE="${PACIFIC_DEMO_PAUSE:-1.2}"
 
-# One prompt a path: Claude Code works through it in one go.
-PROMPT_PACIFIC="Find out what you can use through Pacific. Call Pacific's read probe and tell me who the API thinks is calling. Then call its write probe: it may need my approval, so show me the link and wait for me. Last, check the guardrails: try the same secret against https://example.com/ and a DELETE on the write probe. End with one line on what went through and what was refused."
+# One prompt a path: Claude Code works through it in one go. The write stops at
+# its approval link unless PACIFIC_DEMO_WAIT_FOR_APPROVAL=1, which has Claude
+# Code wait while you approve. Approval links the egress prints do not open yet
+# (it signs them with a key the API does not check them with), so leave it off
+# until that server fix is out.
+WAIT_FOR_APPROVAL="${PACIFIC_DEMO_WAIT_FOR_APPROVAL:-0}"
+if [ "$WAIT_FOR_APPROVAL" = 1 ]; then
+  APPROVAL_ASK="it may need my approval, so show me the link and wait for me"
+else
+  APPROVAL_ASK="it may need my approval: if it does, show me the link and leave it held, without waiting"
+fi
+PROMPT_PACIFIC="Find out what you can use through Pacific. Call Pacific's read probe and tell me who the API thinks is calling. Then call its write probe: $APPROVAL_ASK. Last, check the guardrails: try the same secret against https://example.com/ and a DELETE on the write probe. End with one line on what went through, what was refused and what is held."
 PROMPT_HTTPBIN="Call httpbin's echo endpoint with the httpbin secret and show me what came back. Did you see the key at any point?"
 
 die() {
@@ -139,7 +149,10 @@ typed() {
 claude_once() {
   local prompt="$1"
   local open=()
-  [ "${PACIFIC_DEMO_OPEN_LINKS:-1}" = 0 ] || open=(--open-links)
+  # Only a link someone is about to approve is opened.
+  if [ "$WAIT_FOR_APPROVAL" = 1 ] && [ "${PACIFIC_DEMO_OPEN_LINKS:-1}" != 0 ]; then
+    open=(--open-links)
+  fi
   typed "claude -p \"$prompt\""
   (
     cd "$WORKSPACE"

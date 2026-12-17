@@ -29,11 +29,13 @@ one go:
    key it received belongs to and what that key may do; Claude Code never saw
    the key.
 3. **A write waits for a person.** It calls the write probe and is told the
-   request needs approval, with a link, and waits. The person who answers for
-   `support_bot` approves it in their browser, and the request goes through.
-4. **Everything else is refused.** The same secret sent to another host is
-   refused (`destination_not_listed`), and so is a `DELETE`
-   (`not_permitted`), however the agent asks.
+   request needs approval, with a link. It shows the link and leaves the write
+   held: nothing is written until the person who answers for `support_bot`
+   approves it. (With `PACIFIC_DEMO_WAIT_FOR_APPROVAL=1` it waits while they
+   approve, and the write goes through; see below for why that is off.)
+4. **Everything else is refused.** The same secret sent to another host and a
+   `DELETE` on the write probe are both refused (`not_permitted`), however the
+   agent asks.
 5. **The run ends.** Nothing on the machine can use the key afterwards.
 
 **`httpbin`**
@@ -155,11 +157,16 @@ Size the terminal first: about 110 columns by 32 rows reads well in a video.
 Each `play` starts a new run and a new conversation, so rehearse as often as
 you like; Claude Code's wording changes from take to take.
 
-On the `pacific` path, when the write needs approval, Claude Code shows the
-link and waits, and `play` opens the link in your browser, off screen.
-Approve it there, signed in as yourself; Claude Code sees the approval and
-carries on, with nothing typed on screen. The approval holds for that run for
-fifteen minutes. Claude Code waits up to ten minutes for it.
+On the `pacific` path the write stops at its approval link: Claude Code shows
+it and leaves the write held. **Approval links the egress prints do not open
+yet**: the egress signs them with a stand-in for the key the API checks them
+with (it is never given the real one, `CONNECTORS_AUTH_TOKEN_KEY`), so the page
+says the link belongs to another account and `--wait` gets a 404 from the
+status link. Once that server fix is out, `PACIFIC_DEMO_WAIT_FOR_APPROVAL=1`
+has Claude Code wait while you approve: `play` opens the link in your browser,
+off screen, you approve it there, and the write goes through with nothing
+typed on screen. Claude Code waits up to ten minutes; the approval then holds
+for that run for fifteen minutes.
 
 The recorder keeps the real timing except that any pause longer than two
 seconds is cut to two (`PACIFIC_DEMO_IDLE_LIMIT`), so waiting for Claude Code
@@ -229,7 +236,8 @@ The prompts are at the top of `demo.sh`.
 | `PACIFIC_DEMO_CAST` | `./pacific-agent-run-PATH.cast` | Where `record` writes |
 | `PACIFIC_DEMO_IDLE_LIMIT` | `2` | The longest pause the recording keeps, in seconds |
 | `PACIFIC_DEMO_PAUSE`, `PACIFIC_DEMO_TYPE_DELAY` | `1.2`, `0.025` | The pace of the narration and of the typed commands |
-| `PACIFIC_DEMO_OPEN_LINKS` | `1` | `0` leaves the approval link for you to open |
+| `PACIFIC_DEMO_WAIT_FOR_APPROVAL` | `0` | `1` has Claude Code wait at the approval link while you approve, and the write go through |
+| `PACIFIC_DEMO_OPEN_LINKS` | `1` | `0` leaves the approval link for you to open when waiting |
 | `PACIFIC_DEMO_NEW_AGENT_KEY` | unset | `1` makes setup ask for the agent's key again |
 
 ## Clean up

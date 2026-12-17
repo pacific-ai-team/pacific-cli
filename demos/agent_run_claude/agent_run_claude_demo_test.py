@@ -322,6 +322,24 @@ def test_play_runs_claude_once_boxed_in_to_agent_run_on_the_agents_profile(
     assert (tmp_path / "home" / "approval-link").read_text(encoding="utf-8") == LINK
 
 
+@pytest.mark.parametrize(
+    ("wait", "asked", "not_asked"),
+    [("0", "leave it held", "wait for me"), ("1", "wait for me", "leave it held")],
+)
+def test_the_write_waits_for_approval_only_when_asked_to(
+    tmp_path: Path, wait: str, asked: str, not_asked: str
+) -> None:
+    assert _run(tmp_path, "setup", stdin=AGENT_KEY).returncode == 0
+
+    result = _run(tmp_path, "play", "pacific", PACIFIC_DEMO_WAIT_FOR_APPROVAL=wait)
+
+    assert result.returncode == 0, result.stderr
+    [(arguments, *_)] = _claude_turns(tmp_path)
+    prompt = shlex.split(arguments)[1]
+    assert asked in prompt
+    assert not_asked not in prompt
+
+
 def test_play_with_no_path_plays_pacific(tmp_path: Path) -> None:
     assert _run(tmp_path, "setup", stdin=AGENT_KEY).returncode == 0
 
