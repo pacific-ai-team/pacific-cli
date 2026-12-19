@@ -1,10 +1,13 @@
 """Acting as an agent: the argument is always the CLI's to add, and an approval is shown and waited on."""
 
+import re
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from click.testing import CliRunner
 
+from pacific_cli.agents.commands import agents_group
 from pacific_cli.auth.types import PacificCliError
 from pacific_cli.mcp.fake_server_test import FakeMcpServer, fake_runtime
 from pacific_cli.mcp.service import PacificCliAgentService
@@ -153,6 +156,22 @@ def test_agents_lists_who_you_may_act_as(tmp_path: Path, server: FakeMcpServer) 
     assert [agent.agent_id for agent in agents] == ["self", "demo_reader"]
     assert agents[0].is_self_agent
     assert agents[1].acts_as == "admin@brindlecove.example"
+    assert agents[1].tool_classes == ["READ"]
+
+
+def test_agents_list_shows_each_agent_s_tool_classes(
+    tmp_path: Path, server: FakeMcpServer
+) -> None:
+    result = CliRunner().invoke(
+        agents_group, ["list"], obj=fake_runtime(tmp_path, server)
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "tool classes" in result.output
+    assert re.search(
+        r"demo_reader\s+Demo reader\s+admin@brindlecove\.example\s+read", result.output
+    ), result.output
+    assert "scope" not in result.output
 
 
 def test_the_approval_prompt_is_the_cli_s_words_not_the_model_s(

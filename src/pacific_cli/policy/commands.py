@@ -27,6 +27,7 @@ from pacific_cli.policy.types import (
     PacificCliEnforcementScope,
     PacificCliPolicyKind,
     PacificCliPolicyName,
+    PacificCliPolicyStatus,
     PacificCliPrincipalKind,
     PacificCliPrincipalKindPlural,
     PacificCliSimulatedVerdict,
@@ -61,6 +62,13 @@ def _print_coverage(scope: PacificCliEnforcementScope | None) -> None:
             "Document statements are not applied to reads until the organization's "
             "documents mode is enforce."
         )
+
+
+def _active(status: PacificCliPolicyStatus | None) -> str:
+    """The kill switch as `ls` shows it; "-" for a kind that has none."""
+    if status is None or status.active is None:
+        return "-"
+    return "yes" if status.active else "no"
 
 
 def _print_attachments(attachments: PacificCliAttachmentList) -> None:
@@ -219,10 +227,10 @@ def policy_enforcement(runtime: PacificCliRuntime, as_json: bool) -> None:
 @click.option("--json", "as_json", is_flag=True, help="Print JSON")
 @click.pass_obj
 def policy_ls(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None:
-    """List policies, agents, services or resource sets.
+    """List policies, agents, services, resource sets and the rest.
 
-    The organization's policies, or with --kind its agents, services or
-    resource sets.
+    The organization's policies, or with --kind its agents, services,
+    resource sets, content policies or detectors.
     """
     objects = list(
         PacificCliPolicyService(runtime.client()).objects(PacificCliPolicyKind(segment))
@@ -243,7 +251,7 @@ def policy_ls(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None:
         table.add_row(
             item.metadata.name,
             str(item.metadata.version),
-            "-" if item.status is None else ("yes" if item.status.active else "no"),
+            _active(item.status),
             item.metadata.description or "",
         )
     Console().print(table)

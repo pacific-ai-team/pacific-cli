@@ -99,13 +99,18 @@ class FakeMcpServer:
         agent = arguments.get("pacific__acting_as")
         if name == "list_agent_identities":
             agents = [
-                {"agent_id": "self", "name": "You", "is_self_agent": True},
+                {
+                    "agent_id": "self",
+                    "name": "You",
+                    "is_self_agent": True,
+                    "tool_classes": None,
+                },
                 {
                     "agent_id": "demo_reader",
                     "name": "Demo reader",
                     "acts_as": "admin@brindlecove.example",
                     "description": "Reads the demo documents",
-                    "scopes": ["documents:read", "tools:read"],
+                    "tool_classes": ["READ"],
                 },
             ]
             return {

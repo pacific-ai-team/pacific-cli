@@ -60,9 +60,7 @@ def _change(edit: PacificCliSchemaEdit) -> str:
 def schemas_group() -> None:
     """Entity schemas: the types Pacific extracts, and their attributes.
 
-    Reading needs entities:read and writing entities:write; a full-access
-    browser sign-in (`pacific login`) holds both. A write starts no
-    extraction: a FindAll run does.
+    A write starts no extraction: a FindAll run does.
     """
 
 

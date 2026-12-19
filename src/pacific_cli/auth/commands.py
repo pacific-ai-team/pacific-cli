@@ -8,14 +8,16 @@ from datetime import UTC, datetime
 from http import HTTPMethod
 
 import click
-import httpx
 from pydantic import SecretStr
 from rich.console import Console
 from rich.table import Table
 
+from pacific_cli.auth.config import (
+    PACIFIC_CLI_KEY_MANAGEMENT_SCOPE,
+    PACIFIC_CLI_NO_SCOPES,
+)
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import (
-    PacificCliApiError,
     PacificCliApiKeyCredential,
     PacificCliCredential,
     PacificCliError,
@@ -190,15 +192,28 @@ def auth_group() -> None:
     """
 
 
+def _asks_to_manage_keys(
+    _context: click.Context, _parameter: click.Parameter, scopes: tuple[str, ...]
+) -> bool:
+    """``--scope`` as whether the sign-in asks for keys:manage; any other scope is refused."""
+    refused = sorted(set(scopes) - {PACIFIC_CLI_KEY_MANAGEMENT_SCOPE})
+    if refused:
+        raise click.BadParameter(
+            f"{', '.join(refused)} cannot be asked for. {PACIFIC_CLI_NO_SCOPES}"
+        )
+    return bool(scopes)
+
+
 @click.command("login")
 @click.option(
     "--scope",
     "-s",
-    "scopes",
+    "manage_keys",
     multiple=True,
-    metavar="SCOPE",
-    help="An API scope the session may use, such as documents:write, "
-    "tools:read or admin:write (repeatable). None: your full access",
+    metavar="keys:manage",
+    callback=_asks_to_manage_keys,
+    help="keys:manage, to let the session manage API keys. A sign-in carries "
+    "no other scope: it acts as you",
 )
 @click.option(
     "--no-browser",
@@ -213,14 +228,15 @@ def auth_group() -> None:
 )
 @click.pass_obj
 def login_command(
-    runtime: PacificCliRuntime, scopes: tuple[str, ...], no_browser: bool, to_mcp: bool
+    runtime: PacificCliRuntime, manage_keys: bool, no_browser: bool, to_mcp: bool
 ) -> None:
     """Sign in in the browser.
 
-    As you do in the Pacific app. The session is bound to the public API and acts as you, limited to the
-    --scope values given (your full access when none is). It refreshes itself,
-    and lasts until you sign out or stop using it for the server's refresh
-    lifetime.
+    As you do in the Pacific app. The session is bound to the public API and
+    acts as you, with whatever your role lets you do: a sign-in carries no
+    scopes. `--scope keys:manage` also lets it create, list and revoke your API
+    keys. It refreshes itself, and lasts until you sign out or stop using it
+    for the server's refresh lifetime.
 
     With --mcp it signs in to the profile's MCP endpoint instead, a separate
     session that `search --as` and `agents list` use. Approving it accepts
@@ -234,9 +250,10 @@ def login_command(
             click.echo("Could not open a browser; open the link above.", err=True)
 
     if to_mcp:
-        if scopes:
+        if manage_keys:
             raise click.UsageError(
-                "--scope limits an API session; an MCP sign-in takes none"
+                f"--scope {PACIFIC_CLI_KEY_MANAGEMENT_SCOPE} is for an API sign-in; "
+                "an MCP sign-in takes no scope"
             )
         mcp_url = runtime.resolved().mcp_url
         if mcp_url is None:
@@ -256,17 +273,14 @@ def login_command(
             "Note: PACIFIC_API_KEY is set and is used instead of this session.",
             err=True,
         )
-    signed_in = runtime.oauth.login(profile.base_url, scopes=scopes, open_browser=show)
+    signed_in = runtime.oauth.login(
+        profile.base_url, manage_keys=manage_keys, open_browser=show
+    )
     runtime.profiles.save_credential(profile.name, credential=signed_in.credential)
-    granted = ", ".join(scopes) if scopes else "your full access"
-    if signed_in.probe is None:
-        click.echo(
-            f"Signed in to {profile.base_url} (profile {profile.name}) with {granted}."
-        )
-        return
+    keys = ", able to manage API keys" if manage_keys else ""
     click.echo(
         f"Signed in to {profile.base_url} as user {signed_in.probe.user_id} "
-        f"(profile {profile.name}) with {granted}."
+        f"(profile {profile.name}){keys}."
     )
 
 
@@ -309,27 +323,19 @@ def auth_set_key(runtime: PacificCliRuntime, from_stdin: bool) -> None:
 def whoami_command(runtime: PacificCliRuntime) -> None:
     """Show who you are signed in as.
 
-    Asks the server who this profile is and which scopes it holds.
+    Asks the server who this profile acts as: the person, how the credential
+    authenticated, and for an agent's key, the agent identity it acts as.
     """
     client = runtime.client()
     profile = client.profile
     click.echo(f"profile: {profile.name or '(PACIFIC_BASE_URL)'} -> {profile.base_url}")
-    try:
-        probe = client.parsed(
-            PacificCliProbeEnvelope, method=HTTPMethod.GET, path=PACIFIC_CLI_PROBE_PATH
-        ).data
-    except PacificCliApiError as exc:
-        if exc.status_code != httpx.codes.FORBIDDEN:
-            raise
-        click.echo(
-            "The server accepts this credential, but it does not hold "
-            "documents:read, the scope this check asks for, so the server did "
-            "not say who it is."
-        )
-        return
+    probe = client.parsed(
+        PacificCliProbeEnvelope, method=HTTPMethod.GET, path=PACIFIC_CLI_PROBE_PATH
+    ).data
     click.echo(f"user:    {probe.user_id}")
     click.echo(f"auth:    {probe.auth_type}")
-    click.echo(f"scopes:  {', '.join(probe.scopes)}")
+    if probe.agent_identity_id is not None:
+        click.echo(f"agent:   {probe.agent_identity_id}")
     if profile.mcp_url is not None:
         click.echo(
             f"mcp:     {profile.mcp_url} -- "

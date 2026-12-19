@@ -10,6 +10,7 @@ import json
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import UUID
 
 import httpx
 import pytest
@@ -22,16 +23,30 @@ from pacific_cli.agent_run.types import (
     PacificCliAgentRunIdentityToken,
     PacificCliAgentRunSavedRun,
 )
-from pacific_cli.auth.commands import auth_group, profile_group, whoami_command
+from pacific_cli.auth.commands import (
+    auth_group,
+    login_command,
+    profile_group,
+    whoami_command,
+)
 from pacific_cli.auth.config import PacificCliEnvironment, PacificCliSettings
+from pacific_cli.auth.oauth import PacificCliOAuthService
 from pacific_cli.auth.runtime import PacificCliRuntime
-from pacific_cli.auth.types import PacificCliApiKeyCredential
+from pacific_cli.auth.types import (
+    PacificCliApiKeyCredential,
+    PacificCliBrowserOpener,
+    PacificCliOAuthClientId,
+    PacificCliOAuthCredential,
+    PacificCliProbe,
+    PacificCliSignedIn,
+)
 from pacific_cli.documents.commands import upload_command
 from pacific_cli.main import pacific_cli
 from pacific_cli.policy.commands import policy_group, principals_command
 
 BASE = "http://pacific.test"
 ALICE_ID = "0190a1b2-0000-7000-8000-000000000001"
+AGENT_ID = "0190a1b2-0000-7000-8000-0000000000a6"
 ALICE_PRN = f"prn:user:{ALICE_ID}"
 COVERAGE = {
     "surfaces": ["tool_calls"],
@@ -70,9 +85,13 @@ class FakePacific:
     def __init__(self) -> None:
         self.labels: list[str] = []
         self.attachments: list[dict[str, JsonValue]] = []
+        #: The agent identity the key acts as; None for a person's own key.
+        self.agent_identity_id: str | None = None
+        self.requests = 0
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["Authorization"] == "Bearer sk_live_admin"
+        self.requests += 1
         path, method = request.url.path, request.method
         if path == "/public/v1/test-read":
             # Envelop[ProbeResponse], as the probe route answers.
@@ -84,7 +103,7 @@ class FakePacific:
                         "ok": True,
                         "auth_type": "pat",
                         "user_id": ALICE_ID,
-                        "scopes": ["*"],
+                        "agent_identity_id": self.agent_identity_id,
                     },
                 },
             )
@@ -288,6 +307,9 @@ def test_upload_write_and_attach_journey(
     status = runner.invoke(whoami_command, [], obj=runtime)
     assert status.exit_code == 0, status.output
     assert f"user:    {ALICE_ID}" in status.output
+    assert "auth:    pat" in status.output
+    assert "agent:" not in status.output, "a person's own key acts as no agent"
+    assert "scope" not in status.output
 
     token = runner.invoke(auth_group, ["token"], obj=runtime)
     assert token.output.strip() == "sk_live_admin"
@@ -316,6 +338,94 @@ def test_upload_write_and_attach_journey(
     listed = runner.invoke(policy_group, ["attached", "user", "Alice"], obj=runtime)
     assert "prn:policy:board-readers" in listed.output
     assert "documents mode is enforce" in listed.output
+
+
+def test_whoami_names_the_agent_an_agent_key_acts_as(
+    runtime: PacificCliRuntime, server: FakePacific
+) -> None:
+    server.agent_identity_id = AGENT_ID
+
+    status = CliRunner().invoke(whoami_command, [], obj=runtime)
+
+    assert status.exit_code == 0, status.output
+    assert f"user:    {ALICE_ID}" in status.output
+    assert f"agent:   {AGENT_ID}" in status.output
+
+
+@pytest.mark.parametrize(
+    "scopes",
+    [["documents:write"], ["keys:manage", "admin:write"]],
+    ids=["a-data-scope", "beside-keys-manage"],
+)
+def test_login_refuses_any_scope_but_keys_manage_before_signing_in(
+    runtime: PacificCliRuntime, server: FakePacific, scopes: list[str]
+) -> None:
+    arguments = [part for scope in scopes for part in ("--scope", scope)]
+
+    result = CliRunner().invoke(login_command, arguments, obj=runtime)
+
+    assert result.exit_code == 2
+    assert "A key or a sign-in carries no scopes: it acts as you" in result.output
+    assert "keys:manage" in result.output
+    assert "agent identity's key" in result.output
+    assert server.requests == 0, "nothing was sent"
+
+
+class FakeSignIn(PacificCliOAuthService):
+    """The browser sign-in, without the browser: records whether it asked for keys:manage."""
+
+    def __init__(self, http: httpx.Client, *, settings: PacificCliSettings) -> None:
+        super().__init__(http, settings=settings)
+        self.asked_for: list[bool] = []
+
+    def login(
+        self,
+        base_url: str,
+        *,
+        manage_keys: bool,
+        open_browser: PacificCliBrowserOpener,
+    ) -> PacificCliSignedIn:
+        del open_browser
+        self.asked_for.append(manage_keys)
+        return PacificCliSignedIn(
+            credential=PacificCliOAuthCredential(
+                access_token=SecretStr("pacific_oat_new"),
+                refresh_token=SecretStr("refresh"),
+                expires_at=datetime.now(UTC) + timedelta(hours=1),
+                client_id=PacificCliOAuthClientId("client"),
+                issuer=base_url,
+                token_endpoint=f"{base_url}/v1/mcp/oauth/token",
+                revocation_endpoint=None,
+                resource=f"{base_url}/public/v1",
+            ),
+            probe=PacificCliProbe(auth_type="oauth", user_id=UUID(ALICE_ID)),
+        )
+
+
+@pytest.mark.parametrize(
+    ("arguments", "manage_keys", "said"),
+    [
+        ([], False, f"as user {ALICE_ID} (profile local)."),
+        (
+            ["--scope", "keys:manage"],
+            True,
+            f"as user {ALICE_ID} (profile local), able to manage API keys.",
+        ),
+    ],
+    ids=["as-you", "keys-manage"],
+)
+def test_login_acts_as_you_and_asks_for_keys_manage_only_when_told(
+    runtime: PacificCliRuntime, arguments: list[str], manage_keys: bool, said: str
+) -> None:
+    sign_in = FakeSignIn(runtime.http, settings=runtime.settings)
+    runtime.oauth = sign_in
+
+    result = CliRunner().invoke(login_command, arguments, obj=runtime)
+
+    assert result.exit_code == 0, result.output
+    assert sign_in.asked_for == [manage_keys]
+    assert said in result.output
+    assert "scope" not in result.output
 
 
 def test_attaching_to_someone_who_is_not_there_changes_nothing(

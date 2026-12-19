@@ -274,8 +274,9 @@ def test_a_refusal_is_said_in_the_servers_terms_and_without_the_value(
     )
 
     assert member.exit_code == 1
-    assert "403 forbidden: This needs a current organization administrator" in (
-        member.output
+    assert (
+        "403 forbidden: This needs the Manage secrets capability (manage_secrets)"
+        in member.output
     )
     assert wrong.exit_code == 1
     assert "wrong at: form.basic.username" in wrong.output

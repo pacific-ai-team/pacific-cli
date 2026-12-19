@@ -25,11 +25,8 @@ import pytest
 from pydantic import BaseModel, JsonValue
 
 from pacific_cli.admin.config import (
-    PACIFIC_CLI_ADMIN_READ_SCOPE,
-    PACIFIC_CLI_ADMIN_WRITE_SCOPE,
     PACIFIC_CLI_AGENT_SECRET_NAME_PATTERN,
     PACIFIC_CLI_DUMMY_USER_LIMIT,
-    PACIFIC_CLI_INSUFFICIENT_SCOPE,
     PACIFIC_CLI_SECRET_STORE_UNAVAILABLE,
     PACIFIC_CLI_VALIDATION_FAILED,
 )
@@ -52,8 +49,6 @@ from pacific_cli.connectors.config import (
     PACIFIC_CLI_CONNECTION_DENIED,
     PACIFIC_CLI_CONNECTION_REQUESTS_PAGE_SIZE,
     PACIFIC_CLI_CONNECTORS_PAGE_SIZE,
-    PACIFIC_CLI_TOOLS_READ_SCOPE,
-    PACIFIC_CLI_TOOLS_WRITE_SCOPE,
 )
 from pacific_cli.connectors.types import (
     PacificCliConnectionPolicyRequestCreate,
@@ -91,10 +86,6 @@ from pacific_cli.keys.types import (
     PacificCliKeyRefusal,
     PacificCliKeyRefusalResponse,
     PacificCliRevoked,
-)
-from pacific_cli.monitors.config import (
-    PACIFIC_CLI_MONITORS_READ_SCOPE,
-    PACIFIC_CLI_MONITORS_WRITE_SCOPE,
 )
 from pacific_cli.monitors.types import (
     PacificCliAddSubscribersRequest,
@@ -135,10 +126,6 @@ from pacific_cli.policy.types import (
     PacificCliSimulateMode,
     PacificCliSimulateRequest,
     PacificCliSimulation,
-)
-from pacific_cli.schemas.config import (
-    PACIFIC_CLI_ENTITIES_READ_SCOPE,
-    PACIFIC_CLI_ENTITIES_WRITE_SCOPE,
 )
 from pacific_cli.schemas.types import (
     PacificCliEntitySchema,
@@ -196,7 +183,7 @@ MONITOR_PREVIEW = "/public/v1/monitors/preview"
 MONITOR_EVENTS = "/public/v1/monitors/{monitor_id}/events"
 MONITOR_SUBSCRIBERS = "/public/v1/monitors/{monitor_id}/subscribers"
 #: Every route the CLI calls under the schema and monitor groups; each 403 is
-#: the scope gate's refusal.
+#: the tool gate's refusal.
 SCHEMA_AND_MONITOR_ROUTES = [
     ("get", SCHEMAS),
     ("post", SCHEMAS),
@@ -266,7 +253,7 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
     ("get", DUMMY_USERS, "200", PacificCliDummyUserList),
     ("delete", DUMMY_USERS, "200", PacificCliDummyUsersRemoved),
     ("delete", DUMMY_USER, "200", PacificCliDummyUsersRemoved),
-    # A 403 is the admin check's error body or the scope gate's refusal.
+    # A 403 is the capability check's error body or the tool gate's refusal.
     *[
         (method, path, status, PacificCliPolicyErrorBody)
         for method, path in DUMMY_USER_ROUTES
@@ -395,18 +382,9 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
 #: must still hold it. The CLI keeps these as strings, so a server that adds a
 #: member breaks nothing, but one that renames or drops one would.
 MEMBERS: list[tuple[str, str]] = [
-    (PACIFIC_CLI_ADMIN_READ_SCOPE, "PatScope"),
-    (PACIFIC_CLI_ADMIN_WRITE_SCOPE, "PatScope"),
-    (PACIFIC_CLI_ENTITIES_READ_SCOPE, "PatScope"),
-    (PACIFIC_CLI_ENTITIES_WRITE_SCOPE, "PatScope"),
-    (PACIFIC_CLI_MONITORS_READ_SCOPE, "PatScope"),
-    (PACIFIC_CLI_MONITORS_WRITE_SCOPE, "PatScope"),
-    (PACIFIC_CLI_TOOLS_READ_SCOPE, "PatScope"),
-    (PACIFIC_CLI_TOOLS_WRITE_SCOPE, "PatScope"),
     (PACIFIC_CLI_CONNECTION_ALLOWED, "ConnectionPermission"),
     (PACIFIC_CLI_CONNECTION_CALLER_CAN_ALLOW, "ConnectionPermission"),
     (PACIFIC_CLI_CONNECTION_DENIED, "ConnectionPermission"),
-    (PACIFIC_CLI_INSUFFICIENT_SCOPE, "ToolCallRefusalReason"),
     (PACIFIC_CLI_DUMMY_USER_LIMIT, "PolicyErrorCode"),
     (PACIFIC_CLI_VALIDATION_FAILED, "PolicyErrorCode"),
     (PACIFIC_CLI_SECRET_STORE_UNAVAILABLE, "PolicyErrorCode"),
