@@ -18,11 +18,10 @@ from pacific_cli.auth.runtime import PacificCliRuntime
 def admin_group() -> None:
     """Organization administration, for administrators.
 
-    For a current administrator of the organization. The server checks that
-    you administer the organization on every call, and refuses agent keys. It
-    also needs a credential holding admin:read to read or admin:write to
-    change: a full-access browser sign-in (`pacific login`) holds both, and a
-    key or a scoped sign-in holds them only if it named them.
+    The server checks on every call that your role holds the capability the
+    command needs, and refuses agent keys: list_dummy_users to list dummy
+    users, manage_dummy_users to create and remove them, and manage_secrets to
+    store and remove secrets.
     """
 
 
@@ -55,7 +54,7 @@ def dummy_users_create(
     email_local_part: str | None,
     as_json: bool,
 ) -> None:
-    """Create a dummy user (needs admin:write).
+    """Create a dummy user.
 
     Named NAME. Running it again with the same name and address gives back the
     same dummy user, so a setup script can rerun it.
@@ -79,7 +78,7 @@ def dummy_users_create(
 @click.option("--json", "as_json", is_flag=True, help="Print JSON")
 @click.pass_obj
 def dummy_users_list(runtime: PacificCliRuntime, as_json: bool) -> None:
-    """List dummy users (needs admin:read).
+    """List dummy users.
 
     The organization's dummy users, oldest first.
     """
@@ -124,7 +123,7 @@ def dummy_users_remove(
     yes: bool,
     as_json: bool,
 ) -> None:
-    """Remove dummy users (needs admin:write).
+    """Remove dummy users.
 
     Agents acting as them are switched off.
 

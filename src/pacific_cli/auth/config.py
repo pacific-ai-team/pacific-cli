@@ -62,13 +62,24 @@ PACIFIC_CLI_OAUTH_DISCOVERY_PATH = "/.well-known/oauth-authorization-server"
 PACIFIC_CLI_PROTECTED_RESOURCE_PATH = "/.well-known/oauth-protected-resource"
 PACIFIC_CLI_OAUTH_GRANT_TYPES: tuple[str, ...] = ("authorization_code", "refresh_token")
 PACIFIC_CLI_OAUTH_RESPONSE_TYPE = "code"
-#: What the broker grants a request that names no scope. Sent beside the API
-#: scopes of a scoped sign-in, so it differs from a full one only in those.
+#: What the broker grants a request that names no scope. Sent beside
+#: ``keys:manage`` when a sign-in asks for it, so the two differ only in that.
 PACIFIC_CLI_OAUTH_IDENTITY_SCOPES: tuple[str, ...] = (
     "openid",
     "profile",
     "email",
     "offline_access",
+)
+#: The one scope a public API sign-in may name beside those: it lets the
+#: session create, list and revoke API keys. Every sign-in acts as its person,
+#: with or without it; the server refuses any other scope before sign-in.
+PACIFIC_CLI_KEY_MANAGEMENT_SCOPE = "keys:manage"
+#: Why a scope other than ``keys:manage`` is refused before anything is sent.
+PACIFIC_CLI_NO_SCOPES = (
+    "A key or a sign-in carries no scopes: it acts as you, with whatever access "
+    "your role gives you. The one scope a sign-in may ask for is "
+    f"{PACIFIC_CLI_KEY_MANAGEMENT_SCOPE}, to manage API keys. For a credential "
+    "that may do less than you, use an agent identity's key."
 )
 #: The only method the broker takes; ``plain`` would put the verifier in the URL.
 PACIFIC_CLI_PKCE_METHOD = "S256"

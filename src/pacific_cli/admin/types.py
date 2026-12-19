@@ -76,9 +76,6 @@ class PacificCliToolRefusal(BaseModel):
 
     reason: str = Field(..., description="Why the call was refused")
     message: str | None = Field(None, description="A sentence safe to show")
-    required: str | None = Field(
-        None, description="insufficient_scope: the scope the credential lacks"
-    )
 
 
 class PacificCliToolRefusalResponse(BaseModel):
@@ -87,6 +84,20 @@ class PacificCliToolRefusalResponse(BaseModel):
     model_config = ConfigDict(frozen=True, extra="ignore")
 
     detail: PacificCliToolRefusal = Field(..., description="The refusal")
+
+
+class PacificCliCapabilityRefusal(BaseModel):
+    """A capability check's 403: the caller's role does not hold what the route needs.
+
+    The server's handler answers it beside the tool refusal's shape, not inside
+    ``detail``; ``detail`` is its sentence, which names the capability.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    detail: str = Field(..., description="What the route needs, as a sentence")
+    error_code: str = Field(..., description="capability_required")
+    capability: str = Field(..., description="The capability the role lacks")
 
 
 class PacificCliSecretForm(StrEnum):

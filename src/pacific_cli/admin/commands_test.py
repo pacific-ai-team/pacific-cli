@@ -110,14 +110,16 @@ def test_remove_takes_names_or_all_but_not_both(
     assert len(api.dummies) == 1
 
 
-def test_a_member_is_told_this_needs_an_administrator(
+def test_a_member_is_told_the_capability_their_role_lacks(
     tmp_path: Path, api: FakeDummyUsersApi
 ) -> None:
     result = _run(_runtime(tmp_path, api, bearer="sk_member"), "create", "Test Analyst")
 
     assert result.exit_code == 1
-    assert "403 forbidden: This needs a current organization administrator" in (
-        result.output
+    assert (
+        "403 forbidden: This needs the Manage dummy users capability "
+        "(manage_dummy_users)" in result.output
     )
+    assert "scope" not in result.output
     assert "Traceback" not in result.output
     assert api.dummies == {}

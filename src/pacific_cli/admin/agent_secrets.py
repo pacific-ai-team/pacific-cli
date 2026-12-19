@@ -3,8 +3,8 @@
 An administrator stores a credential once. A policy names it as
 ``prn:secret:NAME``, and the server attaches it to the requests of an agent run
 that policy allows, to the addresses the secret lists; the agent that asked
-never holds it. Storing one needs a person (never an agent key) who is a current
-administrator of the organization, with a credential holding ``admin:write``.
+never holds it. Storing or removing one needs a person (never an agent key)
+whose role holds the ``manage_secrets`` capability.
 
 No route reads a value back, so nothing here can show one. A value goes from
 this process to the server and nowhere else: it is never printed, and an answer

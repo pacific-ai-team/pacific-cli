@@ -2,8 +2,8 @@
 
 An admin's listing is every connector they can add for the organization; a
 member's is the ones whose tools an admin allowed. ``connected_only`` narrows
-either to the ones the caller has connected. Listing needs ``tools:read``;
-connecting, cancelling, asking an admin and setting a policy need ``tools:write``.
+either to the ones the caller has connected. What a caller may do here is
+decided by their role, and for an agent's key by the agent's own policy.
 """
 
 from __future__ import annotations
