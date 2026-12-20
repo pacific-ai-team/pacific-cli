@@ -129,6 +129,40 @@ def test_a_principal_set_is_listed_without_a_kill_switch(
     assert removed.output.strip() == "Deleted PrincipalSet sales-team"
 
 
+def test_ls_shows_an_inactive_policy_and_a_dash_for_a_kind_without_a_kill_switch(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    for name, version, active in (("on", 1, True), ("off", 2, False)):
+        api.saved[("grant-policies", name)] = {
+            **GRANT,
+            "metadata": {"name": name, "version": version},
+            "status": {"active": active},
+        }
+    api.saved[("detectors", "ssn")] = {
+        "kind": "Detector",
+        "metadata": {"name": "ssn", "version": 1},
+        "status": {},
+    }
+    api.saved[("detectors", "iban")] = {
+        "kind": "Detector",
+        "metadata": {"name": "iban", "version": 3},
+    }
+
+    policies = _run(tmp_path, api, "ls")
+    detectors = _run(tmp_path, api, "ls", "--kind", "detectors")
+
+    assert policies.exit_code == 0, policies.output
+    assert detectors.exit_code == 0, detectors.output
+    assert [line.split()[:3] for line in policies.output.splitlines()[1:]] == [
+        ["on", "1", "yes"],
+        ["off", "2", "no"],
+    ]
+    assert [line.split()[:3] for line in detectors.output.splitlines()[1:]] == [
+        ["ssn", "1", "-"],
+        ["iban", "3", "-"],
+    ]
+
+
 def test_applying_the_old_kind_prints_the_servers_refusal(
     tmp_path: Path, api: FakePolicyApi
 ) -> None:
