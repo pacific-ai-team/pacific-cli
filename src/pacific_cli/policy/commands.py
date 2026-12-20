@@ -27,7 +27,6 @@ from pacific_cli.policy.types import (
     PacificCliEnforcementScope,
     PacificCliPolicyKind,
     PacificCliPolicyName,
-    PacificCliPolicyStatus,
     PacificCliPrincipalKind,
     PacificCliPrincipalKindPlural,
     PacificCliSimulatedVerdict,
@@ -62,13 +61,6 @@ def _print_coverage(scope: PacificCliEnforcementScope | None) -> None:
             "Document statements are not applied to reads until the organization's "
             "documents mode is enforce."
         )
-
-
-def _active(status: PacificCliPolicyStatus | None) -> str:
-    """The kill switch as `ls` shows it; "-" for a kind that has none."""
-    if status is None or status.active is None:
-        return "-"
-    return "yes" if status.active else "no"
 
 
 def _print_attachments(attachments: PacificCliAttachmentList) -> None:
@@ -248,10 +240,12 @@ def policy_ls(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None:
         Column("name", overflow="fold"), "version", "active", "description", box=None
     )
     for item in objects:
+        # The kill switch; "-" for a kind that has none.
+        active = None if item.status is None else item.status.active
         table.add_row(
             item.metadata.name,
             str(item.metadata.version),
-            _active(item.status),
+            "-" if active is None else "yes" if active else "no",
             item.metadata.description or "",
         )
     Console().print(table)

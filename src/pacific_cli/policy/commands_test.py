@@ -27,6 +27,7 @@ from pacific_cli.policy.service_test import (
     RESTRICT,
     FakePolicyApi,
 )
+from pacific_cli.policy.types import PacificCliPolicyKind
 
 BASE = "http://pacific.test"
 
@@ -36,7 +37,7 @@ def api() -> FakePolicyApi:
     return FakePolicyApi()
 
 
-def _simulate(tmp_path: Path, api: FakePolicyApi, *args: str) -> Result:
+def _policy(tmp_path: Path, api: FakePolicyApi, *args: str) -> Result:
     runtime = PacificCliRuntime(
         PacificCliSettings(config_dir=tmp_path / "config"),
         environment=PacificCliEnvironment(profile=None, api_key=None, base_url=None),
@@ -48,7 +49,7 @@ def _simulate(tmp_path: Path, api: FakePolicyApi, *args: str) -> Result:
         "prod", credential=PacificCliApiKeyCredential(api_key=SecretStr("sk_admin"))
     )
     return CliRunner().invoke(
-        policy_group, ["simulate", *args], obj=runtime, env={"COLUMNS": "200"}
+        policy_group, list(args), obj=runtime, env={"COLUMNS": "200"}
     )
 
 
@@ -58,8 +59,14 @@ def test_a_candidate_shows_each_change_and_both_counts(
     restrict = tmp_path / "restrict.yaml"
     restrict.write_text(yaml.safe_dump(RESTRICT), encoding="utf-8")
 
-    result = _simulate(
-        tmp_path, api, "--as", "alice@acme.com", "--candidate", str(restrict)
+    result = _policy(
+        tmp_path,
+        api,
+        "simulate",
+        "--as",
+        "alice@acme.com",
+        "--candidate",
+        str(restrict),
     )
 
     assert result.exit_code == 0, result.output
@@ -82,7 +89,7 @@ def test_a_candidate_shows_each_change_and_both_counts(
 def test_without_a_candidate_there_is_one_verdict_and_one_count(
     tmp_path: Path, api: FakePolicyApi
 ) -> None:
-    result = _simulate(tmp_path, api, "--action", "document:Read")
+    result = _policy(tmp_path, api, "simulate", "--action", "document:Read")
 
     assert result.exit_code == 0, result.output
     assert "with candidates" not in result.output
@@ -93,9 +100,10 @@ def test_without_a_candidate_there_is_one_verdict_and_one_count(
 def test_named_documents_not_judged_are_listed(
     tmp_path: Path, api: FakePolicyApi
 ) -> None:
-    result = _simulate(
+    result = _policy(
         tmp_path,
         api,
+        "simulate",
         "--document",
         "prn:document:uploads/d2",
         "--document",
@@ -108,7 +116,7 @@ def test_named_documents_not_judged_are_listed(
 
 
 def test_json_is_the_servers_answer(tmp_path: Path, api: FakePolicyApi) -> None:
-    result = _simulate(tmp_path, api, "--json")
+    result = _policy(tmp_path, api, "simulate", "--json")
 
     assert result.exit_code == 0, result.output
     answer = json.loads(result.output)
@@ -119,7 +127,7 @@ def test_json_is_the_servers_answer(tmp_path: Path, api: FakePolicyApi) -> None:
 def test_an_action_the_server_does_not_define_is_refused_before_sending(
     tmp_path: Path, api: FakePolicyApi
 ) -> None:
-    result = _simulate(tmp_path, api, "--action", "document:Teleport")
+    result = _policy(tmp_path, api, "simulate", "--action", "document:Teleport")
 
     assert result.exit_code == 2
     assert api.simulations == []
@@ -162,6 +170,41 @@ def runtime(tmp_path: Path) -> PacificCliRuntime:
         "local", credential=PacificCliApiKeyCredential(api_key=SecretStr("sk_live_x"))
     )
     return runtime
+
+
+def test_ls_shows_the_kill_switch_and_a_dash_for_a_kind_without_one(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    api.listed[PacificCliPolicyKind.PERMISSION_POLICIES] = [
+        {
+            "kind": "PermissionPolicy",
+            "metadata": {"name": "on", "version": 1},
+            "status": {"active": True},
+        },
+        {
+            "kind": "PermissionPolicy",
+            "metadata": {"name": "off", "version": 2},
+            "status": {"active": False},
+        },
+    ]
+    api.listed[PacificCliPolicyKind.DETECTORS] = [
+        {"kind": "Detector", "metadata": {"name": "ssn", "version": 1}, "status": {}},
+        {"kind": "Detector", "metadata": {"name": "iban", "version": 3}},
+    ]
+
+    policies = _policy(tmp_path, api, "ls")
+    detectors = _policy(tmp_path, api, "ls", "--kind", "detectors")
+
+    assert policies.exit_code == 0, policies.output
+    assert detectors.exit_code == 0, detectors.output
+    assert [line.split() for line in policies.output.splitlines()[1:]] == [
+        ["on", "1", "yes"],
+        ["off", "2", "no"],
+    ]
+    assert [line.split() for line in detectors.output.splitlines()[1:]] == [
+        ["ssn", "1", "-"],
+        ["iban", "3", "-"],
+    ]
 
 
 def test_access_lists_each_tool_with_its_decision_and_why(
