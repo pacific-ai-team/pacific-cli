@@ -182,7 +182,6 @@ class FakeMonitorsApi:
                 {"email": s["email"], "delivery_method": "email"}
                 for s in body.get("subscribers", [])  # type: ignore[union-attr]
             ],
-            "signing_secret": None,
             "created_at": "2026-12-05T00:00:00Z",
         }
         return httpx.Response(201, json=self.monitors[monitor_id])
