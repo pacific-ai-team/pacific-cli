@@ -2,16 +2,18 @@
 
 The fake server refuses the way the real ``/public/v1/keys`` routes do:
 an API key is never a key manager, a session that did not ask for keys:manage
-cannot list, and one approved too long ago cannot create.
+cannot list, one approved too long ago cannot create, and a mint that names
+scopes is a 422 (a key carries none: it acts as its owner).
 """
 
-from collections.abc import Sequence
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
 import httpx
 import pytest
+from click.testing import CliRunner
 from pydantic import JsonValue, SecretStr
 
 from pacific_cli.auth.config import PacificCliEnvironment, PacificCliSettings
@@ -27,6 +29,7 @@ from pacific_cli.auth.types import (
     PacificCliProbe,
     PacificCliSignedIn,
 )
+from pacific_cli.keys.commands import keys_group
 from pacific_cli.keys.service import PacificCliKeyService
 from pacific_cli.keys.types import (
     PacificCliKeyId,
@@ -36,6 +39,12 @@ from pacific_cli.keys.types import (
 
 BASE = "http://pacific.test"
 ME = UUID("0190a1b2-0000-7000-8000-000000000001")
+#: ``MINT_PAT_SCOPES_REFUSED``, as the mint route's validator says it.
+SCOPES_REFUSED = (
+    "A key carries no scopes: it acts as you. To give a key less than you can "
+    "do, create an agent identity, allow it what the key needs, and mint the "
+    "key for it."
+)
 
 
 def _session(
@@ -69,6 +78,8 @@ class FakeKeysApi:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, str]] = []
+        #: Each body a mint was sent with.
+        self.minted: list[JsonValue] = []
         self.key_limit_reached = False
         #: What the broker's token endpoint answers a refresh with.
         self.refresh_answer = httpx.Response(400, json={"error": "invalid_grant"})
@@ -88,7 +99,7 @@ class FakeKeysApi:
                         "ok": True,
                         "auth_type": "oauth",
                         "user_id": str(ME),
-                        "scopes": ["*"],
+                        "agent_identity_id": None,
                     },
                 },
             )
@@ -100,6 +111,21 @@ class FakeKeysApi:
         if creating and bearer in self.stale:
             return _refusal("sign_in_again")
         if request.url.path == "/public/v1/keys" and creating:
+            body = json.loads(request.content)
+            self.minted.append(body)
+            if "scopes" in body:
+                return httpx.Response(
+                    422,
+                    json={
+                        "detail": [
+                            {
+                                "type": "value_error",
+                                "loc": ["body"],
+                                "msg": f"Value error, {SCOPES_REFUSED}",
+                            }
+                        ]
+                    },
+                )
             if self.key_limit_reached:
                 return httpx.Response(
                     409, json={"detail": {"reason": "key_limit_reached"}}
@@ -115,7 +141,6 @@ class FakeKeysApi:
             "key_id": "api_key_1",
             "token_prefix": "pacific_sk_live_n",
             "name": "CI",
-            "scopes": ["documents:write"],
             "created_at": "2026-11-26T10:00:00Z",
             "expires_at": None,
             **extra,
@@ -127,7 +152,8 @@ class FakeSignIn(PacificCliOAuthService):
 
     def __init__(self, http: httpx.Client, *, settings: PacificCliSettings) -> None:
         super().__init__(http, settings=settings)
-        self.asked_for: list[tuple[str, ...]] = []
+        #: Whether each sign-in asked for keys:manage.
+        self.asked_for: list[bool] = []
         self.revoked: list[str] = []
         self.revocation_fails = False
 
@@ -135,14 +161,14 @@ class FakeSignIn(PacificCliOAuthService):
         self,
         base_url: str,
         *,
-        scopes: Sequence[str],
+        manage_keys: bool,
         open_browser: PacificCliBrowserOpener,
     ) -> PacificCliSignedIn:
         del base_url, open_browser
-        self.asked_for.append(tuple(scopes))
+        self.asked_for.append(manage_keys)
         return PacificCliSignedIn(
             credential=_session("pacific_oat_one_off"),
-            probe=PacificCliProbe(auth_type="oauth", user_id=ME, scopes=["*"]),
+            probe=PacificCliProbe(auth_type="oauth", user_id=ME),
         )
 
     def revoke(self, credential: PacificCliOAuthCredential) -> bool:
@@ -157,12 +183,12 @@ def api() -> FakeKeysApi:
     return FakeKeysApi()
 
 
-def _keys(
+def _runtime(
     tmp_path: Path,
     api: FakeKeysApi,
     *,
     credential: PacificCliApiKeyCredential | PacificCliOAuthCredential,
-) -> tuple[PacificCliKeyService, FakeSignIn, list[str]]:
+) -> tuple[PacificCliRuntime, FakeSignIn]:
     settings = PacificCliSettings(config_dir=tmp_path)
     http = httpx.Client(transport=httpx.MockTransport(api.handle))
     runtime = PacificCliRuntime(
@@ -175,6 +201,16 @@ def _keys(
     runtime.profiles.save_credential("work", credential=credential)
     sign_in = FakeSignIn(http, settings=settings)
     runtime.oauth = sign_in
+    return runtime, sign_in
+
+
+def _keys(
+    tmp_path: Path,
+    api: FakeKeysApi,
+    *,
+    credential: PacificCliApiKeyCredential | PacificCliOAuthCredential,
+) -> tuple[PacificCliKeyService, FakeSignIn, list[str]]:
+    runtime, sign_in = _runtime(tmp_path, api, credential=credential)
     notices: list[str] = []
 
     def never_opened(*, url: str) -> None:
@@ -194,12 +230,12 @@ def test_a_session_that_may_manage_keys_is_used_as_it_is(
     )
 
     created = service.create_key(
-        scopes=["documents:write"],
         name="CI",
         lifetime=PacificCliKeyLifetime.NINETY_DAYS,
     )
 
     assert created.token == "pacific_sk_live_new"
+    assert api.minted == [{"name": "CI", "expires_in": "90d"}], "no scopes"
     assert sign_in.asked_for == []
     assert [bearer for _, _, bearer in api.calls] == ["pacific_oat_stored_manager"]
 
@@ -216,7 +252,7 @@ def test_an_api_key_profile_signs_in_once_and_revokes_it_after(
     listed = service.list_keys()
 
     assert [key.key_id for key in listed.data] == ["api_key_1"]
-    assert sign_in.asked_for == [("keys:manage",)], "keys:manage alone: full access"
+    assert sign_in.asked_for == [True], "a one-off sign-in asks for keys:manage"
     assert sign_in.revoked == ["pacific_oat_one_off"]
     assert [bearer for _, _, bearer in api.calls] == ["pacific_oat_one_off"], (
         "the API key is never sent to a key route"
@@ -232,7 +268,6 @@ def test_a_stale_session_is_retried_with_a_fresh_sign_in(
     )
 
     created = service.create_key(
-        scopes=["documents:write"],
         name=None,
         lifetime=PacificCliKeyLifetime.THIRTY_DAYS,
     )
@@ -259,7 +294,7 @@ def test_an_ended_session_falls_back_to_the_one_off_sign_in(
     listed = service.list_keys()
 
     assert [key.key_id for key in listed.data] == ["api_key_1"]
-    assert sign_in.asked_for == [("keys:manage",)]
+    assert sign_in.asked_for == [True]
     assert sign_in.revoked == ["pacific_oat_one_off"]
     assert "session has ended" in notices[0]
     assert [bearer for _, _, bearer in api.calls] == ["pacific_oat_one_off"], (
@@ -292,7 +327,6 @@ def test_a_refusal_that_is_not_about_signing_in_is_not_retried(
 
     with pytest.raises(PacificCliApiError) as refused:
         service.create_key(
-            scopes=["documents:read"],
             name=None,
             lifetime=PacificCliKeyLifetime.SEVEN_DAYS,
         )
@@ -312,7 +346,6 @@ def test_a_failed_revocation_does_not_hide_the_new_key(
     sign_in.revocation_fails = True
 
     created = service.create_key(
-        scopes=["documents:write"],
         name="CI",
         lifetime=PacificCliKeyLifetime.THIRTY_DAYS,
     )
@@ -330,3 +363,37 @@ def test_the_key_id_is_sent_in_the_path(tmp_path: Path, api: FakeKeysApi) -> Non
         service.revoke_key(PacificCliKeyId("api key/1"))
 
     assert api.calls[-1][:2] == ("DELETE", "/public/v1/keys/api%20key%2F1")
+
+
+def test_create_refuses_a_scope_before_sending_anything(
+    tmp_path: Path, api: FakeKeysApi
+) -> None:
+    runtime, sign_in = _runtime(
+        tmp_path, api, credential=_session("pacific_oat_stored_manager")
+    )
+
+    result = CliRunner().invoke(
+        keys_group, ["create", "-s", "documents:write", "--name", "CI"], obj=runtime
+    )
+
+    assert result.exit_code == 2
+    assert "A key carries no scopes: it acts as you" in result.output
+    assert "agent identity's key" in result.output
+    assert api.calls == [] and sign_in.asked_for == []
+
+
+def test_create_prints_the_key_once_with_no_scopes(
+    tmp_path: Path, api: FakeKeysApi
+) -> None:
+    runtime, _ = _runtime(
+        tmp_path, api, credential=_session("pacific_oat_stored_manager")
+    )
+
+    result = CliRunner().invoke(
+        keys_group, ["create", "--name", "CI", "--expires", "7d"], obj=runtime
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.strip() == "pacific_sk_live_new"
+    assert "Key api_key_1, expires never." in result.stderr
+    assert api.minted == [{"name": "CI", "expires_in": "7d"}]

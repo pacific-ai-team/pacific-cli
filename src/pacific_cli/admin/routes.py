@@ -1,9 +1,11 @@
 """How every ``pacific admin`` command calls its routes and words a refusal.
 
-The admin routes answer a refusal in one of two bodies: the policy routes'
-``error``/``message`` pair (the administrator check, and what the route itself
-refuses), or the scope gate's ``detail`` (a credential without the route's
-``admin:*`` scope). A server that predates a group of routes answers a bare 404.
+The admin routes answer a refusal in the policy routes' ``error``/``message``
+pair: the capability check (``forbidden``, a sentence naming the capability
+the caller's role lacks), an agent's key, and what the route itself refuses.
+The tool gate in front of them answers in the shared refusal shapes
+(:mod:`pacific_cli.refusals`). A server that predates a group of routes answers
+a bare 404.
 """
 
 from __future__ import annotations
@@ -68,7 +70,7 @@ class PacificCliAdminRoutes:
         return True
 
     def refusal(self, exc: PacificCliApiError) -> PacificCliApiError:
-        """The refusal in the admin routes' terms: their error code, or the scope the credential lacks."""
+        """The refusal in the admin routes' terms: their error code and the server's sentence."""
         try:
             body = PacificCliPolicyErrorBody.model_validate_json(exc.body)
         except ValidationError:

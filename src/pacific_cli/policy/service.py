@@ -1,8 +1,8 @@
 """Access policies over ``/public/v1/policy``: write, read, list, and attach to principals.
 
-Reads need ``tools:read``; writes need ``tools:write``, a person (not an agent
-key) who administers the organization, and the organization's Policy API
-switched on. The server is the validator: ``apply --dry-run`` shows its verdict
+A write needs a person (not an agent key) whose role holds the capability the
+route checks (``create_policy``, ``delete_policy`` or ``attach_policy``), and the
+organization's Policy API switched on. The server is the validator: ``apply --dry-run`` shows its verdict
 without writing.
 """
 

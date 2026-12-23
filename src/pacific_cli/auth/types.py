@@ -369,7 +369,11 @@ class PacificCliProbe(BaseModel):
 
     auth_type: str = Field(..., description="How the caller authenticated")
     user_id: UUID = Field(..., description="The Pacific user the credential acts as")
-    scopes: list[str] = Field(..., description="The scopes it holds; `*` is all")
+    agent_identity_id: UUID | None = Field(
+        None,
+        description="The agent identity an agent's key acts as; null for a "
+        "person's own key or sign-in",
+    )
 
 
 class PacificCliSignedIn(BaseModel):
@@ -380,11 +384,7 @@ class PacificCliSignedIn(BaseModel):
     credential: PacificCliOAuthCredential = Field(
         ..., description="The session to keep"
     )
-    probe: PacificCliProbe | None = Field(
-        ...,
-        description="Who the API says it is; None when the session cannot read "
-        "documents, the scope the probe route asks for",
-    )
+    probe: PacificCliProbe = Field(..., description="Who the API says it is")
 
 
 class PacificCliProbeEnvelope(BaseModel):

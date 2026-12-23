@@ -29,6 +29,8 @@ class PacificCliPolicyKind(StrEnum):
     AGENTS = "agents"
     SERVICES = "services"
     RESOURCE_SETS = "resource-sets"
+    CONTENT_POLICIES = "content-policies"
+    DETECTORS = "detectors"
 
 
 class PacificCliPolicyObjectKind(StrEnum):
@@ -38,6 +40,8 @@ class PacificCliPolicyObjectKind(StrEnum):
     AGENT = "Agent"
     SERVICE = "Service"
     RESOURCE_SET = "ResourceSet"
+    CONTENT_POLICY = "ContentPolicy"
+    DETECTOR = "Detector"
 
     @classmethod
     def _missing_(cls, value: object) -> PacificCliPolicyObjectKind | None:
@@ -57,6 +61,10 @@ class PacificCliPolicyObjectKind(StrEnum):
                 return PacificCliPolicyKind.SERVICES
             case PacificCliPolicyObjectKind.RESOURCE_SET:
                 return PacificCliPolicyKind.RESOURCE_SETS
+            case PacificCliPolicyObjectKind.CONTENT_POLICY:
+                return PacificCliPolicyKind.CONTENT_POLICIES
+            case PacificCliPolicyObjectKind.DETECTOR:
+                return PacificCliPolicyKind.DETECTORS
 
 
 class PacificCliPrincipalKind(StrEnum):
@@ -109,7 +117,9 @@ class PacificCliPolicyStatus(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="ignore")
 
-    active: bool = Field(..., description="The kill switch")
+    active: bool | None = Field(
+        None, description="The kill switch, on the kinds that have one"
+    )
 
 
 class PacificCliPolicyObject(BaseModel):

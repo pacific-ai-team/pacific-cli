@@ -129,6 +129,8 @@ class FakePolicyApi:
         self.caller_is_admin = True
         #: A member calling, not an administrator: the search matches names only.
         self.member: dict[str, JsonValue] | None = None
+        #: What a list route answers, by its kind's route segment.
+        self.listed: dict[PacificCliPolicyKind, list[JsonValue]] = {}
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if not self.policy_api_on:
@@ -177,6 +179,10 @@ class FakePolicyApi:
                     "attached_at": "2026-11-25T00:00:00Z",
                 },
             )
+        segment = path.removeprefix("/")
+        if request.method == "GET" and segment in set(PacificCliPolicyKind):
+            listed = self.listed.get(PacificCliPolicyKind(segment), [])
+            return httpx.Response(200, json={"items": listed, "next_cursor": None})
         name = path.rsplit("/", 1)[1]
         if request.method == "GET":
             if name not in self.versions:
@@ -225,7 +231,8 @@ class FakePolicyApi:
         if sent["kind"] == "Agent":
             self.versions[name] = (latest or 0) + 1
             return httpx.Response(201, json={**sent, "status": {"active": True}})
-        if sent["spec"]["statements"][0]["actions"] == ["document:Teleport"]:
+        statements = sent["spec"].get("statements") or [{"actions": []}]
+        if statements[0]["actions"] == ["document:Teleport"]:
             return httpx.Response(
                 422,
                 json={
@@ -394,6 +401,39 @@ def test_apply_sends_the_file_as_written_to_its_kinds_route(
     assert json.loads(write.content) == POLICY, (
         "nothing the CLI does not know is dropped"
     )
+
+
+@pytest.mark.parametrize(
+    ("kind", "route"),
+    [
+        ("ContentPolicy", PacificCliPolicyKind.CONTENT_POLICIES),
+        ("Detector", PacificCliPolicyKind.DETECTORS),
+    ],
+)
+def test_a_content_policy_or_detector_file_applies_to_its_own_route(
+    tmp_path: Path,
+    policies: PacificCliPolicyService,
+    api: FakePolicyApi,
+    kind: str,
+    route: PacificCliPolicyKind,
+) -> None:
+    document: dict[str, JsonValue] = {
+        "api_version": "policy.pacific.app/v1alpha1",
+        "kind": kind,
+        "metadata": {"name": "card-numbers"},
+        "spec": {"detectors": ["payment_card"], "action": "redact"},
+    }
+    (tmp_path / "p.yaml").write_text(yaml.safe_dump(document), encoding="utf-8")
+
+    parsed = PacificCliPolicyService.read_document(tmp_path / "p.yaml")
+    policies.apply(
+        parsed, activate=True, dry_run=False, overwrite=False, accepts_mcp_tos=False
+    )
+
+    assert parsed.kind.route is route
+    (write,) = api.writes
+    assert write.url.path == f"/public/v1/policy/{route.value}/card-numbers"
+    assert json.loads(write.content) == document
 
 
 def test_a_stale_write_explains_the_conflict_and_overwrite_writes_on_top(

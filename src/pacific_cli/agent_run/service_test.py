@@ -577,11 +577,11 @@ def test_a_browser_sign_in_or_no_credential_is_not_an_agent_key(
         (
             403,
             {
-                "reason": "insufficient_scope",
-                "message": "This key lacks a scope.",
-                "required": "tools:read",
+                "reason": "policy_not_permitted",
+                "message": "No policy lets this agent get a run identity token.",
+                "tool": "issueAgentRunIdentityToken",
             },
-            "This API key does not hold tools:read",
+            "policy_not_permitted: No policy lets this agent get a run identity token.",
         ),
         (404, "Not Found", "This server has no route that issues run identity tokens"),
         (500, "Internal Server Error", "500"),

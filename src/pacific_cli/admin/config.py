@@ -8,15 +8,6 @@ PACIFIC_CLI_ADMIN_PATH = f"{PACIFIC_CLI_PUBLIC_API_PREFIX}/admin"
 PACIFIC_CLI_DUMMY_USERS_PATH = f"{PACIFIC_CLI_ADMIN_PATH}/dummy-users"
 PACIFIC_CLI_AGENT_SECRETS_PATH = f"{PACIFIC_CLI_ADMIN_PATH}/agent-secrets"
 
-#: What the admin routes ask of a credential. A full-access browser sign-in
-#: holds both; an API key or a scoped sign-in holds them only if it named them.
-#: ``admin:write`` includes ``admin:read``. The person behind the credential
-#: must also be a current administrator, which the server checks every time.
-PACIFIC_CLI_ADMIN_READ_SCOPE = "admin:read"
-PACIFIC_CLI_ADMIN_WRITE_SCOPE = "admin:write"
-
-#: ``ToolCallRefusalReason`` when the credential lacks the route's scope.
-PACIFIC_CLI_INSUFFICIENT_SCOPE = "insufficient_scope"
 #: ``PolicyErrorCode`` when the organization holds as many dummy users as it may.
 PACIFIC_CLI_DUMMY_USER_LIMIT = "dummy_user_limit"
 

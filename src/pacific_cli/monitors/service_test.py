@@ -32,12 +32,13 @@ CONDITION = "Alert when a company's leverage exceeds 6x"
 
 
 class FakeMonitorsApi:
-    """The monitor routes. Each bearer is one caller's scopes."""
+    """The monitor routes. Each bearer is one caller: the tool an organization rule
+    refuses it, if any, and the tool gate's reason."""
 
-    callers: dict[str, frozenset[str]] = {
-        "sk_writer": frozenset({"monitors:write", "entities:write"}),
-        "sk_monitors_only": frozenset({"monitors:write"}),
-        "sk_monitors_read": frozenset({"monitors:read"}),
+    callers: dict[str, tuple[str, str] | None] = {
+        "sk_writer": None,
+        "sk_no_create": ("createMonitor", "policy_not_permitted"),
+        "sk_no_preview": ("previewMonitor", "tool_not_permitted"),
     }
 
     def __init__(self, *, page_size: int = 50) -> None:
@@ -51,34 +52,19 @@ class FakeMonitorsApi:
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.calls.append((request.method, request.url.path))
         self.params.append(dict(request.url.params))
-        scopes = self.callers[request.headers["Authorization"].removeprefix("Bearer ")]
-        writes = request.method == "DELETE" or (
-            request.method == "POST"
-            and not request.url.path.endswith(("/preview", "/subscribers"))
-        )
-        if (
-            request.method == "POST"
-            and request.url.path.endswith("/preview")
-            and not scopes & {"entities:read", "entities:write"}
-        ):
+        refused = self.callers[request.headers["Authorization"].removeprefix("Bearer ")]
+        tool = {
+            ("POST", PATH): "createMonitor",
+            ("POST", f"{PATH}/preview"): "previewMonitor",
+        }.get((request.method, request.url.path))
+        if refused is not None and tool == refused[0]:
             return httpx.Response(
                 403,
                 json={
                     "detail": {
-                        "reason": "insufficient_scope",
-                        "message": "This credential lacks the entities:read scope.",
-                        "required": "entities:read",
-                    }
-                },
-            )
-        if writes and "entities:write" not in scopes:
-            return httpx.Response(
-                403,
-                json={
-                    "detail": {
-                        "reason": "insufficient_scope",
-                        "message": "This credential lacks the entities:write scope.",
-                        "required": "entities:write",
+                        "reason": refused[1],
+                        "message": f"Your organization's rules do not let you run {tool}.",
+                        "tool": tool,
                     }
                 },
             )
@@ -196,7 +182,6 @@ class FakeMonitorsApi:
                 {"email": s["email"], "delivery_method": "email"}
                 for s in body.get("subscribers", [])  # type: ignore[union-attr]
             ],
-            "signing_secret": None,
             "created_at": "2026-12-05T00:00:00Z",
         }
         return httpx.Response(201, json=self.monitors[monitor_id])
@@ -325,16 +310,17 @@ def test_subscribe_answers_everyone_the_monitor_alerts(
     ]
 
 
-def test_a_create_without_entities_write_names_the_scope(
+def test_a_refused_create_is_said_in_the_servers_words(
     api: FakeMonitorsApi, tmp_path: Path
 ) -> None:
     with pytest.raises(PacificCliApiError) as refused:
-        _service(api, tmp_path, bearer="sk_monitors_only").create(_request())
+        _service(api, tmp_path, bearer="sk_no_create").create(_request())
 
-    assert refused.value.message.splitlines()[0] == (
-        "403 insufficient_scope: This credential lacks the entities:write scope."
+    assert refused.value.message == (
+        "403 policy_not_permitted: Your organization's rules do not let you run "
+        "createMonitor."
     )
-    assert "pacific keys create -s entities:write" in refused.value.message
+    assert api.monitors == {}
 
 
 def test_a_refused_create_shows_the_reason_and_message(
@@ -357,10 +343,13 @@ def test_list_walks_every_page(tmp_path: Path) -> None:
     assert [reply.parsed.name for reply in monitors.monitors()] == ["m0", "m1", "m2"]
 
 
-def test_a_preview_without_entities_read_names_that_scope(
+def test_a_refused_preview_is_said_in_the_servers_words(
     api: FakeMonitorsApi, tmp_path: Path
 ) -> None:
     with pytest.raises(PacificCliApiError) as refused:
-        _service(api, tmp_path, bearer="sk_monitors_read").preview(_request())
+        _service(api, tmp_path, bearer="sk_no_preview").preview(_request())
 
-    assert "pacific keys create -s entities:read" in refused.value.message
+    assert refused.value.message == (
+        "403 tool_not_permitted: Your organization's rules do not let you run "
+        "previewMonitor."
+    )

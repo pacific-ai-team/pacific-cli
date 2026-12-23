@@ -45,32 +45,38 @@ servers and `credentials.json` (mode 0600) the keys and sessions.
 
 ## Signing in
 
-- **API key** — `pacific auth set-key` (or `--stdin`). A key carries the scopes
-  it was minted with (`documents:write` to upload, `tools:read`/`tools:write`
-  for policy, `admin:read`/`admin:write` for dummy users and stored secrets), so
-  it is how to give
-  a profile less than your full access.
+- **API key** — `pacific auth set-key` (or `--stdin`). Your own key acts as
+  you, with whatever your role lets you do; it carries no scopes. For a
+  credential that may do less than you, use an agent identity's key: the
+  agent's policy decides what it may call.
 - **Browser** — `pacific login` opens the server's sign-in page and waits
   on a loopback port, as Claude Code does (RFC 8252: discovery, a client
   registered for that one redirect, PKCE S256, the token bound to the public
-  API). The session refreshes itself. `--no-browser` prints the link instead.
+  API). The session refreshes itself and acts as you, as your own key does.
+  `--no-browser` prints the link instead.
 
-  `--scope` (repeatable) limits the session to those API scopes, as a key's
-  scopes limit it; with none it acts with your full access:
+  The one scope a sign-in may ask for is `keys:manage`, which also lets the
+  session manage your [API keys](#api-keys):
 
   ```bash
-  pacific login --scope documents:write --scope tools:read
+  pacific login --scope keys:manage
   ```
 
-  The server refuses a scope it does not define before you sign in. A server
+  Any other `--scope` is refused before anything is sent. A server
   whose public API does not take browser sessions (its
   `MCP_BROKER_PUBLIC_API_TOKENS_ENABLED` is off, or it predates broker tokens on
   cloud) answers the CLI's check with a 401; `login` then revokes the session
   and says to use a key.
 
+Every command runs as you, and the server decides each call: your role's
+capabilities for administration (managing policies, dummy users and secrets),
+and the organization's rules for each tool, which may allow it, refuse it or
+ask for an approval. A refusal prints the server's reason and its own sentence,
+naming the capability when one is missing.
+
 ```bash
-pacific whoami                          # who the server says you are, your scopes
-                                        # (asks with documents:read)
+pacific whoami                          # who the server says you are: user, how
+                                        # you signed in, and the agent a key acts as
 curl -H "Authorization: Bearer $(pacific auth token)" "$URL/public/v1/documents"
 pacific logout                          # revokes the browser sessions (API and MCP)
 ```
@@ -148,15 +154,15 @@ what you can read (or the ones named with `--document PRN`), each allowed or
 denied under the active policies and, with `--candidate`, under those plus
 PermissionPolicy files you have not applied yet, with the statements that
 decided it. `--action` picks the action judged (`document:Search` by default).
-It needs an organization administrator and `tools:read`, and refuses agent keys.
+It needs the `list_policies` capability, and refuses agent keys.
 Documents are shown by PRN: the documents list does not carry one, so the CLI
 cannot put file names beside them.
 
 A policy file is sent as written; the server validates it. A write whose
 `metadata.version` is not the latest is refused with the latest version;
-`--overwrite` writes on top of it instead. Writing needs an organization
-administrator, `tools:write`, and the organization's Policy API switched on
-(`access_policy_api_enabled`). Document statements apply to reads only once the
+`--overwrite` writes on top of it instead. Writing needs the `create_policy`
+capability (`delete_policy` to delete, `attach_policy` to attach and detach),
+and the organization's Policy API switched on (`access_policy_api_enabled`). Document statements apply to reads only once the
 organization's documents mode is `enforce`; `attach` and `attached` say which
 surfaces apply now.
 
@@ -218,8 +224,7 @@ edit applies at once. There is no delete; remove a type in the schema editor.
 `currency`, `percentage`, `date`, `year`, `list`, ...); the server validates the
 file. A condition's unit must fit it: "exceeds 6x" needs a `multiple`.
 
-Reading needs `entities:read` and writing `entities:write`. A full-access
-browser sign-in holds both. Every command takes `--json` for the server's reply.
+Every command takes `--json` for the server's reply.
 
 ## Monitors
 
@@ -244,17 +249,6 @@ To pin what it chose, pass the preview's ids to `create` with
 `--entity-schema-id` and `--entity-id`, or watch a FindAll's entities with
 `--findall-id`. `--disabled` creates it switched off.
 
-Reading needs `monitors:read`, and `preview` needs `entities:read` as well,
-because it reads the entity types and entities a create would use. `create` and
-`delete` need `monitors:write` and `entities:write`, because a monitor can add an
-attribute to its type; `subscribe` needs `monitors:write`. Each write scope
-includes its read, so this covers every monitor command:
-
-```bash
-pacific login --scope monitors:write --scope entities:write
-pacific keys create -s monitors:write -s entities:write --name "demo" --expires 7d
-```
-
 ## Connectors
 
 See the connectors you can use, connect one, and ask for or set who may.
@@ -277,12 +271,7 @@ connector, listed or not. `connect` prints the links to consent at; pass
 `--work-id` with the same id to retry the same work. `allow` leaves who the
 connector is open to as it is.
 
-Listing needs `tools:read`; `connect`, `cancel`, `ask-admin` and `allow` need
-`tools:write`, which includes it:
-
-```bash
-pacific login --scope tools:write
-```
+`allow` needs the `configure_connector` capability, and refuses agent keys.
 
 ## Searching, and acting as an agent
 
@@ -334,15 +323,10 @@ organization's domain. Creating one again with the same name and local part
 returns the same dummy user, so a setup script can rerun; an organization holds
 at most 50.
 
-The server checks that you are a current administrator on every call and
-refuses agent keys. Listing needs `admin:read`, and creating and removing
-`admin:write` (which includes `admin:read`). A full-access browser sign-in
-holds both; a key or a scoped sign-in holds them only if it named them:
-
-```bash
-pacific login --scope admin:write --scope tools:write
-pacific keys create -s admin:write -s tools:write --name "policy tests" --expires 7d
-```
+The server checks on every call that your role holds the capability the
+command needs, and refuses agent keys: `list_dummy_users` to list them,
+`manage_dummy_users` to create and remove them. Attaching a policy to one needs
+`attach_policy`.
 
 ## Secrets for agents
 
@@ -382,8 +366,8 @@ taken replaces it (value, form and addresses together) and says `Replaced`;
 `remove` deletes it at once, and it cannot be recovered. Agent runs see either
 change within about a minute.
 
-Both commands need `admin:write` and a current administrator, and refuse agent
-keys, as the dummy-user commands do. A server that is not set up to store
+Both commands need the `manage_secrets` capability, and refuse agent keys, as
+the dummy-user commands do. A server that is not set up to store
 secrets answers `503 secret_store_unavailable` and stores nothing.
 
 ## Act as an agent run
@@ -529,22 +513,22 @@ and a proof is one request for one minute.
 ## API keys
 
 ```bash
-pacific keys create -s documents:write -s tools:read --name "CI deploy" --expires 90d
+pacific keys create --name "CI deploy" --expires 90d
 pacific keys ls                         # without their values
 pacific keys revoke api_key_...
 ```
 
 `create` prints the key's value once, on stdout, so it can be piped straight
-into another profile (`... | pacific -p ci auth set-key --stdin`). A key's
-scopes must be within the session that creates it, and lifetimes are a fixed
-menu: `30m`, `7d`, `30d`, `90d`, `1y`, `never`.
+into another profile (`... | pacific -p ci auth set-key --stdin`). A key acts
+as you and carries no scopes, so `create` takes none; for a key that may do
+less than you, mint one for an agent identity. Lifetimes are a fixed menu:
+`30m`, `7d`, `30d`, `90d`, `1y`, `never`.
 
 Keys are managed only from a browser sign-in that asked for `keys:manage`:
 never with a key (so a leaked key cannot mint its own replacements), never
 with a session that did not ask, and `create` and `rotate` only within the
-server's fresh-sign-in window (five minutes by default). Full access does not
-include `keys:manage`, but a sign-in asking for `keys:manage` alone has full
-access besides. Each command tries the
+server's fresh-sign-in window (five minutes by default). A sign-in that asks
+for `keys:manage` still acts as you in every other way. Each command tries the
 profile's own browser session first; when the server refuses it for one of
 those reasons, or the profile holds an API key, the command signs you in once
 asking for `keys:manage` alone, makes the request, and revokes that sign-in.

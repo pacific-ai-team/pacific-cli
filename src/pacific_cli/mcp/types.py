@@ -153,6 +153,9 @@ class PacificCliAssumableAgent(BaseModel):
     description: str | None = Field(None, description="What it is for")
     acts_as: str | None = Field(None, description="Whose access it runs under")
     is_self_agent: bool = Field(False, description="Whether it is your own self agent")
-    scopes: list[str] = Field(
-        default_factory=list, description="What it may do; search needs documents:read"
+    tool_classes: list[str] | None = Field(
+        None,
+        description="The classes of other sources' tools its default allowlist "
+        "allows (READ, WRITE, DESTRUCTIVE); null once an admin removed that "
+        "allowlist from its policy",
     )

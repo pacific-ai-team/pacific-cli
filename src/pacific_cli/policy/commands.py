@@ -219,10 +219,10 @@ def policy_enforcement(runtime: PacificCliRuntime, as_json: bool) -> None:
 @click.option("--json", "as_json", is_flag=True, help="Print JSON")
 @click.pass_obj
 def policy_ls(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None:
-    """List policies, agents, services or resource sets.
+    """List policies, agents, services, resource sets and the rest.
 
-    The organization's policies, or with --kind its agents, services or
-    resource sets.
+    The organization's policies, or with --kind its agents, services,
+    resource sets, content policies or detectors.
     """
     objects = list(
         PacificCliPolicyService(runtime.client()).objects(PacificCliPolicyKind(segment))
@@ -240,10 +240,12 @@ def policy_ls(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None:
         Column("name", overflow="fold"), "version", "active", "description", box=None
     )
     for item in objects:
+        # The kill switch; "-" for a kind that has none.
+        active = None if item.status is None else item.status.active
         table.add_row(
             item.metadata.name,
             str(item.metadata.version),
-            "-" if item.status is None else ("yes" if item.status.active else "no"),
+            "-" if active is None else "yes" if active else "no",
             item.metadata.description or "",
         )
     Console().print(table)

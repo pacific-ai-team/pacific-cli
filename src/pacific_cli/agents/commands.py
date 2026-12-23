@@ -30,7 +30,9 @@ def agents_group() -> None:
 def agents_list(runtime: PacificCliRuntime, as_json: bool) -> None:
     """List the agents you may act as.
 
-    Your own self agent is among them.
+    Your own self agent is among them. Tool classes are what each agent's
+    default allowlist lets it call on other sources (read, write, destructive);
+    its policies decide the rest.
     """
     agents = pacific_cli_agent_service(runtime, no_browser=True).agents()
     if as_json:
@@ -40,14 +42,18 @@ def agents_list(runtime: PacificCliRuntime, as_json: bool) -> None:
         Column("agent_id", overflow="fold"),
         "name",
         "acts as",
-        Column("scopes", overflow="fold"),
+        Column("tool classes", overflow="fold"),
         box=None,
     )
     for agent in agents:
+        # What the default allowlist allows; blank once the agent's policy says instead.
+        classes = agent.tool_classes
         table.add_row(
             agent.agent_id,
             agent.name + (" (you)" if agent.is_self_agent else ""),
             agent.acts_as or "",
-            ", ".join(agent.scopes) or "none",
+            ""
+            if classes is None
+            else (", ".join(c.lower() for c in classes) or "none"),
         )
     Console().print(table)

@@ -300,7 +300,7 @@ def test_a_code_the_cli_does_not_know_is_kept_as_it_was_sent() -> None:
     [
         {"detail": "Not Found"},
         {"detail": [{"loc": ["body"], "msg": "Field required"}]},
-        {"detail": {"reason": "insufficient_scope", "required": "tools:read"}},
+        {"detail": {"reason": "tool_not_permitted", "message": "Blocked."}},
         {"error": "bad gateway"},
     ],
 )

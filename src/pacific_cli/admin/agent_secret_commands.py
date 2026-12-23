@@ -150,7 +150,7 @@ def agent_secrets_put(
     value_stdin: bool,
     as_json: bool,
 ) -> None:
-    """Store a secret (needs admin:write).
+    """Store a secret.
 
     Named NAME: prn:secret:NAME in a policy. You are asked for the value at a
     hidden prompt, or pass --value-stdin to pipe it in; it is never an
@@ -211,7 +211,7 @@ def agent_secrets_put(
 def agent_secrets_remove(
     runtime: PacificCliRuntime, name: str, *, yes: bool, as_json: bool
 ) -> None:
-    """Remove a stored secret (needs admin:write).
+    """Remove a stored secret.
 
     It is deleted at once and cannot be recovered. Agent runs stop being able
     to use it within about a minute.
