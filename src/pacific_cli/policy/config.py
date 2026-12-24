@@ -25,10 +25,14 @@ PACIFIC_CLI_POLICY_VERSION_CONFLICT = "version_conflict"
 PACIFIC_CLI_POLICY_NOT_FOUND = "not_found"
 #: The error code of a policy sent to a route its kind does not attach through.
 PACIFIC_CLI_POLICY_WRONG_TARGET_KIND = "wrong_target_kind"
-#: Added to an attach or detach refusal that a policy of another kind would explain.
+#: Added to a principal-route refusal of a deny policy.
+PACIFIC_CLI_POLICY_DENY_ATTACH_HINT = (
+    "a deny policy attaches with --kind deny-policies."
+)
+#: Added to a not_found from attaching on the backstop route, which looks the policy up by kind.
 PACIFIC_CLI_POLICY_ATTACH_KIND_HINT = (
-    "if the policy is another kind, pass --kind (a deny policy is --kind "
-    "deny-policies, an old one --kind permission-policies)."
+    "if the policy is saved as another kind, pass --kind (grant-policies, "
+    "deny-policies or permission-policies)."
 )
 
 #: A policy file read as YAML; any other suffix is read as JSON.

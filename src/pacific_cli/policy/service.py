@@ -25,6 +25,7 @@ from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT,
     PACIFIC_CLI_POLICY_BACKSTOPS_PATH,
     PACIFIC_CLI_POLICY_CALLS_PATH,
+    PACIFIC_CLI_POLICY_DENY_ATTACH_HINT,
     PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT,
     PACIFIC_CLI_POLICY_MCP_TOS_HINT,
     PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED,
@@ -68,13 +69,6 @@ from pacific_cli.policy.types import (
 )
 
 _JSON = TypeAdapter(JsonValue)
-
-
-#: An attach or detach refused for a reason a policy of another kind would explain.
-_ATTACH_HINTS = {
-    PACIFIC_CLI_POLICY_NOT_FOUND: PACIFIC_CLI_POLICY_ATTACH_KIND_HINT,
-    PACIFIC_CLI_POLICY_WRONG_TARGET_KIND: PACIFIC_CLI_POLICY_ATTACH_KIND_HINT,
-}
 
 
 def issue_lines(label: str, issues: Sequence[PacificCliPolicyIssue]) -> list[str]:
@@ -271,13 +265,15 @@ class PacificCliPolicyService:
         principal: PacificCliPrincipalRef | None,
     ) -> PacificCliAttached:
         """Attach ``policy`` to ``principal``, or to the whole organization when None."""
-        path, params = self._attachment_route(policy, kind=kind, principal=principal)
+        path, params, hints = self._attachment_route(
+            policy, kind=kind, principal=principal, attaching=True
+        )
         return self._call(
             PacificCliAttached,
             method=HTTPMethod.PUT,
             path=path,
             params=params,
-            hints=_ATTACH_HINTS,
+            hints=hints,
         )
 
     def detach(
@@ -288,13 +284,15 @@ class PacificCliPolicyService:
         principal: PacificCliPrincipalRef | None,
     ) -> PacificCliDetached:
         """Detach ``policy`` from ``principal``, or from the whole organization when None."""
-        path, params = self._attachment_route(policy, kind=kind, principal=principal)
+        path, params, hints = self._attachment_route(
+            policy, kind=kind, principal=principal, attaching=False
+        )
         return self._call(
             PacificCliDetached,
             method=HTTPMethod.DELETE,
             path=path,
             params=params,
-            hints=_ATTACH_HINTS,
+            hints=hints,
         )
 
     def simulate(
@@ -495,15 +493,30 @@ class PacificCliPolicyService:
         *,
         kind: PacificCliPolicyKind,
         principal: PacificCliPrincipalRef | None,
-    ) -> tuple[str, PacificCliQueryParams | None]:
-        """A grant on a principal takes the principal's route; a deny, or any policy on the organization, the backstop route with its kind."""
+        attaching: bool,
+    ) -> tuple[str, PacificCliQueryParams | None, dict[str, str]]:
+        """The path, query and refusal hints of an attach or detach.
+
+        A grant on a principal takes the principal's route; a deny, or any
+        policy on the organization, the backstop route with its kind. A hint
+        names --kind only where changing it would change the request.
+        """
         name = quote(policy, safe="")
         if principal is not None and kind is not PacificCliPolicyKind.DENY_POLICIES:
             base = self._attachments_path(principal.kind, principal_id=principal.id)
-            return f"{base}/{name}", None
+            hints = {
+                PACIFIC_CLI_POLICY_WRONG_TARGET_KIND: PACIFIC_CLI_POLICY_DENY_ATTACH_HINT
+            }
+            return f"{base}/{name}", None, hints
         target = PACIFIC_CLI_POLICY_ORGANIZATION if principal is None else principal.prn
         path = (
             f"{PACIFIC_CLI_POLICY_BACKSTOPS_PATH}/{quote(target, safe='')}/"
             f"{PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT}/{name}"
         )
-        return path, {"kind": kind.object_kind.value}
+        # A detach's not_found is as likely "not attached there" as another kind.
+        hints = (
+            {PACIFIC_CLI_POLICY_NOT_FOUND: PACIFIC_CLI_POLICY_ATTACH_KIND_HINT}
+            if attaching
+            else {}
+        )
+        return path, {"kind": kind.object_kind.value}, hints

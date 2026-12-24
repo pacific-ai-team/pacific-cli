@@ -18,7 +18,10 @@ from pacific_cli.auth.types import (
     PacificCliProfileSource,
     PacificCliResolvedProfile,
 )
-from pacific_cli.policy.config import PACIFIC_CLI_POLICY_ATTACH_KIND_HINT
+from pacific_cli.policy.config import (
+    PACIFIC_CLI_POLICY_ATTACH_KIND_HINT,
+    PACIFIC_CLI_POLICY_DENY_ATTACH_HINT,
+)
 from pacific_cli.policy.service import PacificCliPolicyService
 from pacific_cli.policy.types import (
     PacificCliAccessKind,
@@ -201,6 +204,8 @@ class FakePolicyApi:
         self.saved: dict[tuple[str, str], dict[str, JsonValue]] = {}
         #: Each attach or detach: its method, path and ``kind`` query.
         self.attachments: list[tuple[str, str, str | None]] = []
+        #: Each attach and detach answers not_found, as for a policy with no such name.
+        self.attach_missing = False
         #: The warnings an attach answers with.
         self.attach_warnings: list[dict[str, JsonValue]] = []
 
@@ -274,6 +279,10 @@ class FakePolicyApi:
         self, request: httpx.Request, *, policy: str, target: str
     ) -> httpx.Response:
         """An attach's view, or a detach's answer; each is recorded."""
+        if self.attach_missing:
+            return httpx.Response(
+                404, json={"error": "not_found", "message": f"No policy {policy}"}
+            )
         self.attachments.append(
             (request.method, request.url.path, request.url.params.get("kind"))
         )
@@ -878,59 +887,37 @@ PRINCIPALS = [
 
 
 @pytest.mark.parametrize(("kind", "ident", "prn"), PRINCIPALS)
+@pytest.mark.parametrize(
+    ("policy_kind", "route", "sent"),
+    [
+        (PacificCliPolicyKind.GRANT_POLICIES, "/principals/{kind}/{ident}", None),
+        (PacificCliPolicyKind.PERMISSION_POLICIES, "/principals/{kind}/{ident}", None),
+        (PacificCliPolicyKind.DENY_POLICIES, "/backstops/{prn}", "DenyPolicy"),
+    ],
+)
 @pytest.mark.parametrize("detach", [False, True])
-def test_a_deny_policy_takes_the_backstop_route_for_each_principal(
+def test_a_grant_takes_the_principals_route_and_a_deny_the_backstop_route(
     policies: PacificCliPolicyService,
     api: FakePolicyApi,
     kind: PacificCliPrincipalKind,
     ident: str,
     prn: str,
-    detach: bool,
-) -> None:
-    call = policies.detach if detach else policies.attach
-    principal = PacificCliPrincipalRef(kind=kind, id=PacificCliPrincipalId(ident))
-
-    done = call(
-        PacificCliPolicyName("block-exports"),
-        kind=PacificCliPolicyKind.DENY_POLICIES,
-        principal=principal,
-    )
-
-    assert done.target == prn
-    assert api.attachments == [
-        (
-            "DELETE" if detach else "PUT",
-            f"/public/v1/policy/backstops/{prn}/policies/block-exports",
-            "DenyPolicy",
-        )
-    ]
-
-
-@pytest.mark.parametrize(("kind", "ident", "prn"), PRINCIPALS)
-@pytest.mark.parametrize("detach", [False, True])
-def test_a_grant_policy_takes_the_principals_route(
-    policies: PacificCliPolicyService,
-    api: FakePolicyApi,
-    kind: PacificCliPrincipalKind,
-    ident: str,
-    prn: str,
+    policy_kind: PacificCliPolicyKind,
+    route: str,
+    sent: str | None,
     detach: bool,
 ) -> None:
     call = policies.detach if detach else policies.attach
 
-    done = call(
-        PacificCliPolicyName("board-readers"),
-        kind=PacificCliPolicyKind.GRANT_POLICIES,
+    call(
+        PacificCliPolicyName("p"),
+        kind=policy_kind,
         principal=PacificCliPrincipalRef(kind=kind, id=PacificCliPrincipalId(ident)),
     )
 
-    assert done.target == prn
+    target = route.format(kind=kind.value, ident=ident, prn=prn)
     assert api.attachments == [
-        (
-            "DELETE" if detach else "PUT",
-            f"/public/v1/policy/principals/{kind.value}/{ident}/policies/board-readers",
-            None,
-        )
+        ("DELETE" if detach else "PUT", f"/public/v1/policy{target}/policies/p", sent)
     ]
 
 
@@ -964,6 +951,40 @@ def test_the_organization_takes_the_backstop_route_with_the_policys_kind(
     ]
 
 
+@pytest.mark.parametrize(
+    ("detach", "principal", "hinted"),
+    [
+        (False, None, True),
+        (True, None, False),
+        (
+            False,
+            PacificCliPrincipalRef(
+                kind=PacificCliPrincipalKind.AGENT, id=PacificCliPrincipalId("deal-bot")
+            ),
+            False,
+        ),
+    ],
+)
+def test_a_missing_policy_names_kind_only_where_kind_picks_the_policy(
+    policies: PacificCliPolicyService,
+    api: FakePolicyApi,
+    detach: bool,
+    principal: PacificCliPrincipalRef | None,
+    hinted: bool,
+) -> None:
+    api.attach_missing = True
+    call = policies.detach if detach else policies.attach
+
+    with pytest.raises(PacificCliApiError) as refused:
+        call(
+            PacificCliPolicyName("gone"),
+            kind=PacificCliPolicyKind.GRANT_POLICIES,
+            principal=principal,
+        )
+
+    assert (PACIFIC_CLI_POLICY_ATTACH_KIND_HINT in str(refused.value)) is hinted
+
+
 def test_a_deny_policy_sent_as_a_grant_shows_the_servers_refusal(
     policies: PacificCliPolicyService, api: FakePolicyApi
 ) -> None:
@@ -982,7 +1003,7 @@ def test_a_deny_policy_sent_as_a_grant_shows_the_servers_refusal(
     assert str(refused.value).splitlines() == [
         "422 wrong_target_kind: block-exports is a deny policy; a grant attaches "
         "to a user, group, agent identity, service or PrincipalSet",
-        f"  {PACIFIC_CLI_POLICY_ATTACH_KIND_HINT}",
+        f"  {PACIFIC_CLI_POLICY_DENY_ATTACH_HINT}",
     ]
 
 
