@@ -45,6 +45,7 @@ PATHS = (
     "/public/v1/monitors/{monitor_id}",
     "/public/v1/monitors/{monitor_id}/events",
     "/public/v1/monitors/{monitor_id}/subscribers",
+    "/public/v1/policy/backstops/{target}/policies/{policy_name}",
     "/public/v1/policy/calls",
     "/public/v1/policy/principals/me",
     "/public/v1/policy/principals/{principal_kind}",

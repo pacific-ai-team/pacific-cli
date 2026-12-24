@@ -2675,6 +2675,228 @@
         }
       }
     },
+    "/public/v1/policy/backstops/{target}/policies/{policy_name}": {
+      "put": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "policy_attach_backstop",
+        "security": [
+          {
+            "bearer": [
+              "tools:write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Target"
+            }
+          },
+          {
+            "name": "policy_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Policy Name"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PolicyAttachableKind",
+              "default": "PermissionPolicy"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyAttachedView"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Policy Attach Backstop"
+                }
+              }
+            }
+          },
+          "429": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "policy_detach_backstop",
+        "security": [
+          {
+            "bearer": [
+              "tools:write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Target"
+            }
+          },
+          {
+            "name": "policy_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Policy Name"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PolicyAttachableKind",
+              "default": "PermissionPolicy"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDetachResponse"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Policy Detach Backstop"
+                }
+              }
+            }
+          },
+          "429": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/public/v1/policy/calls": {
       "get": {
         "tags": [
@@ -3339,7 +3561,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PolicyAttachmentView"
+                  "$ref": "#/components/schemas/PolicyAttachedView"
                 }
               }
             }
@@ -4411,8 +4633,7 @@
                 "type": "null"
               }
             ],
-            "title": "Description",
-            "description": "What it is for, in one line. A run of an agent identity that may use the secret is shown it."
+            "title": "Description"
           },
           "docs_url": {
             "anyOf": [
@@ -4423,8 +4644,23 @@
                 "type": "null"
               }
             ],
-            "title": "Docs Url",
-            "description": "Where the outside system's documentation is, as an https link. A run that may use the secret is shown it."
+            "title": "Docs Url"
+          },
+          "request_headers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Request Headers",
+            "default": []
+          },
+          "reply_headers": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reply Headers",
+            "default": []
           },
           "value": {
             "type": "string",
@@ -7132,6 +7368,7 @@
           "document_ingest_failed",
           "quote_not_found",
           "quote_ambiguous",
+          "highlight_not_found",
           "target_unresolved",
           "write_failed",
           "no_value_written",
@@ -7143,7 +7380,8 @@
           "preference_unclassified",
           "preference_not_inferable",
           "preference_unsupported",
-          "preference_evidence_derived"
+          "preference_evidence_derived",
+          "filtered_view"
         ],
         "title": "EntityUpsertRejectReason"
       },
@@ -9355,6 +9593,114 @@
         ],
         "title": "PolicyAccessRefusalOutcome"
       },
+      "PolicyAllOf-Input": {
+        "properties": {
+          "all_of": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PolicyComparison"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAnyOf-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAllOf-Input"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "All Of"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "all_of"
+        ],
+        "title": "PolicyAllOf"
+      },
+      "PolicyAllOf-Output": {
+        "properties": {
+          "all_of": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PolicyComparison"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAnyOf-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAllOf-Output"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "All Of"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "all_of"
+        ],
+        "title": "PolicyAllOf"
+      },
+      "PolicyAnyOf-Input": {
+        "properties": {
+          "any_of": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PolicyComparison"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAnyOf-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAllOf-Input"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Any Of"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "any_of"
+        ],
+        "title": "PolicyAnyOf"
+      },
+      "PolicyAnyOf-Output": {
+        "properties": {
+          "any_of": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PolicyComparison"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAnyOf-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAllOf-Output"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Any Of"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "any_of"
+        ],
+        "title": "PolicyAnyOf"
+      },
       "PolicyApiCallRecord": {
         "properties": {
           "call_id": {
@@ -9478,6 +9824,60 @@
           "request"
         ],
         "title": "PolicyApiCallRecord"
+      },
+      "PolicyAttachableKind": {
+        "type": "string",
+        "enum": [
+          "PermissionPolicy",
+          "GrantPolicy",
+          "DenyPolicy",
+          "ContentPolicy"
+        ],
+        "title": "PolicyAttachableKind"
+      },
+      "PolicyAttachedView": {
+        "properties": {
+          "enforcement_scope": {
+            "$ref": "#/components/schemas/PolicyEnforcementScope"
+          },
+          "policy": {
+            "type": "string",
+            "title": "Policy"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "enforced": {
+            "type": "boolean",
+            "title": "Enforced",
+            "default": false
+          },
+          "target_kind": {
+            "$ref": "#/components/schemas/PolicyTargetKind"
+          },
+          "attached_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Attached At"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyValidationIssue"
+            },
+            "type": "array",
+            "title": "Warnings"
+          }
+        },
+        "type": "object",
+        "required": [
+          "policy",
+          "target",
+          "target_kind",
+          "attached_at",
+          "warnings"
+        ],
+        "title": "PolicyAttachedView"
       },
       "PolicyAttachmentList": {
         "properties": {
@@ -9784,6 +10184,74 @@
         ],
         "title": "PolicyCallRequest"
       },
+      "PolicyComparison": {
+        "properties": {
+          "attr": {
+            "type": "string",
+            "title": "Attr"
+          },
+          "op": {
+            "$ref": "#/components/schemas/PolicyConditionOp"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "attr",
+          "op"
+        ],
+        "title": "PolicyComparison"
+      },
+      "PolicyConditionOp": {
+        "type": "string",
+        "enum": [
+          "eq",
+          "in",
+          "contains",
+          "contains_any",
+          "contains_all",
+          "lt",
+          "lte",
+          "gt",
+          "gte",
+          "exists",
+          "under",
+          "path_matches",
+          "contains_word",
+          "in_set",
+          "in_cidr"
+        ],
+        "title": "PolicyConditionOp"
+      },
       "PolicyConflictStatementRef": {
         "properties": {
           "policy": {
@@ -9866,6 +10334,400 @@
         ],
         "title": "PolicyConnectorAccessView"
       },
+      "PolicyContentEffect": {
+        "type": "string",
+        "enum": [
+          "log",
+          "redact"
+        ],
+        "title": "PolicyContentEffect"
+      },
+      "PolicyContentPolicyEnvelope-Input": {
+        "properties": {
+          "metadata": {
+            "$ref": "#/components/schemas/PolicyEnvelopeMetadata"
+          },
+          "api_version": {
+            "type": "string",
+            "title": "Api Version"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/PolicyContentSpec-Input"
+          },
+          "kind": {
+            "type": "string",
+            "const": "ContentPolicy",
+            "title": "Kind"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyObjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "api_version",
+          "spec",
+          "kind"
+        ],
+        "title": "PolicyContentPolicyEnvelope"
+      },
+      "PolicyContentPolicyEnvelope-Output": {
+        "properties": {
+          "metadata": {
+            "$ref": "#/components/schemas/PolicyEnvelopeMetadata"
+          },
+          "api_version": {
+            "type": "string",
+            "title": "Api Version"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/PolicyContentSpec-Output"
+          },
+          "kind": {
+            "type": "string",
+            "const": "ContentPolicy",
+            "title": "Kind"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyObjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enforcement_scope": {
+            "$ref": "#/components/schemas/PolicyEnforcementScope",
+            "readOnly": true
+          },
+          "statement_enforcement": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyStatementEnforcement"
+            },
+            "type": "array",
+            "title": "Statement Enforcement",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "api_version",
+          "spec",
+          "kind",
+          "enforcement_scope",
+          "statement_enforcement"
+        ],
+        "title": "PolicyContentPolicyEnvelope"
+      },
+      "PolicyContentSpec-Input": {
+        "properties": {
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyContentStatement-Input"
+            },
+            "type": "array",
+            "title": "Statements"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "statements"
+        ],
+        "title": "PolicyContentSpec"
+      },
+      "PolicyContentSpec-Output": {
+        "properties": {
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyContentStatement-Output"
+            },
+            "type": "array",
+            "title": "Statements"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "statements"
+        ],
+        "title": "PolicyContentSpec"
+      },
+      "PolicyContentStatement-Input": {
+        "properties": {
+          "sid": {
+            "type": "string",
+            "title": "Sid"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "when": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PolicyComparison"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAnyOf-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAllOf-Input"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "When"
+          },
+          "unless": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PolicyComparison"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAnyOf-Input"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAllOf-Input"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Unless"
+          },
+          "principals": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principals"
+          },
+          "except": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Except"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/PolicyContentEffect"
+          },
+          "detectors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Detectors"
+          },
+          "inline_detectors": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyInlineDetector"
+            },
+            "type": "array",
+            "title": "Inline Detectors"
+          },
+          "actions": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "document:Search",
+                "document:Read",
+                "document:Extract",
+                "document:Export"
+              ]
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "resources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Resources"
+          },
+          "alert": {
+            "type": "boolean",
+            "title": "Alert",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sid",
+          "effect",
+          "actions",
+          "resources"
+        ],
+        "title": "PolicyContentStatement"
+      },
+      "PolicyContentStatement-Output": {
+        "properties": {
+          "sid": {
+            "type": "string",
+            "title": "Sid"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "when": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PolicyComparison"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAnyOf-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAllOf-Output"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "When"
+          },
+          "unless": {
+            "items": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PolicyComparison"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAnyOf-Output"
+                },
+                {
+                  "$ref": "#/components/schemas/PolicyAllOf-Output"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Unless"
+          },
+          "principals": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Principals"
+          },
+          "except": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Except"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/PolicyContentEffect"
+          },
+          "detectors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Detectors"
+          },
+          "inline_detectors": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyInlineDetector"
+            },
+            "type": "array",
+            "title": "Inline Detectors"
+          },
+          "actions": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "document:Search",
+                "document:Read",
+                "document:Extract",
+                "document:Export"
+              ]
+            },
+            "type": "array",
+            "title": "Actions"
+          },
+          "resources": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Resources"
+          },
+          "alert": {
+            "type": "boolean",
+            "title": "Alert",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sid",
+          "effect",
+          "actions",
+          "resources"
+        ],
+        "title": "PolicyContentStatement"
+      },
       "PolicyDeleteResponse": {
         "properties": {
           "kind": {
@@ -9918,6 +10780,14 @@
           "target"
         ],
         "title": "PolicyDetachResponse"
+      },
+      "PolicyDetectorKind": {
+        "type": "string",
+        "enum": [
+          "semantic",
+          "builtin"
+        ],
+        "title": "PolicyDetectorKind"
       },
       "PolicyDiffEntry": {
         "properties": {
@@ -10109,87 +10979,44 @@
         "title": "PolicyEnforcementSurface"
       },
       "PolicyEnvelope-Input": {
-        "properties": {
-          "metadata": {
-            "$ref": "#/components/schemas/PolicyEnvelopeMetadata"
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PolicyContentPolicyEnvelope-Input"
           },
-          "api_version": {
-            "type": "string",
-            "title": "Api Version"
-          },
-          "spec": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "type": "object",
-            "title": "Spec"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/PolicyObjectKind"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PolicyObjectStatus"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          {
+            "$ref": "#/components/schemas/PolicyOpenSpecEnvelope-Input"
           }
-        },
-        "additionalProperties": false,
+        ],
         "type": "object",
         "required": [
           "api_version",
           "spec",
           "kind"
         ],
-        "title": "PolicyEnvelope"
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "Agent": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
+            "ContentPolicy": "#/components/schemas/PolicyContentPolicyEnvelope-Input",
+            "DenyPolicy": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
+            "Detector": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
+            "GrantPolicy": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
+            "PermissionPolicy": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
+            "PrincipalSet": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
+            "ResourceSet": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
+            "Service": "#/components/schemas/PolicyOpenSpecEnvelope-Input"
+          }
+        }
       },
       "PolicyEnvelope-Output": {
-        "properties": {
-          "metadata": {
-            "$ref": "#/components/schemas/PolicyEnvelopeMetadata"
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PolicyContentPolicyEnvelope-Output"
           },
-          "api_version": {
-            "type": "string",
-            "title": "Api Version"
-          },
-          "spec": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "type": "object",
-            "title": "Spec"
-          },
-          "kind": {
-            "$ref": "#/components/schemas/PolicyObjectKind"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/PolicyObjectStatus"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "enforcement_scope": {
-            "$ref": "#/components/schemas/PolicyEnforcementScope",
-            "readOnly": true
-          },
-          "statement_enforcement": {
-            "items": {
-              "$ref": "#/components/schemas/PolicyStatementEnforcement"
-            },
-            "type": "array",
-            "title": "Statement Enforcement",
-            "readOnly": true
+          {
+            "$ref": "#/components/schemas/PolicyOpenSpecEnvelope-Output"
           }
-        },
-        "additionalProperties": false,
+        ],
         "type": "object",
         "required": [
           "api_version",
@@ -10198,7 +11025,20 @@
           "enforcement_scope",
           "statement_enforcement"
         ],
-        "title": "PolicyEnvelope"
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "Agent": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
+            "ContentPolicy": "#/components/schemas/PolicyContentPolicyEnvelope-Output",
+            "DenyPolicy": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
+            "Detector": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
+            "GrantPolicy": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
+            "PermissionPolicy": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
+            "PrincipalSet": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
+            "ResourceSet": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
+            "Service": "#/components/schemas/PolicyOpenSpecEnvelope-Output"
+          }
+        }
       },
       "PolicyEnvelopeMetadata": {
         "properties": {
@@ -10378,6 +11218,8 @@
           "already_exists",
           "in_use",
           "importer_owned",
+          "shipped_with_pacific",
+          "kept_by_content_filters_page",
           "enforced",
           "open_metadata_key_limit",
           "policy_conflict",
@@ -10386,13 +11228,59 @@
         ],
         "title": "PolicyErrorCode"
       },
+      "PolicyInlineDetector": {
+        "properties": {
+          "concept": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Concept"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Examples"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "concept",
+          "name"
+        ],
+        "title": "PolicyInlineDetector"
+      },
       "PolicyKindSegment": {
         "type": "string",
         "enum": [
           "permission-policies",
+          "grant-policies",
+          "deny-policies",
           "agents",
           "services",
-          "resource-sets"
+          "resource-sets",
+          "principal-sets",
+          "content-policies",
+          "detectors"
         ],
         "title": "PolicyKindSegment"
       },
@@ -10469,16 +11357,28 @@
         "type": "string",
         "enum": [
           "PermissionPolicy",
+          "GrantPolicy",
+          "DenyPolicy",
           "Agent",
           "Service",
-          "ResourceSet"
+          "ResourceSet",
+          "PrincipalSet",
+          "ContentPolicy",
+          "Detector"
         ],
         "title": "PolicyObjectKind"
       },
       "PolicyObjectStatus": {
         "properties": {
           "active": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Active"
           },
           "effective_scopes": {
@@ -10494,14 +11394,149 @@
               }
             ],
             "title": "Effective Scopes"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyDetectorKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unresolved_entries": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unresolved Entries"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PolicyObjectStatus"
+      },
+      "PolicyOpenSpecEnvelope-Input": {
+        "properties": {
+          "metadata": {
+            "$ref": "#/components/schemas/PolicyEnvelopeMetadata"
+          },
+          "api_version": {
+            "type": "string",
+            "title": "Api Version"
+          },
+          "spec": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Spec"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "PermissionPolicy",
+              "GrantPolicy",
+              "DenyPolicy",
+              "Agent",
+              "Service",
+              "ResourceSet",
+              "PrincipalSet",
+              "Detector"
+            ],
+            "title": "Kind"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyObjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "active"
+          "api_version",
+          "spec",
+          "kind"
         ],
-        "title": "PolicyObjectStatus"
+        "title": "PolicyOpenSpecEnvelope"
+      },
+      "PolicyOpenSpecEnvelope-Output": {
+        "properties": {
+          "metadata": {
+            "$ref": "#/components/schemas/PolicyEnvelopeMetadata"
+          },
+          "api_version": {
+            "type": "string",
+            "title": "Api Version"
+          },
+          "spec": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Spec"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "PermissionPolicy",
+              "GrantPolicy",
+              "DenyPolicy",
+              "Agent",
+              "Service",
+              "ResourceSet",
+              "PrincipalSet",
+              "Detector"
+            ],
+            "title": "Kind"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyObjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enforcement_scope": {
+            "$ref": "#/components/schemas/PolicyEnforcementScope",
+            "readOnly": true
+          },
+          "statement_enforcement": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyStatementEnforcement"
+            },
+            "type": "array",
+            "title": "Statement Enforcement",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "api_version",
+          "spec",
+          "kind",
+          "enforcement_scope",
+          "statement_enforcement"
+        ],
+        "title": "PolicyOpenSpecEnvelope"
       },
       "PolicyPrincipalKind": {
         "type": "string",
@@ -10509,7 +11544,8 @@
           "user",
           "group",
           "agent",
-          "service"
+          "service",
+          "principal_set"
         ],
         "title": "PolicyPrincipalKind"
       },
@@ -10729,6 +11765,67 @@
         ],
         "title": "PolicySimulateResponse"
       },
+      "PolicySimulatedContent": {
+        "properties": {
+          "effect": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyContentEffect"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/PolicySimulatedContentStatement"
+            },
+            "type": "array",
+            "title": "Statements"
+          },
+          "withheld": {
+            "type": "boolean",
+            "title": "Withheld",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "statements"
+        ],
+        "title": "PolicySimulatedContent"
+      },
+      "PolicySimulatedContentStatement": {
+        "properties": {
+          "policy": {
+            "type": "string",
+            "title": "Policy"
+          },
+          "sid": {
+            "type": "string",
+            "title": "Sid"
+          },
+          "detectors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Detectors"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/PolicyContentEffect"
+          }
+        },
+        "type": "object",
+        "required": [
+          "policy",
+          "sid",
+          "detectors",
+          "effect"
+        ],
+        "title": "PolicySimulatedContentStatement"
+      },
       "PolicySimulatedDocument": {
         "properties": {
           "prn": {
@@ -10747,12 +11844,26 @@
                 "type": "null"
               }
             ]
+          },
+          "content": {
+            "$ref": "#/components/schemas/PolicySimulatedContent"
+          },
+          "content_with_candidates": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicySimulatedContent"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
         "required": [
           "prn",
-          "active"
+          "active",
+          "content"
         ],
         "title": "PolicySimulatedDocument"
       },
@@ -10822,7 +11933,8 @@
           "agent",
           "service",
           "organization",
-          "connector"
+          "connector",
+          "principal_set"
         ],
         "title": "PolicyTargetKind"
       },
@@ -11037,6 +12149,7 @@
               "BLOCKED_NEEDS_ADMIN_APPROVAL",
               "BLOCKED_KEY_REFUSED",
               "BLOCKED_NOT_CALLABLE",
+              "BLOCKED_REDACTED_WRITE",
               "UNKNOWN"
             ]
           },
@@ -11110,7 +12223,8 @@
           "api",
           "mcp",
           "import",
-          "system"
+          "system",
+          "pacific"
         ],
         "title": "PolicyUpdatedVia"
       },
@@ -11182,7 +12296,7 @@
         ],
         "title": "PolicyWideningLabel"
       },
-      "PolicyWrittenEnvelope": {
+      "PolicyWrittenContentPolicyEnvelope": {
         "properties": {
           "metadata": {
             "$ref": "#/components/schemas/PolicyEnvelopeMetadata"
@@ -11192,14 +12306,12 @@
             "title": "Api Version"
           },
           "spec": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/JsonValue"
-            },
-            "type": "object",
-            "title": "Spec"
+            "$ref": "#/components/schemas/PolicyContentSpec-Output"
           },
           "kind": {
-            "$ref": "#/components/schemas/PolicyObjectKind"
+            "type": "string",
+            "const": "ContentPolicy",
+            "title": "Kind"
           },
           "status": {
             "anyOf": [
@@ -11241,7 +12353,112 @@
           "enforcement_scope",
           "statement_enforcement"
         ],
-        "title": "PolicyWrittenEnvelope"
+        "title": "PolicyWrittenContentPolicyEnvelope"
+      },
+      "PolicyWrittenEnvelope": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PolicyWrittenContentPolicyEnvelope"
+          },
+          {
+            "$ref": "#/components/schemas/PolicyWrittenOpenSpecEnvelope"
+          }
+        ],
+        "type": "object",
+        "required": [
+          "api_version",
+          "spec",
+          "kind",
+          "warnings",
+          "enforcement_scope",
+          "statement_enforcement"
+        ],
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "Agent": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
+            "ContentPolicy": "#/components/schemas/PolicyWrittenContentPolicyEnvelope",
+            "DenyPolicy": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
+            "Detector": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
+            "GrantPolicy": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
+            "PermissionPolicy": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
+            "PrincipalSet": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
+            "ResourceSet": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
+            "Service": "#/components/schemas/PolicyWrittenOpenSpecEnvelope"
+          }
+        }
+      },
+      "PolicyWrittenOpenSpecEnvelope": {
+        "properties": {
+          "metadata": {
+            "$ref": "#/components/schemas/PolicyEnvelopeMetadata"
+          },
+          "api_version": {
+            "type": "string",
+            "title": "Api Version"
+          },
+          "spec": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
+            },
+            "type": "object",
+            "title": "Spec"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "PermissionPolicy",
+              "GrantPolicy",
+              "DenyPolicy",
+              "Agent",
+              "Service",
+              "ResourceSet",
+              "PrincipalSet",
+              "Detector"
+            ],
+            "title": "Kind"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyObjectStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyValidationIssue"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "enforcement_scope": {
+            "$ref": "#/components/schemas/PolicyEnforcementScope",
+            "readOnly": true
+          },
+          "statement_enforcement": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyStatementEnforcement"
+            },
+            "type": "array",
+            "title": "Statement Enforcement",
+            "readOnly": true
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "api_version",
+          "spec",
+          "kind",
+          "warnings",
+          "enforcement_scope",
+          "statement_enforcement"
+        ],
+        "title": "PolicyWrittenOpenSpecEnvelope"
       },
       "PresenceConditionSpec": {
         "properties": {
@@ -12678,6 +13895,7 @@
           "calendar_not_found",
           "calendar_change_rejected",
           "calendar_silent_invite_unsupported",
+          "redacted_write",
           "upsert_batch_too_large",
           "end_member_required",
           "owner_command_required",
@@ -12819,6 +14037,23 @@
             "type": "array",
             "title": "Rows"
           },
+          "shown_rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Shown Rows"
+          },
           "truncated": {
             "type": "boolean",
             "title": "Truncated"
@@ -12848,6 +14083,20 @@
             "type": "array",
             "title": "Row Citation Ids"
           },
+          "figure_aliases": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Figure Aliases"
+          },
           "explore_url": {
             "type": "string",
             "title": "Explore Url"
@@ -12871,9 +14120,11 @@
           "types",
           "columns",
           "rows",
+          "shown_rows",
           "truncated",
           "citation_id",
           "row_citation_ids",
+          "figure_aliases",
           "explore_url",
           "citation_viewer_url"
         ],
@@ -12917,6 +14168,17 @@
             "type": "string",
             "format": "uuid",
             "title": "Attribute Value Id"
+          },
+          "parent_doc_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Doc Id"
           },
           "citation_id": {
             "anyOf": [
@@ -13078,7 +14340,7 @@
           "answer_instructions": {
             "type": "string",
             "title": "Answer Instructions",
-            "default": "Read entity_metrics before the passage list in chunks. Each entity_metrics entry is evidence from the document named in its Source File, with its own citation; that document need not also appear in chunks. When asked about a particular report, check Source File on ALL returned entity_metrics before saying the report or its figure was not found. Answer company figures using the canonical (Is Primary: True) entity_metrics value and cite its source. Is Primary: True identifies the current canonical selection even when extraction coverage is incomplete; no listing call is needed to verify it. Other entity_metrics may contain competing values. If the user names another source, search_content for that company, attribute, period and source. Compare the returned extracted values and citations. If a named report is missing, retry with its specific title; a bounded search does not establish that the report is absent. Each extracted value's attribute_value_id identifies that specific candidate; a passage without an extracted value ID cannot be selected. Actual and projected figures and different periods are separate. A value with a Canonical Choice was chosen by a person: when you give it, say who chose it, when, and the reason in their note.\n\n---\n## CITATION REQUIREMENTS\n\nYou MUST cite sources aggressively using clickable markdown links.\n\n**Citation format:** `[[Source Name]](url#what+this+is+evidence+for)`\n\nAll URLs point to `/citation-viewer/{citation_id}` routes that display the exact source content with highlighting.\n\n**RULES:**\n1. **EVERY numerical value** (revenue, income, percentages, etc.) MUST have a citation\n2. **Tables:** Include a citation for EACH row, either in a dedicated 'Source' column or after each value\n3. **Comparisons:** When comparing values, cite the source for EACH value being compared\n4. **Summaries:** Even summary statements should cite the underlying source\n5. **Excel cells:** When citing data from spreadsheets, each cell has its own citation link for precise verification\n6. **Say what each link cites:** end the url with `#` and name what that citation is evidence for in at most 4 words plus its time period: the thing asked about, never the answer itself. Write '2025 EBITDA', not '$47.0M'; 'top 10 customer share', not '34%'; 'memo preparation date', not '2026-05-13'. ALWAYS add the time period the value is for, whenever it is for one: a year, quarter or month, as the source labels it ('2025', 'Q3 2024', 'FY2023'), and never count it against the word limit. A source usually prints the same metric for several periods, and words without the period cannot say which one you mean. Keep any case or scenario as well: '2025 downside EBIT', not 'Downside case EBIT'. Give each claim its own citation, even when two claims cite the same source. Join the words with `+`.\n7. **Cite the source that holds it:** each link is the URL of the source block whose own text holds that value or claim. Never reuse one source's link for another source's content: a structured query result holds only its rows, so a figure a document (a PDF, memo or one-pager) reports cites that document's URL.\n8. **Periods as stated:** label a figure with the period its source states. A value for the quarter ending 2025-12-31 is Q4 2025, not FY2025; never infer a fiscal year from a period-end date.\n\n**Example of proper citation density:**\n> Apple's revenue was $416B [[AAPL 10-K 2025]](url#Apple+2025+revenue), while Microsoft's was $282B [[MSFT 10-K 2025]](url#Microsoft+2025+revenue). Apple's net income margin of 27% [[AAPL 10-K 2025]](url#Apple+net+margin) exceeded Microsoft's 36% [[MSFT 10-K 2025]](url#Microsoft+net+margin).\n\n---\n\nUse citation_viewer_url for passage citations. For spreadsheet cells, use citation_viewer_url_template with each cell's citation_id; metadata.excel.cells contains the cell values and labels. Link each matched entity's profile_url at the top of your answer. When you write values from these results into spreadsheet cells, add a comment to every cell holding a sourced value and put that value's citation URL in it: citation_viewer_url_template with the cell's citation_id, or the passage's citation_viewer_url. Put the URL first, alone on the comment's first line and ending in its # fragment as rule 6 says, then the source's name and location on the next line (FY2024 10-K, p.17); any other note follows after. A formula over sourced cells (a margin, a growth rate, a total) needs a comment too, giving that pair of lines for each input it uses. In Excel this is a threaded comment, not a note; write a note only where the workbook cannot hold comments. Use only returned URLs, and give each value the URL that cites that value; a value with no citation URL is not written as a sourced figure. When entity_answer is present, it answers a question about a tracked type as a whole (the highest, how many, per state) from currently extracted values: lead with its rows, say what was computed in its own words, and note when it is truncated. When still_being_read is true, say that its figures cover only entities read so far and may change as reading continues. False does not establish complete extraction. Cite a value one entity holds with its own cell citation; cite a count, total, average or group row with the citation of the row (or the whole result), which opens the query and its rows in Explore. Its values give the extracted value behind a cell; passages remain the evidence for anything it does not compute. "
+            "default": "Read entity_metrics before the passage list in chunks. Each entity_metrics entry is evidence from the document named in its Source File, with its own citation; that document need not also appear in chunks. When asked about a particular report, check Source File on ALL returned entity_metrics before saying the report or its figure was not found. Answer company figures using the canonical (Is Primary: True) entity_metrics value and cite its source. Is Primary: True identifies the current canonical selection even when extraction coverage is incomplete; no listing call is needed to verify it. Other entity_metrics may contain competing values. If the user names another source, search_content for that company, attribute, period and source. Compare the returned extracted values and citations. If a named report is missing, retry with its specific title; a bounded search does not establish that the report is absent. Each extracted value's attribute_value_id identifies that specific candidate; a passage without an extracted value ID cannot be selected. Actual and projected figures and different periods are separate. A value with a Canonical Choice was chosen by a person: when you give it, say who chose it, when, and the reason in their note.\n\n---\n## CITATION REQUIREMENTS\n\nYou MUST cite sources aggressively using clickable markdown links.\n\n**Citation format:** put the link on the figure itself: `[$416B](url#what+this+is+evidence+for)`. For a claim with no figure, link the few words that state it. Never make the source's name the link text, and never add a separate link after the figure.\n\nAll URLs point to `/citation-viewer/{citation_id}` routes that display the exact source content with highlighting.\n\n**RULES:**\n1. **EVERY numerical value** (revenue, income, percentages, etc.) MUST have a citation\n2. **Tables:** Include a citation for EACH row, either in a dedicated 'Source' column or after each value\n3. **Comparisons:** When comparing values, cite the source for EACH value being compared\n4. **Summaries:** Even summary statements should cite the underlying source\n5. **Excel cells:** When citing data from spreadsheets, each cell has its own citation link for precise verification\n6. **Say what each link cites:** end the url with `#` and name what that citation is evidence for in at most 4 words plus its time period: the thing asked about, never the answer itself. Write '2025 EBITDA', not '$47.0M'; 'top 10 customer share', not '34%'; 'memo preparation date', not '2026-05-13'. ALWAYS add the time period the value is for, whenever it is for one: a year, quarter or month, as the source labels it ('2025', 'Q3 2024', 'FY2023'), and never count it against the word limit. A source usually prints the same metric for several periods, and words without the period cannot say which one you mean. Keep any case or scenario as well: '2025 downside EBIT', not 'Downside case EBIT'. Give each claim its own citation, even when two claims cite the same source. Join the words with `+`.\n7. **Cite the source that holds it:** each link is the URL of the source block whose own text holds that value or claim. Never reuse one source's link for another source's content: a structured query result holds only its rows, so a figure a document (a PDF, memo or one-pager) reports cites that document's URL.\n8. **Periods as stated:** label a figure with the period its source states. A value for the quarter ending 2025-12-31 is Q4 2025, not FY2025; never infer a fiscal year from a period-end date.\n\n**Example of proper citation density:**\n> Apple's revenue was [$416B](url#Apple+2025+revenue), while Microsoft's was [$282B](url#Microsoft+2025+revenue). Apple's net income margin of [27%](url#Apple+net+margin) trailed Microsoft's [36%](url#Microsoft+net+margin).\n\n---\n\nUse citation_viewer_url for passage citations. For spreadsheet cells, use citation_viewer_url_template with each cell's citation_id; metadata.excel.cells contains the cell values and labels. Link each matched entity's profile_url at the top of your answer. When you write values from these results into spreadsheet cells, add a comment to every cell holding a sourced value and put that value's citation URL in it: citation_viewer_url_template with the cell's citation_id, or the passage's citation_viewer_url. Put the URL first, alone on the comment's first line and ending in its # fragment as rule 6 says, then the source's name and location on the next line (FY2024 10-K, p.17); any other note follows after. A formula over sourced cells (a margin, a growth rate, a total) needs a comment too, giving that pair of lines for each input it uses. In Excel this is a threaded comment, not a note; write a note only where the workbook cannot hold comments. Use only returned URLs, and give each value the URL that cites that value; a value with no citation URL is not written as a sourced figure. When entity_answer is present, it answers a question about a tracked type as a whole (the highest, how many, per state) from currently extracted values: lead with its rows, say what was computed in its own words, and note when it is truncated. When still_being_read is true, say that its figures cover only entities read so far and may change as reading continues. False does not establish complete extraction. Cite a value one entity holds with its own cell citation; cite a count, total or average with its row's citation (or the whole result's) followed by `?figure=` and its column's figure alias, which opens the query in Explore at that figure. Its values give the extracted value behind a cell; passages remain the evidence for anything it does not compute. "
           },
           "sources_held_for_approval": {
             "items": {

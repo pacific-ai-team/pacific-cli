@@ -1,4 +1,4 @@
-"""Access policies over ``/public/v1/policy``: write, read, list, and attach to principals.
+"""Access policies over ``/public/v1/policy``: write, read, list, and attach to principals or the organization.
 
 Reads need ``tools:read``; writes need ``tools:write``, a person (not an agent
 key) who administers the organization, and the organization's Policy API
@@ -8,7 +8,7 @@ without writing.
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from http import HTTPMethod
 from pathlib import Path
 from urllib.parse import quote
@@ -21,22 +21,29 @@ from pacific_cli.auth.client import PacificCliApiClient, PacificCliQueryParams
 from pacific_cli.auth.types import PacificCliApiError, PacificCliError
 from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_API_OFF_HINT,
+    PACIFIC_CLI_POLICY_ATTACH_KIND_HINT,
     PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT,
+    PACIFIC_CLI_POLICY_BACKSTOPS_PATH,
     PACIFIC_CLI_POLICY_CALLS_PATH,
+    PACIFIC_CLI_POLICY_DENY_ATTACH_HINT,
     PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT,
     PACIFIC_CLI_POLICY_MCP_TOS_HINT,
     PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED,
     PACIFIC_CLI_POLICY_ME_PATH,
+    PACIFIC_CLI_POLICY_NOT_FOUND,
+    PACIFIC_CLI_POLICY_ORGANIZATION,
+    PACIFIC_CLI_POLICY_OTHER_KIND_HINT,
     PACIFIC_CLI_POLICY_PAGE_SIZE,
     PACIFIC_CLI_POLICY_PATH,
     PACIFIC_CLI_POLICY_PRINCIPALS_PATH,
     PACIFIC_CLI_POLICY_SIMULATE_PATH,
     PACIFIC_CLI_POLICY_VERSION_CONFLICT,
+    PACIFIC_CLI_POLICY_WRONG_TARGET_KIND,
     PACIFIC_CLI_POLICY_YAML_SUFFIXES,
 )
 from pacific_cli.policy.types import (
     PacificCliAccessKind,
-    PacificCliAttachment,
+    PacificCliAttached,
     PacificCliAttachmentList,
     PacificCliCallQuery,
     PacificCliDeleted,
@@ -45,6 +52,7 @@ from pacific_cli.policy.types import (
     PacificCliEffectiveAccess,
     PacificCliEnforcement,
     PacificCliPolicyErrorBody,
+    PacificCliPolicyIssue,
     PacificCliPolicyKind,
     PacificCliPolicyMe,
     PacificCliPolicyName,
@@ -54,12 +62,24 @@ from pacific_cli.policy.types import (
     PacificCliPrincipalId,
     PacificCliPrincipalKind,
     PacificCliPrincipalPage,
+    PacificCliPrincipalRef,
     PacificCliSimulateMode,
     PacificCliSimulateRequest,
     PacificCliSimulation,
 )
 
 _JSON = TypeAdapter(JsonValue)
+
+
+def issue_lines(label: str, issues: Sequence[PacificCliPolicyIssue]) -> list[str]:
+    """Each issue on its own line, with the server's suggestions under it."""
+    lines = []
+    for issue in issues:
+        lines.append(
+            f"  {label} at {issue.path or '/'}: {issue.message} [{issue.code}]"
+        )
+        lines.extend(f"    try: {suggestion}" for suggestion in issue.suggestions)
+    return lines
 
 
 class PacificCliPolicyService:
@@ -95,6 +115,7 @@ class PacificCliPolicyService:
             PacificCliPolicyObject,
             method=HTTPMethod.GET,
             path=self._object_path(kind, name=name),
+            hints=self._other_kind(kind),
         )
 
     @staticmethod
@@ -151,7 +172,7 @@ class PacificCliPolicyService:
                 HTTPMethod.PUT,
                 path=self._object_path(kind, name=name),
                 params=params,
-                json_body=document.model_dump(mode="json", exclude_none=True),
+                json_body=document.written().model_dump(mode="json", exclude_none=True),
             )
         except PacificCliApiError as exc:
             raise self._refusal(exc) from exc
@@ -164,6 +185,7 @@ class PacificCliPolicyService:
             PacificCliDeleted,
             method=HTTPMethod.DELETE,
             path=self._object_path(kind, name=name),
+            hints=self._other_kind(kind),
         )
 
     def principals(
@@ -195,8 +217,12 @@ class PacificCliPolicyService:
         person is not something to guess at.
         """
         match kind:
-            case PacificCliPrincipalKind.AGENT | PacificCliPrincipalKind.SERVICE:
-                # An agent's id is its agent_id and a service's is its name.
+            case (
+                PacificCliPrincipalKind.AGENT
+                | PacificCliPrincipalKind.SERVICE
+                | PacificCliPrincipalKind.PRINCIPAL_SET
+            ):
+                # An agent's id is its agent_id; a service's and a principal set's is its name.
                 return PacificCliPrincipalId(reference)
             case PacificCliPrincipalKind.USER | PacificCliPrincipalKind.GROUP:
                 pacific_id = self._uuid(reference)
@@ -233,28 +259,40 @@ class PacificCliPolicyService:
 
     def attach(
         self,
-        kind: PacificCliPrincipalKind,
-        *,
-        principal_id: PacificCliPrincipalId,
         policy: PacificCliPolicyName,
-    ) -> PacificCliAttachment:
+        *,
+        kind: PacificCliPolicyKind,
+        principal: PacificCliPrincipalRef | None,
+    ) -> PacificCliAttached:
+        """Attach ``policy`` to ``principal``, or to the whole organization when None."""
+        path, params, hints = self._attachment_route(
+            policy, kind=kind, principal=principal, attaching=True
+        )
         return self._call(
-            PacificCliAttachment,
+            PacificCliAttached,
             method=HTTPMethod.PUT,
-            path=self._attachment_path(kind, principal_id=principal_id, policy=policy),
+            path=path,
+            params=params,
+            hints=hints,
         )
 
     def detach(
         self,
-        kind: PacificCliPrincipalKind,
-        *,
-        principal_id: PacificCliPrincipalId,
         policy: PacificCliPolicyName,
+        *,
+        kind: PacificCliPolicyKind,
+        principal: PacificCliPrincipalRef | None,
     ) -> PacificCliDetached:
+        """Detach ``policy`` from ``principal``, or from the whole organization when None."""
+        path, params, hints = self._attachment_route(
+            policy, kind=kind, principal=principal, attaching=False
+        )
         return self._call(
             PacificCliDetached,
             method=HTTPMethod.DELETE,
-            path=self._attachment_path(kind, principal_id=principal_id, policy=policy),
+            path=path,
+            params=params,
+            hints=hints,
         )
 
     def simulate(
@@ -285,7 +323,8 @@ class PacificCliPolicyService:
             action=action,
             document_prns=list(document_prns) or None,
             limit=limit,
-            candidate_policies=list(candidates) or None,
+            candidate_policies=[candidate.written() for candidate in candidates]
+            or None,
         )
         try:
             response = self._client.request(
@@ -361,14 +400,18 @@ class PacificCliPolicyService:
         method: HTTPMethod,
         path: str,
         params: PacificCliQueryParams | None = None,
+        hints: Mapping[str, str] | None = None,
     ) -> ModelT:
+        """One parsed answer; ``hints`` adds a line to a refusal with that error code."""
         try:
             return self._client.parsed(model, method=method, path=path, params=params)
         except PacificCliApiError as exc:
-            raise self._refusal(exc) from exc
+            raise self._refusal(exc, hints=hints) from exc
 
     @staticmethod
-    def _refusal(exc: PacificCliApiError) -> PacificCliApiError:
+    def _refusal(
+        exc: PacificCliApiError, *, hints: Mapping[str, str] | None = None
+    ) -> PacificCliApiError:
         """The refusal in the policy API's own terms: its code, message and each issue."""
         try:
             body = PacificCliPolicyErrorBody.model_validate_json(exc.body)
@@ -381,14 +424,8 @@ class PacificCliPolicyService:
                 body=exc.body,
             )
         lines = [f"{exc.status_code} {body.error}: {body.message}"]
-        for label, issues in (("error", body.errors), ("warning", body.warnings)):
-            for issue in issues or []:
-                lines.append(
-                    f"  {label} at {issue.path or '/'}: {issue.message} [{issue.code}]"
-                )
-                lines.extend(
-                    f"    try: {suggestion}" for suggestion in issue.suggestions
-                )
+        lines += issue_lines("error", body.errors or [])
+        lines += issue_lines("warning", body.warnings or [])
         if body.references:
             lines.append(f"  still used by: {', '.join(body.references)}")
         if any(
@@ -396,6 +433,9 @@ class PacificCliPolicyService:
             for issue in body.errors or []
         ):
             lines.append(f"  {PACIFIC_CLI_POLICY_MCP_TOS_HINT}")
+        hint = (hints or {}).get(body.error)
+        if hint is not None:
+            lines.append(f"  {hint}")
         if body.error == PACIFIC_CLI_POLICY_VERSION_CONFLICT:
             lines.append(
                 f"  The latest version is {body.latest}. Set metadata.version to it, "
@@ -439,12 +479,44 @@ class PacificCliPolicyService:
         base = self._principal_path(kind, principal_id=principal_id)
         return f"{base}/{PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT}"
 
-    def _attachment_path(
+    @staticmethod
+    def _other_kind(kind: PacificCliPolicyKind) -> dict[str, str]:
+        """The hint on a name missing under ``kind``: it may be saved under another."""
+        return {
+            PACIFIC_CLI_POLICY_NOT_FOUND: f"No {kind.value} object has that name; "
+            f"{PACIFIC_CLI_POLICY_OTHER_KIND_HINT}"
+        }
+
+    def _attachment_route(
         self,
-        kind: PacificCliPrincipalKind,
-        *,
-        principal_id: PacificCliPrincipalId,
         policy: PacificCliPolicyName,
-    ) -> str:
-        base = self._attachments_path(kind, principal_id=principal_id)
-        return f"{base}/{quote(policy, safe='')}"
+        *,
+        kind: PacificCliPolicyKind,
+        principal: PacificCliPrincipalRef | None,
+        attaching: bool,
+    ) -> tuple[str, PacificCliQueryParams | None, dict[str, str]]:
+        """The path, query and refusal hints of an attach or detach.
+
+        A grant on a principal takes the principal's route; a deny, or any
+        policy on the organization, the backstop route with its kind. A hint
+        names --kind only where changing it would change the request.
+        """
+        name = quote(policy, safe="")
+        if principal is not None and kind is not PacificCliPolicyKind.DENY_POLICIES:
+            base = self._attachments_path(principal.kind, principal_id=principal.id)
+            hints = {
+                PACIFIC_CLI_POLICY_WRONG_TARGET_KIND: PACIFIC_CLI_POLICY_DENY_ATTACH_HINT
+            }
+            return f"{base}/{name}", None, hints
+        target = PACIFIC_CLI_POLICY_ORGANIZATION if principal is None else principal.prn
+        path = (
+            f"{PACIFIC_CLI_POLICY_BACKSTOPS_PATH}/{quote(target, safe='')}/"
+            f"{PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT}/{name}"
+        )
+        # A detach's not_found is as likely "not attached there" as another kind.
+        hints = (
+            {PACIFIC_CLI_POLICY_NOT_FOUND: PACIFIC_CLI_POLICY_ATTACH_KIND_HINT}
+            if attaching
+            else {}
+        )
+        return path, {"kind": kind.object_kind.value}, hints
