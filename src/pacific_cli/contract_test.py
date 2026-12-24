@@ -784,3 +784,38 @@ def test_a_union_passes_only_when_one_of_its_objects_matches(
 ) -> None:
     monkeypatch.setattr(sys.modules[__name__], "_schemas", lambda: _union_of(first))
     assert bool(_check_model(_Holder, "Holder", seen=set())) is broken
+
+
+def _envelope_of(first: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """A holder whose leaf names a oneOf envelope, one member of it an anyOf union holding the first given."""
+    return {
+        "Holder": {
+            "properties": {"leaf": {"$ref": f"{REF_PREFIX}Envelope"}},
+            "required": ["leaf"],
+        },
+        "Envelope": {
+            "oneOf": [{"$ref": f"{REF_PREFIX}Second"}, {"$ref": f"{REF_PREFIX}Nested"}]
+        },
+        "Nested": {
+            "anyOf": [{"$ref": f"{REF_PREFIX}Second"}, {"$ref": f"{REF_PREFIX}First"}]
+        },
+        "First": first,
+        "Second": {"properties": {"b": {"type": "string"}}, "required": ["b"]},
+    }
+
+
+@pytest.mark.parametrize(
+    ("first", "broken"),
+    [
+        ({"properties": {"a": {"type": "string"}}, "required": ["a"]}, False),
+        ({"properties": {"c": {"type": "string"}}, "required": ["c"]}, True),
+    ],
+    ids=["nested-member-matches", "no-member-matches"],
+)
+def test_a_named_envelope_is_read_as_its_members_through_nested_unions(
+    monkeypatch: pytest.MonkeyPatch, first: dict[str, JsonValue], broken: bool
+) -> None:
+    monkeypatch.setattr(sys.modules[__name__], "_schemas", lambda: _envelope_of(first))
+
+    assert _objects(["Envelope"]) == ["Second", "Second", "First"]
+    assert bool(_check_model(_Holder, "Holder", seen=set())) is broken
