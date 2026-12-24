@@ -367,8 +367,8 @@ def policy_apply(
     "candidates",
     multiple=True,
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    help="An unsaved PermissionPolicy file (JSON, or YAML by suffix) judged with "
-    "the active policies (repeatable)",
+    help="An unsaved GrantPolicy or DenyPolicy file (JSON, or YAML by suffix) "
+    "judged with the active policies (repeatable)",
 )
 @click.option(
     "--document",

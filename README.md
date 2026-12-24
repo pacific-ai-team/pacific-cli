@@ -153,7 +153,7 @@ pacific activity --user-id alice@acme.com --since 2026-11-25T10:00:00Z
 `simulate` judges documents for a person without writing anything: a sample of
 what you can read (or the ones named with `--document PRN`), each allowed or
 denied under the active policies and, with `--candidate`, under those plus
-PermissionPolicy files you have not applied yet, with the statements that
+GrantPolicy or DenyPolicy files you have not applied yet, with the statements that
 decided it. `--action` picks the action judged (`document:Search` by default).
 It needs an organization administrator and `tools:read`, and refuses agent keys.
 Documents are shown by PRN: the documents list does not carry one, so the CLI

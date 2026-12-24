@@ -360,7 +360,8 @@ class PacificCliSimulateRequest(BaseModel):
     )
     limit: int | None = Field(None, ge=1, description="How many to sample")
     candidate_policies: list[PacificCliPolicyObject] | None = Field(
-        None, description="Unsaved PermissionPolicy objects judged with the active ones"
+        None,
+        description="Unsaved GrantPolicy or DenyPolicy objects judged with the active ones",
     )
 
 
