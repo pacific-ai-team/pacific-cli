@@ -109,6 +109,7 @@ from pacific_cli.monitors.types import (
 )
 from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED,
+    PACIFIC_CLI_POLICY_NOT_FOUND,
     PACIFIC_CLI_POLICY_PAGE_SIZE,
     PACIFIC_CLI_POLICY_VERSION_CONFLICT,
 )
@@ -415,6 +416,7 @@ MEMBERS: list[tuple[str, str]] = [
     (PACIFIC_CLI_VALIDATION_FAILED, "PolicyErrorCode"),
     (PACIFIC_CLI_SECRET_STORE_UNAVAILABLE, "PolicyErrorCode"),
     (PACIFIC_CLI_POLICY_VERSION_CONFLICT, "PolicyErrorCode"),
+    (PACIFIC_CLI_POLICY_NOT_FOUND, "PolicyErrorCode"),
     (PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED, "PolicyValidationCode"),
 ]
 

@@ -169,6 +169,18 @@ OLD_KIND_REFUSAL = (
 )
 
 
+def _stale(latest: int | None) -> httpx.Response:
+    """The server's refusal of a write whose metadata.version is not the latest."""
+    return httpx.Response(
+        409,
+        json={
+            "error": "version_conflict",
+            "message": "Someone wrote a newer version",
+            "latest": latest,
+        },
+    )
+
+
 class FakePolicyApi:
     """The policy routes as the server shapes them: a version per object, the stale-version refusal, principals and attachments."""
 
@@ -258,6 +270,8 @@ class FakePolicyApi:
             self.writes.append(request)
             sent = json.loads(request.content)
             latest = self.saved[key]["metadata"]["version"] if key in self.saved else 0
+            if sent["metadata"].get("version") != (latest or None):
+                return _stale(latest or None)
             self.saved[key] = {
                 **sent,
                 "metadata": {**sent["metadata"], "version": latest + 1},
@@ -298,14 +312,7 @@ class FakePolicyApi:
             )
         latest = self.versions.get(name)
         if sent["metadata"].get("version") != latest:
-            return httpx.Response(
-                409,
-                json={
-                    "error": "version_conflict",
-                    "message": "Someone wrote a newer version",
-                    "latest": latest,
-                },
-            )
+            return _stale(latest)
         if (
             sent["kind"] == "Agent"
             and latest is None
@@ -642,6 +649,10 @@ def test_overwrite_writes_a_grant_policy_on_top_of_its_latest_version(
         grant, activate=True, dry_run=False, overwrite=False, accepts_mcp_tos=False
     )
 
+    with pytest.raises(PacificCliApiError, match="409 version_conflict"):
+        policies.apply(
+            grant, activate=True, dry_run=False, overwrite=False, accepts_mcp_tos=False
+        )
     policies.apply(
         grant, activate=False, dry_run=False, overwrite=True, accepts_mcp_tos=False
     )
@@ -690,6 +701,44 @@ def test_writing_the_old_kind_shows_the_servers_refusal_as_it_is(
         "422 validation_failed: The object is invalid\n"
         f"  error at /kind: {OLD_KIND_REFUSAL} [value_not_allowed]"
     )
+
+
+def test_a_name_missing_under_one_kind_says_how_to_look_under_another(
+    policies: PacificCliPolicyService,
+) -> None:
+    for call in (policies.object, policies.delete):
+        with pytest.raises(PacificCliApiError) as missing:
+            call(
+                PacificCliPolicyKind.GRANT_POLICIES,
+                name=PacificCliPolicyName("board-readers"),
+            )
+
+        assert missing.value.status_code == 404
+        assert "No grant-policies object has that name" in missing.value.message
+        assert "--kind permission-policies" in missing.value.message
+
+
+def test_a_status_read_back_from_the_server_is_not_sent_on_write_or_simulate(
+    policies: PacificCliPolicyService, api: FakePolicyApi
+) -> None:
+    read = PacificCliPolicyObject.model_validate(
+        {**PRINCIPAL_SET, "status": {"unresolved_entries": ["prn:user:gone"]}}
+    )
+
+    policies.apply(
+        read, activate=True, dry_run=False, overwrite=False, accepts_mcp_tos=False
+    )
+
+    policies.simulate(
+        as_user=None,
+        action=PacificCliDocumentAction.SEARCH,
+        candidates=[read],
+        document_prns=(),
+        limit=None,
+    )
+
+    assert "status" not in json.loads(api.writes[0].content)
+    assert api.simulations[0]["candidate_policies"] == [PRINCIPAL_SET]
 
 
 def test_the_old_kind_is_still_read(

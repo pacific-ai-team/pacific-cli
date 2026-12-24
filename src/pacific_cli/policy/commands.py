@@ -49,6 +49,8 @@ _PRINCIPAL_KIND = click.argument(
     type=click.Choice([kind.value for kind in PacificCliPrincipalKind]),
 )
 _PRINCIPAL = click.argument("principal", metavar="ID_OR_EMAIL_OR_NAME")
+#: The active column: a kind without a kill switch shows "-".
+_ACTIVE: dict[bool | None, str] = {True: "yes", False: "no"}
 
 
 def _print_coverage(scope: PacificCliEnforcementScope | None) -> None:
@@ -245,9 +247,7 @@ def policy_ls(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None:
         table.add_row(
             item.metadata.name,
             str(item.metadata.version),
-            "-"
-            if item.status is None or item.status.active is None
-            else ("yes" if item.status.active else "no"),
+            _ACTIVE.get(None if item.status is None else item.status.active, "-"),
             item.metadata.description or "",
         )
     Console().print(table)

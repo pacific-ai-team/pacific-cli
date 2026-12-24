@@ -148,8 +148,12 @@ class PacificCliPolicyObject(BaseModel):
     kind: PacificCliPolicyObjectKind = Field(..., description="The object's kind")
     metadata: PacificCliPolicyMetadata = Field(..., description="Name and version")
     status: PacificCliPolicyStatus | None = Field(
-        None, description="Server-kept; ignored on write"
+        None, description="Server-kept; never sent on write"
     )
+
+    def written(self) -> PacificCliPolicyObject:
+        """The object as a write or a simulation sends it: without the server-kept status."""
+        return self.model_copy(update={"status": None})
 
 
 class PacificCliPolicyPage(BaseModel):

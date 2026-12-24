@@ -27,6 +27,8 @@ from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_MCP_TOS_HINT,
     PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED,
     PACIFIC_CLI_POLICY_ME_PATH,
+    PACIFIC_CLI_POLICY_NOT_FOUND,
+    PACIFIC_CLI_POLICY_OTHER_KIND_HINT,
     PACIFIC_CLI_POLICY_PAGE_SIZE,
     PACIFIC_CLI_POLICY_PATH,
     PACIFIC_CLI_POLICY_PRINCIPALS_PATH,
@@ -95,6 +97,7 @@ class PacificCliPolicyService:
             PacificCliPolicyObject,
             method=HTTPMethod.GET,
             path=self._object_path(kind, name=name),
+            kind=kind,
         )
 
     @staticmethod
@@ -151,7 +154,7 @@ class PacificCliPolicyService:
                 HTTPMethod.PUT,
                 path=self._object_path(kind, name=name),
                 params=params,
-                json_body=document.model_dump(mode="json", exclude_none=True),
+                json_body=document.written().model_dump(mode="json", exclude_none=True),
             )
         except PacificCliApiError as exc:
             raise self._refusal(exc) from exc
@@ -164,6 +167,7 @@ class PacificCliPolicyService:
             PacificCliDeleted,
             method=HTTPMethod.DELETE,
             path=self._object_path(kind, name=name),
+            kind=kind,
         )
 
     def principals(
@@ -289,7 +293,8 @@ class PacificCliPolicyService:
             action=action,
             document_prns=list(document_prns) or None,
             limit=limit,
-            candidate_policies=list(candidates) or None,
+            candidate_policies=[candidate.written() for candidate in candidates]
+            or None,
         )
         try:
             response = self._client.request(
@@ -365,14 +370,18 @@ class PacificCliPolicyService:
         method: HTTPMethod,
         path: str,
         params: PacificCliQueryParams | None = None,
+        kind: PacificCliPolicyKind | None = None,
     ) -> ModelT:
+        """One parsed answer; ``kind`` is the kind a named object was looked up as."""
         try:
             return self._client.parsed(model, method=method, path=path, params=params)
         except PacificCliApiError as exc:
-            raise self._refusal(exc) from exc
+            raise self._refusal(exc, kind=kind) from exc
 
     @staticmethod
-    def _refusal(exc: PacificCliApiError) -> PacificCliApiError:
+    def _refusal(
+        exc: PacificCliApiError, *, kind: PacificCliPolicyKind | None = None
+    ) -> PacificCliApiError:
         """The refusal in the policy API's own terms: its code, message and each issue."""
         try:
             body = PacificCliPolicyErrorBody.model_validate_json(exc.body)
@@ -400,6 +409,11 @@ class PacificCliPolicyService:
             for issue in body.errors or []
         ):
             lines.append(f"  {PACIFIC_CLI_POLICY_MCP_TOS_HINT}")
+        if body.error == PACIFIC_CLI_POLICY_NOT_FOUND and kind is not None:
+            lines.append(
+                f"  No {kind.value} object has that name; "
+                f"{PACIFIC_CLI_POLICY_OTHER_KIND_HINT}"
+            )
         if body.error == PACIFIC_CLI_POLICY_VERSION_CONFLICT:
             lines.append(
                 f"  The latest version is {body.latest}. Set metadata.version to it, "

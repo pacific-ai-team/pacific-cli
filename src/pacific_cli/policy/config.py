@@ -17,6 +17,8 @@ PACIFIC_CLI_POLICY_PAGE_SIZE = 200
 
 #: The ``error`` of a write sent with a stale ``metadata.version``.
 PACIFIC_CLI_POLICY_VERSION_CONFLICT = "version_conflict"
+#: The error code of a name no object of the asked kind has.
+PACIFIC_CLI_POLICY_NOT_FOUND = "not_found"
 
 #: A policy file read as YAML; any other suffix is read as JSON.
 PACIFIC_CLI_POLICY_YAML_SUFFIXES = frozenset({".yaml", ".yml"})
@@ -29,6 +31,10 @@ PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED = "mcp_tos_not_accepted"
 PACIFIC_CLI_POLICY_MCP_TOS_HINT = (
     "Creating an agent accepts the Pacific MCP terms of service for you and on "
     "the agent's behalf. Read them, then pass --accept-mcp-terms."
+)
+PACIFIC_CLI_POLICY_OTHER_KIND_HINT = (
+    "pass --kind to look under another kind (a policy saved before grant and "
+    "deny policies is --kind permission-policies)."
 )
 PACIFIC_CLI_POLICY_API_OFF_HINT = (
     "If every policy command answers 404, the Policy API is off for your "
