@@ -14,7 +14,7 @@ from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_ORGANIZATION,
     PACIFIC_CLI_POLICY_PAGE_SIZE,
 )
-from pacific_cli.policy.service import PacificCliPolicyService
+from pacific_cli.policy.service import PacificCliPolicyService, issue_lines
 from pacific_cli.policy.types import (
     PACIFIC_CLI_POLICY_ATTACH_KINDS,
     PacificCliAccessKind,
@@ -681,6 +681,8 @@ def policy_attach(
         principal=_target(service, target_kind, principal),
     )
     click.echo(f"Attached {attached.policy} to {attached.target}")
+    for line in issue_lines("warning", attached.warnings):
+        click.echo(line)
     _print_coverage(attached.enforcement_scope)
 
 

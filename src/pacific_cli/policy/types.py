@@ -304,6 +304,14 @@ class PacificCliPolicyIssue(BaseModel):
     )
 
 
+class PacificCliAttached(PacificCliAttachment):
+    """``PolicyAttachedView``: an attachment just made, and what the server warns it puts in force."""
+
+    warnings: list[PacificCliPolicyIssue] = Field(
+        default_factory=list, description="Each warning"
+    )
+
+
 class PacificCliPolicyErrorBody(BaseModel):
     """``PolicyErrorBody``: every refusal the policy routes answer with."""
 

@@ -23,6 +23,13 @@ PACIFIC_CLI_POLICY_PAGE_SIZE = 200
 PACIFIC_CLI_POLICY_VERSION_CONFLICT = "version_conflict"
 #: The error code of a name no object of the asked kind has.
 PACIFIC_CLI_POLICY_NOT_FOUND = "not_found"
+#: The error code of a policy sent to a route its kind does not attach through.
+PACIFIC_CLI_POLICY_WRONG_TARGET_KIND = "wrong_target_kind"
+#: Added to an attach or detach refusal that a policy of another kind would explain.
+PACIFIC_CLI_POLICY_ATTACH_KIND_HINT = (
+    "if the policy is another kind, pass --kind (a deny policy is --kind "
+    "deny-policies, an old one --kind permission-policies)."
+)
 
 #: A policy file read as YAML; any other suffix is read as JSON.
 PACIFIC_CLI_POLICY_YAML_SUFFIXES = frozenset({".yaml", ".yml"})

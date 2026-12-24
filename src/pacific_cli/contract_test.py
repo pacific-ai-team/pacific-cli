@@ -112,11 +112,13 @@ from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_NOT_FOUND,
     PACIFIC_CLI_POLICY_PAGE_SIZE,
     PACIFIC_CLI_POLICY_VERSION_CONFLICT,
+    PACIFIC_CLI_POLICY_WRONG_TARGET_KIND,
 )
 from pacific_cli.policy.types import (
     PACIFIC_CLI_CALL_KINDS,
     PACIFIC_CLI_POLICY_ATTACH_KINDS,
     PacificCliAccessKind,
+    PacificCliAttached,
     PacificCliAttachment,
     PacificCliAttachmentList,
     PacificCliCallInternalTools,
@@ -247,9 +249,9 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
         "200",
         PacificCliAttachmentList,
     ),
-    ("put", ATTACHMENT, "200", PacificCliAttachment),
+    ("put", ATTACHMENT, "200", PacificCliAttached),
     ("delete", ATTACHMENT, "200", PacificCliDetached),
-    ("put", BACKSTOP, "200", PacificCliAttachment),
+    ("put", BACKSTOP, "200", PacificCliAttached),
     ("delete", BACKSTOP, "200", PacificCliDetached),
     ("get", EFFECTIVE_ACCESS, "200", PacificCliEffectiveAccess),
     ("get", EFFECTIVE_ACCESS, "404", PacificCliPolicyErrorBody),
@@ -421,6 +423,7 @@ MEMBERS: list[tuple[str, str]] = [
     (PACIFIC_CLI_SECRET_STORE_UNAVAILABLE, "PolicyErrorCode"),
     (PACIFIC_CLI_POLICY_VERSION_CONFLICT, "PolicyErrorCode"),
     (PACIFIC_CLI_POLICY_NOT_FOUND, "PolicyErrorCode"),
+    (PACIFIC_CLI_POLICY_WRONG_TARGET_KIND, "PolicyErrorCode"),
     *(
         (kind.object_kind.value, "PolicyAttachableKind")
         for kind in PACIFIC_CLI_POLICY_ATTACH_KINDS

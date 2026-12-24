@@ -18,6 +18,7 @@ from pacific_cli.auth.types import (
     PacificCliProfileSource,
     PacificCliResolvedProfile,
 )
+from pacific_cli.policy.config import PACIFIC_CLI_POLICY_ATTACH_KIND_HINT
 from pacific_cli.policy.service import PacificCliPolicyService
 from pacific_cli.policy.types import (
     PacificCliAccessKind,
@@ -200,6 +201,8 @@ class FakePolicyApi:
         self.saved: dict[tuple[str, str], dict[str, JsonValue]] = {}
         #: Each attach or detach: its method, path and ``kind`` query.
         self.attachments: list[tuple[str, str, str | None]] = []
+        #: The warnings an attach answers with.
+        self.attach_warnings: list[dict[str, JsonValue]] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if not self.policy_api_on:
@@ -283,6 +286,7 @@ class FakePolicyApi:
                 "enforcement_scope": COVERAGE,
                 "enforced": False,
                 "attached_at": "2026-11-25T00:00:00Z",
+                "warnings": list(self.attach_warnings),
             }
         return httpx.Response(200, json=answer)
 
@@ -965,7 +969,7 @@ def test_a_deny_policy_sent_as_a_grant_shows_the_servers_refusal(
 ) -> None:
     api.saved[("deny-policies", "block-exports")] = DENY
 
-    with pytest.raises(PacificCliApiError, match="422 wrong_target_kind"):
+    with pytest.raises(PacificCliApiError) as refused:
         policies.attach(
             PacificCliPolicyName("block-exports"),
             kind=PacificCliPolicyKind.GRANT_POLICIES,
@@ -974,6 +978,12 @@ def test_a_deny_policy_sent_as_a_grant_shows_the_servers_refusal(
                 id=PacificCliPrincipalId("deal-bot"),
             ),
         )
+
+    assert str(refused.value).splitlines() == [
+        "422 wrong_target_kind: block-exports is a deny policy; a grant attaches "
+        "to a user, group, agent identity, service or PrincipalSet",
+        f"  {PACIFIC_CLI_POLICY_ATTACH_KIND_HINT}",
+    ]
 
 
 def test_a_bare_404_says_the_policy_api_may_be_off(

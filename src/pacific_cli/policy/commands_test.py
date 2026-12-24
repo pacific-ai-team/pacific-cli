@@ -174,6 +174,27 @@ def test_a_deny_policy_attaches_to_a_person_through_the_backstop_route(
     ]
 
 
+def test_attach_prints_each_warning_the_server_sends(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    api.attach_warnings = [
+        {
+            "path": "/spec/statements/0",
+            "message": "A deny on everyone also stops the grant",
+            "code": "deny_beats_grant",
+            "suggestions": ["narrow the deny's principals"],
+        }
+    ]
+
+    result = _run(tmp_path, api, "attach", "block-exports", "organization")
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "  warning at /spec/statements/0: A deny on everyone also stops the grant "
+        "[deny_beats_grant]\n    try: narrow the deny's principals"
+    ) in result.output
+
+
 def test_a_grant_policy_attaches_to_the_whole_organization(
     tmp_path: Path, api: FakePolicyApi
 ) -> None:
