@@ -115,6 +115,7 @@ from pacific_cli.policy.config import (
 )
 from pacific_cli.policy.types import (
     PACIFIC_CLI_CALL_KINDS,
+    PACIFIC_CLI_POLICY_ATTACH_KINDS,
     PacificCliAccessKind,
     PacificCliAttachment,
     PacificCliAttachmentList,
@@ -160,6 +161,7 @@ REF_PREFIX = "#/components/schemas/"
 POLICY_OBJECT = "/public/v1/policy/{kind}/{name}"
 SIMULATE = "/public/v1/policy/simulate"
 ATTACHMENT = "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies/{policy_name}"
+BACKSTOP = "/public/v1/policy/backstops/{target}/policies/{policy_name}"
 EFFECTIVE_ACCESS = (
     "/public/v1/policy/principals/{principal_kind}/{principal_id}/effective-access"
 )
@@ -247,6 +249,8 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
     ),
     ("put", ATTACHMENT, "200", PacificCliAttachment),
     ("delete", ATTACHMENT, "200", PacificCliDetached),
+    ("put", BACKSTOP, "200", PacificCliAttachment),
+    ("delete", BACKSTOP, "200", PacificCliDetached),
     ("get", EFFECTIVE_ACCESS, "200", PacificCliEffectiveAccess),
     ("get", EFFECTIVE_ACCESS, "404", PacificCliPolicyErrorBody),
     ("get", CALLS, "200", PacificCliCallPage),
@@ -417,6 +421,10 @@ MEMBERS: list[tuple[str, str]] = [
     (PACIFIC_CLI_SECRET_STORE_UNAVAILABLE, "PolicyErrorCode"),
     (PACIFIC_CLI_POLICY_VERSION_CONFLICT, "PolicyErrorCode"),
     (PACIFIC_CLI_POLICY_NOT_FOUND, "PolicyErrorCode"),
+    *(
+        (kind.object_kind.value, "PolicyAttachableKind")
+        for kind in PACIFIC_CLI_POLICY_ATTACH_KINDS
+    ),
     (PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED, "PolicyValidationCode"),
 ]
 
@@ -669,6 +677,8 @@ def test_upload_sends_the_fields_the_ingest_routes_read() -> None:
             PACIFIC_CLI_CONNECTION_REQUESTS_PAGE_SIZE,
         ),
         ("put", POLICY_OBJECT, {"activate", "dry_run"}, None),
+        ("put", BACKSTOP, {"kind"}, None),
+        ("delete", BACKSTOP, {"kind"}, None),
         (
             "get",
             CALLS,

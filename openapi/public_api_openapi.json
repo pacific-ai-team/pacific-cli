@@ -2675,6 +2675,228 @@
         }
       }
     },
+    "/public/v1/policy/backstops/{target}/policies/{policy_name}": {
+      "put": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "policy_attach_backstop",
+        "security": [
+          {
+            "bearer": [
+              "tools:write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Target"
+            }
+          },
+          {
+            "name": "policy_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Policy Name"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PolicyAttachableKind",
+              "default": "PermissionPolicy"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyAttachedView"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Policy Attach Backstop"
+                }
+              }
+            }
+          },
+          "429": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "policy_detach_backstop",
+        "security": [
+          {
+            "bearer": [
+              "tools:write"
+            ]
+          }
+        ],
+        "parameters": [
+          {
+            "name": "target",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Target"
+            }
+          },
+          {
+            "name": "policy_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Policy Name"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PolicyAttachableKind",
+              "default": "PermissionPolicy"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyDetachResponse"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Policy Detach Backstop"
+                }
+              }
+            }
+          },
+          "429": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/public/v1/policy/calls": {
       "get": {
         "tags": [
@@ -9602,6 +9824,16 @@
           "request"
         ],
         "title": "PolicyApiCallRecord"
+      },
+      "PolicyAttachableKind": {
+        "type": "string",
+        "enum": [
+          "PermissionPolicy",
+          "GrantPolicy",
+          "DenyPolicy",
+          "ContentPolicy"
+        ],
+        "title": "PolicyAttachableKind"
       },
       "PolicyAttachedView": {
         "properties": {

@@ -34,6 +34,7 @@ from pacific_cli.policy.types import (
     PacificCliPolicyObject,
     PacificCliPrincipalId,
     PacificCliPrincipalKind,
+    PacificCliPrincipalRef,
 )
 
 BASE = "http://pacific.test"
@@ -197,6 +198,8 @@ class FakePolicyApi:
         self.refuses_permission_policy_writes = False
         #: Each saved object of a kind ``SAVED_KINDS`` names, by route and name.
         self.saved: dict[tuple[str, str], dict[str, JsonValue]] = {}
+        #: Each attach or detach: its method, path and ``kind`` query.
+        self.attachments: list[tuple[str, str, str | None]] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if not self.policy_api_on:
@@ -234,17 +237,23 @@ class FakePolicyApi:
             return EFFECTIVE_ACCESS[(kind, principal)]
         if path.startswith("/principals/"):
             _, _, kind, principal, _, policy = path.split("/")
-            return httpx.Response(
-                200,
-                json={
-                    "enforcement_scope": COVERAGE,
-                    "policy": f"prn:policy:{policy}",
-                    "target": f"prn:{kind.replace('_', '-')}:{principal}",
-                    "enforced": False,
-                    "target_kind": kind,
-                    "attached_at": "2026-11-25T00:00:00Z",
-                },
+            if ("deny-policies", policy) in self.saved:
+                return httpx.Response(
+                    422,
+                    json={
+                        "error": "wrong_target_kind",
+                        "message": f"{policy} is a deny policy; a grant attaches to "
+                        "a user, group, agent identity, service or PrincipalSet",
+                    },
+                )
+            return self._attached(
+                request,
+                policy=policy,
+                target=f"prn:{kind.replace('_', '-')}:{principal}",
             )
+        if path.startswith("/backstops/"):
+            _, _, target, _, policy = path.split("/")
+            return self._attached(request, policy=policy, target=target)
         segment, _, name = path.removeprefix("/").partition("/")
         if segment in SAVED_KINDS:
             return self._saved_kind(request, segment=segment, name=name)
@@ -257,6 +266,25 @@ class FakePolicyApi:
         if request.method == "PUT":
             return self._put(request, name=name)
         return httpx.Response(405)
+
+    def _attached(
+        self, request: httpx.Request, *, policy: str, target: str
+    ) -> httpx.Response:
+        """An attach's view, or a detach's answer; each is recorded."""
+        self.attachments.append(
+            (request.method, request.url.path, request.url.params.get("kind"))
+        )
+        answer: dict[str, JsonValue] = {
+            "policy": f"prn:policy:{policy}",
+            "target": target,
+        }
+        if request.method == "PUT":
+            answer |= {
+                "enforcement_scope": COVERAGE,
+                "enforced": False,
+                "attached_at": "2026-11-25T00:00:00Z",
+            }
+        return httpx.Response(200, json=answer)
 
     def _saved_kind(
         self, request: httpx.Request, *, segment: str, name: str
@@ -763,9 +791,11 @@ def test_a_principal_set_is_named_by_its_name(
     )
 
     attached = policies.attach(
-        PacificCliPrincipalKind.PRINCIPAL_SET,
-        principal_id=principal,
-        policy=PacificCliPolicyName("sales-crm"),
+        PacificCliPolicyName("sales-crm"),
+        kind=PacificCliPolicyKind.GRANT_POLICIES,
+        principal=PacificCliPrincipalRef(
+            kind=PacificCliPrincipalKind.PRINCIPAL_SET, id=principal
+        ),
     )
 
     assert principal == "sales-team"
@@ -816,14 +846,134 @@ def test_an_agent_is_named_by_its_agent_id(policies: PacificCliPolicyService) ->
 
 def test_attach_targets_the_principal(policies: PacificCliPolicyService) -> None:
     attached = policies.attach(
-        PacificCliPrincipalKind.USER,
-        principal_id=PacificCliPrincipalId(str(ALICE["id"])),
-        policy=PacificCliPolicyName("board-readers"),
+        PacificCliPolicyName("board-readers"),
+        kind=PacificCliPolicyKind.GRANT_POLICIES,
+        principal=PacificCliPrincipalRef(
+            kind=PacificCliPrincipalKind.USER,
+            id=PacificCliPrincipalId(str(ALICE["id"])),
+        ),
     )
 
     assert attached.policy == "prn:policy:board-readers"
     assert attached.target == ALICE["prn"]
     assert not attached.enforcement_scope.document_statements_enforced
+
+
+#: Each principal kind, the id the routes take, and its PRN on the backstop route.
+PRINCIPALS = [
+    (PacificCliPrincipalKind.USER, str(ALICE["id"]), ALICE["prn"]),
+    (PacificCliPrincipalKind.GROUP, "g-1", "prn:group:g-1"),
+    (PacificCliPrincipalKind.AGENT, "deal-bot", "prn:agent:deal-bot"),
+    (PacificCliPrincipalKind.SERVICE, "billing", "prn:service:billing"),
+    (
+        PacificCliPrincipalKind.PRINCIPAL_SET,
+        "sales-team",
+        "prn:principal-set:sales-team",
+    ),
+]
+
+
+@pytest.mark.parametrize(("kind", "ident", "prn"), PRINCIPALS)
+@pytest.mark.parametrize("detach", [False, True])
+def test_a_deny_policy_takes_the_backstop_route_for_each_principal(
+    policies: PacificCliPolicyService,
+    api: FakePolicyApi,
+    kind: PacificCliPrincipalKind,
+    ident: str,
+    prn: str,
+    detach: bool,
+) -> None:
+    call = policies.detach if detach else policies.attach
+    principal = PacificCliPrincipalRef(kind=kind, id=PacificCliPrincipalId(ident))
+
+    done = call(
+        PacificCliPolicyName("block-exports"),
+        kind=PacificCliPolicyKind.DENY_POLICIES,
+        principal=principal,
+    )
+
+    assert done.target == prn
+    assert api.attachments == [
+        (
+            "DELETE" if detach else "PUT",
+            f"/public/v1/policy/backstops/{prn}/policies/block-exports",
+            "DenyPolicy",
+        )
+    ]
+
+
+@pytest.mark.parametrize(("kind", "ident", "prn"), PRINCIPALS)
+@pytest.mark.parametrize("detach", [False, True])
+def test_a_grant_policy_takes_the_principals_route(
+    policies: PacificCliPolicyService,
+    api: FakePolicyApi,
+    kind: PacificCliPrincipalKind,
+    ident: str,
+    prn: str,
+    detach: bool,
+) -> None:
+    call = policies.detach if detach else policies.attach
+
+    done = call(
+        PacificCliPolicyName("board-readers"),
+        kind=PacificCliPolicyKind.GRANT_POLICIES,
+        principal=PacificCliPrincipalRef(kind=kind, id=PacificCliPrincipalId(ident)),
+    )
+
+    assert done.target == prn
+    assert api.attachments == [
+        (
+            "DELETE" if detach else "PUT",
+            f"/public/v1/policy/principals/{kind.value}/{ident}/policies/board-readers",
+            None,
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("kind", "sent"),
+    [
+        (PacificCliPolicyKind.GRANT_POLICIES, "GrantPolicy"),
+        (PacificCliPolicyKind.DENY_POLICIES, "DenyPolicy"),
+        (PacificCliPolicyKind.PERMISSION_POLICIES, "PermissionPolicy"),
+    ],
+)
+@pytest.mark.parametrize("detach", [False, True])
+def test_the_organization_takes_the_backstop_route_with_the_policys_kind(
+    policies: PacificCliPolicyService,
+    api: FakePolicyApi,
+    kind: PacificCliPolicyKind,
+    sent: str,
+    detach: bool,
+) -> None:
+    call = policies.detach if detach else policies.attach
+
+    done = call(PacificCliPolicyName("default-access"), kind=kind, principal=None)
+
+    assert done.target == "organization"
+    assert api.attachments == [
+        (
+            "DELETE" if detach else "PUT",
+            "/public/v1/policy/backstops/organization/policies/default-access",
+            sent,
+        )
+    ]
+
+
+def test_a_deny_policy_sent_as_a_grant_shows_the_servers_refusal(
+    policies: PacificCliPolicyService, api: FakePolicyApi
+) -> None:
+    api.saved[("deny-policies", "block-exports")] = DENY
+
+    with pytest.raises(PacificCliApiError, match="422 wrong_target_kind"):
+        policies.attach(
+            PacificCliPolicyName("block-exports"),
+            kind=PacificCliPolicyKind.GRANT_POLICIES,
+            principal=PacificCliPrincipalRef(
+                kind=PacificCliPrincipalKind.AGENT,
+                id=PacificCliPrincipalId("deal-bot"),
+            ),
+        )
 
 
 def test_a_bare_404_says_the_policy_api_may_be_off(

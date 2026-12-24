@@ -35,6 +35,11 @@ class PacificCliPolicyKind(StrEnum):
     CONTENT_POLICIES = "content-policies"
     DETECTORS = "detectors"
 
+    @property
+    def object_kind(self) -> PacificCliPolicyObjectKind:
+        """The ``kind`` objects under this segment are written with."""
+        return next(kind for kind in PacificCliPolicyObjectKind if kind.route is self)
+
 
 class PacificCliPolicyObjectKind(StrEnum):
     """``PolicyObjectKind``: an object's ``kind`` as a document writes it; the server reads it in any case."""
@@ -79,6 +84,14 @@ class PacificCliPolicyObjectKind(StrEnum):
                 return PacificCliPolicyKind.DETECTORS
 
 
+#: The kinds ``attach`` and ``detach`` take.
+PACIFIC_CLI_POLICY_ATTACH_KINDS = (
+    PacificCliPolicyKind.GRANT_POLICIES,
+    PacificCliPolicyKind.DENY_POLICIES,
+    PacificCliPolicyKind.PERMISSION_POLICIES,
+)
+
+
 class PacificCliPrincipalKind(StrEnum):
     """``PolicyPrincipalKind``: what a policy can be attached to."""
 
@@ -87,6 +100,20 @@ class PacificCliPrincipalKind(StrEnum):
     AGENT = "agent"
     SERVICE = "service"
     PRINCIPAL_SET = "principal_set"
+
+
+class PacificCliPrincipalRef(BaseModel):
+    """A principal as ``attach`` and ``detach`` name it: its kind and the id the routes take."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: PacificCliPrincipalKind = Field(..., description="The principal's kind")
+    id: PacificCliPrincipalId = Field(..., description="The id the routes take")
+
+    @property
+    def prn(self) -> str:
+        """``prn:<kind>:<id>``, as the backstop route takes a principal."""
+        return f"prn:{self.kind.value.replace('_', '-')}:{self.id}"
 
 
 class PacificCliPrincipalKindPlural(StrEnum):

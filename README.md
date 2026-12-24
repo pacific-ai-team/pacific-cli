@@ -134,8 +134,12 @@ pacific principals user --query alice
 pacific policy attach sales-crm user alice@acme.com
 pacific policy attach sales-crm group "Investment Committee"
 pacific policy attach sales-crm principal_set sales-team
+pacific policy attach default-access organization        # a grant for everyone in the organization
+pacific policy attach block-exports user bob@acme.com --kind deny-policies
+pacific policy attach block-exports organization --kind deny-policies
 pacific policy attached user alice@acme.com
 pacific policy detach sales-crm user alice@acme.com
+pacific policy detach block-exports organization --kind deny-policies
 pacific policy me
 pacific policy enforcement                             # whether your organization enforces tool calls and documents now
 pacific policy simulate --as alice@acme.com                          # what she can search now
@@ -178,7 +182,10 @@ spec:
       resources: [prn:tool:salesforce/*]
 ```
 
-Who a grant or deny policy covers is what it is attached to. A
+Who a grant or deny policy covers is what it is attached to: the whole
+organization, or a user, group, agent, service or principal set, never a
+source. `attach` and `detach` take a grant policy unless `--kind` says
+otherwise; a deny policy needs `--kind deny-policies`. A
 `PermissionPolicy` write is refused by the server with an error that names the
 new kinds; the CLI prints it as the server sends it.
 

@@ -1,4 +1,4 @@
-"""Access policies over ``/public/v1/policy``: write, read, list, and attach to principals.
+"""Access policies over ``/public/v1/policy``: write, read, list, and attach to principals or the organization.
 
 Reads need ``tools:read``; writes need ``tools:write``, a person (not an agent
 key) who administers the organization, and the organization's Policy API
@@ -22,12 +22,14 @@ from pacific_cli.auth.types import PacificCliApiError, PacificCliError
 from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_API_OFF_HINT,
     PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT,
+    PACIFIC_CLI_POLICY_BACKSTOPS_PATH,
     PACIFIC_CLI_POLICY_CALLS_PATH,
     PACIFIC_CLI_POLICY_EFFECTIVE_ACCESS_SEGMENT,
     PACIFIC_CLI_POLICY_MCP_TOS_HINT,
     PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED,
     PACIFIC_CLI_POLICY_ME_PATH,
     PACIFIC_CLI_POLICY_NOT_FOUND,
+    PACIFIC_CLI_POLICY_ORGANIZATION,
     PACIFIC_CLI_POLICY_OTHER_KIND_HINT,
     PACIFIC_CLI_POLICY_PAGE_SIZE,
     PACIFIC_CLI_POLICY_PATH,
@@ -56,6 +58,7 @@ from pacific_cli.policy.types import (
     PacificCliPrincipalId,
     PacificCliPrincipalKind,
     PacificCliPrincipalPage,
+    PacificCliPrincipalRef,
     PacificCliSimulateMode,
     PacificCliSimulateRequest,
     PacificCliSimulation,
@@ -241,28 +244,28 @@ class PacificCliPolicyService:
 
     def attach(
         self,
-        kind: PacificCliPrincipalKind,
-        *,
-        principal_id: PacificCliPrincipalId,
         policy: PacificCliPolicyName,
+        *,
+        kind: PacificCliPolicyKind,
+        principal: PacificCliPrincipalRef | None,
     ) -> PacificCliAttachment:
+        """Attach ``policy`` to ``principal``, or to the whole organization when None."""
+        path, params = self._attachment_route(policy, kind=kind, principal=principal)
         return self._call(
-            PacificCliAttachment,
-            method=HTTPMethod.PUT,
-            path=self._attachment_path(kind, principal_id=principal_id, policy=policy),
+            PacificCliAttachment, method=HTTPMethod.PUT, path=path, params=params
         )
 
     def detach(
         self,
-        kind: PacificCliPrincipalKind,
-        *,
-        principal_id: PacificCliPrincipalId,
         policy: PacificCliPolicyName,
+        *,
+        kind: PacificCliPolicyKind,
+        principal: PacificCliPrincipalRef | None,
     ) -> PacificCliDetached:
+        """Detach ``policy`` from ``principal``, or from the whole organization when None."""
+        path, params = self._attachment_route(policy, kind=kind, principal=principal)
         return self._call(
-            PacificCliDetached,
-            method=HTTPMethod.DELETE,
-            path=self._attachment_path(kind, principal_id=principal_id, policy=policy),
+            PacificCliDetached, method=HTTPMethod.DELETE, path=path, params=params
         )
 
     def simulate(
@@ -457,12 +460,21 @@ class PacificCliPolicyService:
         base = self._principal_path(kind, principal_id=principal_id)
         return f"{base}/{PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT}"
 
-    def _attachment_path(
+    def _attachment_route(
         self,
-        kind: PacificCliPrincipalKind,
-        *,
-        principal_id: PacificCliPrincipalId,
         policy: PacificCliPolicyName,
-    ) -> str:
-        base = self._attachments_path(kind, principal_id=principal_id)
-        return f"{base}/{quote(policy, safe='')}"
+        *,
+        kind: PacificCliPolicyKind,
+        principal: PacificCliPrincipalRef | None,
+    ) -> tuple[str, PacificCliQueryParams | None]:
+        """A grant on a principal takes the principal's route; a deny, or any policy on the organization, the backstop route with its kind."""
+        name = quote(policy, safe="")
+        if principal is not None and kind is not PacificCliPolicyKind.DENY_POLICIES:
+            base = self._attachments_path(principal.kind, principal_id=principal.id)
+            return f"{base}/{name}", None
+        target = PACIFIC_CLI_POLICY_ORGANIZATION if principal is None else principal.prn
+        path = (
+            f"{PACIFIC_CLI_POLICY_BACKSTOPS_PATH}/{quote(target, safe='')}/"
+            f"{PACIFIC_CLI_POLICY_ATTACHMENTS_SEGMENT}/{name}"
+        )
+        return path, {"kind": kind.object_kind.value}

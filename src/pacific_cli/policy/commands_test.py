@@ -20,6 +20,7 @@ from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import PacificCliApiKeyCredential
 from pacific_cli.policy.commands import access_command, activity_command, policy_group
 from pacific_cli.policy.service_test import (
+    ALICE,
     CALLS,
     COVERAGE,
     DENY,
@@ -150,6 +151,63 @@ def test_a_policy_attaches_to_a_principal_set_by_name(
     assert "Attached prn:policy:sales-crm to prn:principal-set:sales-team" in (
         result.output
     )
+
+
+def test_a_deny_policy_attaches_to_a_person_through_the_backstop_route(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    alice = str(ALICE["id"])
+    args = ("block-exports", "user", alice, "--kind", "deny-policies")
+
+    attached = _run(tmp_path, api, "attach", *args)
+    detached = _run(tmp_path, api, "detach", *args)
+
+    assert attached.exit_code == 0, attached.output
+    assert f"Attached prn:policy:block-exports to prn:user:{alice}" in attached.output
+    assert f"Detached prn:policy:block-exports from prn:user:{alice}" in (
+        detached.output
+    )
+    path = f"/public/v1/policy/backstops/prn:user:{alice}/policies/block-exports"
+    assert api.attachments == [
+        ("PUT", path, "DenyPolicy"),
+        ("DELETE", path, "DenyPolicy"),
+    ]
+
+
+def test_a_grant_policy_attaches_to_the_whole_organization(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    result = _run(tmp_path, api, "attach", "default-access", "organization")
+
+    assert result.exit_code == 0, result.output
+    assert "Attached prn:policy:default-access to organization" in result.output
+    assert api.attachments == [
+        (
+            "PUT",
+            "/public/v1/policy/backstops/organization/policies/default-access",
+            "GrantPolicy",
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("args", "refusal"),
+    [
+        (
+            ("organization", "alice@acme.com"),
+            "organization takes no ID_OR_EMAIL_OR_NAME",
+        ),
+        (("user",), "user needs an ID_OR_EMAIL_OR_NAME"),
+    ],
+)
+def test_attach_refuses_a_target_without_its_name_or_the_organization_with_one(
+    tmp_path: Path, api: FakePolicyApi, args: tuple[str, ...], refusal: str
+) -> None:
+    result = _run(tmp_path, api, "attach", "board-readers", *args)
+
+    assert result.exit_code == 2
+    assert refusal in result.output
+    assert api.attachments == []
 
 
 def test_a_candidate_shows_each_change_and_both_counts(
