@@ -195,8 +195,12 @@ class PacificCliPolicyService:
         person is not something to guess at.
         """
         match kind:
-            case PacificCliPrincipalKind.AGENT | PacificCliPrincipalKind.SERVICE:
-                # An agent's id is its agent_id and a service's is its name.
+            case (
+                PacificCliPrincipalKind.AGENT
+                | PacificCliPrincipalKind.SERVICE
+                | PacificCliPrincipalKind.PRINCIPAL_SET
+            ):
+                # An agent's id is its agent_id; a service's and a principal set's is its name.
                 return PacificCliPrincipalId(reference)
             case PacificCliPrincipalKind.USER | PacificCliPrincipalKind.GROUP:
                 pacific_id = self._uuid(reference)

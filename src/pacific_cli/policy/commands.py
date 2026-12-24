@@ -39,9 +39,10 @@ _KIND = click.option(
     "--kind",
     "segment",
     type=click.Choice([segment.value for segment in PacificCliPolicyKind]),
-    default=PacificCliPolicyKind.PERMISSION_POLICIES.value,
+    default=PacificCliPolicyKind.GRANT_POLICIES.value,
     show_default=True,
-    help="The kind of object",
+    help="The kind of object; permission-policies (the old kind) is read and "
+    "deleted, not written",
 )
 _PRINCIPAL_KIND = click.argument(
     "principal_kind",
@@ -113,7 +114,8 @@ def _print_access(access: PacificCliEffectiveAccess) -> None:
 def policy_group() -> None:
     """Write, list and attach access policies.
 
-    Attach them to people, groups, agents and services.
+    Grant and deny policies, and the principal sets they attach to. Attach
+    them to people, groups, agents, services and principal sets.
     """
 
 
@@ -219,10 +221,10 @@ def policy_enforcement(runtime: PacificCliRuntime, as_json: bool) -> None:
 @click.option("--json", "as_json", is_flag=True, help="Print JSON")
 @click.pass_obj
 def policy_ls(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None:
-    """List policies, agents, services or resource sets.
+    """List policies, agents, services or sets.
 
-    The organization's policies, or with --kind its agents, services or
-    resource sets.
+    The organization's grant policies, or with --kind its deny policies,
+    principal sets, agents, services, resource sets or other objects.
     """
     objects = list(
         PacificCliPolicyService(runtime.client()).objects(PacificCliPolicyKind(segment))
@@ -243,7 +245,9 @@ def policy_ls(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None:
         table.add_row(
             item.metadata.name,
             str(item.metadata.version),
-            "-" if item.status is None else ("yes" if item.status.active else "no"),
+            "-"
+            if item.status is None or item.status.active is None
+            else ("yes" if item.status.active else "no"),
             item.metadata.description or "",
         )
     Console().print(table)
@@ -302,7 +306,13 @@ def policy_apply(
 ) -> None:
     """Create or update a policy from a file.
 
-    Creates it, or writes its next version (as an administrator).
+    Creates it, or writes its next version (as an administrator). The file's
+    kind picks where it goes: GrantPolicy, DenyPolicy, PrincipalSet, Agent,
+    Service, ResourceSet and the server's other kinds.
+
+    \b
+    pacific policy apply -f sales-crm.yaml --dry-run
+    pacific policy apply -f salesforce-guardrails.yaml
     """
     service = PacificCliPolicyService(runtime.client())
     result = service.apply(
@@ -392,7 +402,8 @@ def policy_simulate(
 def policy_rm(runtime: PacificCliRuntime, name: str, segment: str) -> None:
     """Delete a policy or other object.
 
-    As an administrator; --kind picks agents, services or resource sets.
+    As an administrator; --kind picks deny policies, the old permission
+    policies, principal sets, agents, services or resource sets.
     """
     deleted = PacificCliPolicyService(runtime.client()).delete(
         PacificCliPolicyKind(segment), name=PacificCliPolicyName(name)
@@ -416,10 +427,11 @@ def policy_rm(runtime: PacificCliRuntime, name: str, segment: str) -> None:
 def principals_command(
     runtime: PacificCliRuntime, principal_kind: str, query: str | None
 ) -> None:
-    """List users, groups, agents or services.
+    """List users, groups, agents, services or principal sets.
 
-    With the ids policies name them by. KIND is user, group, agent or service,
-    singular or plural (users, groups, agents, services).
+    With the ids policies name them by. KIND is user, group, agent, service or
+    principal_set, singular or plural (users, groups, agents, services,
+    principal_sets).
 
     \b
     pacific principals users --query alice
@@ -606,11 +618,13 @@ def policy_attach(
 ) -> None:
     """Attach a policy to a principal.
 
-    Attaches POLICY to a user, group, agent or service (as an administrator).
+    Attaches POLICY, a grant or deny policy, to a user, group, agent, service
+    or principal set (as an administrator).
 
     \b
     pacific policy attach board-readers user alice@acme.com
     pacific policy attach board-readers group "Investment Committee"
+    pacific policy attach sales-crm principal_set sales-team
     """
     service = PacificCliPolicyService(runtime.client())
     kind = PacificCliPrincipalKind(principal_kind)
@@ -633,7 +647,8 @@ def policy_detach(
 ) -> None:
     """Detach a policy from a principal.
 
-    Detaches POLICY from a user, group, agent or service (as an administrator).
+    Detaches POLICY from a user, group, agent, service or principal set (as an
+    administrator).
     """
     service = PacificCliPolicyService(runtime.client())
     kind = PacificCliPrincipalKind(principal_kind)

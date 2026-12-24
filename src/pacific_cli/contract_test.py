@@ -129,6 +129,7 @@ from pacific_cli.policy.types import (
     PacificCliPolicyKind,
     PacificCliPolicyMe,
     PacificCliPolicyObject,
+    PacificCliPolicyObjectKind,
     PacificCliPolicyPage,
     PacificCliPrincipalKind,
     PacificCliPrincipalPage,
@@ -363,12 +364,14 @@ REQUESTS: list[tuple[str, str, type[BaseModel]]] = [
 #: Fields the server always sends but its document does not list as required,
 #: each with why the CLI may still require it. Shrink-only: delete an entry once
 #: the server's document says required.
+_METADATA_SHADOWED = (
+    "PolicyEnvelopeBase declares metadata required, but the field shadows "
+    "SQLModel's class-level `metadata` and the generated schema drops it from "
+    "`required`; every served object has a name"
+)
 UNDER_DECLARED: dict[tuple[str, str], str] = {
-    ("PolicyEnvelope-Output", "metadata"): (
-        "PolicyEnvelopeBase declares metadata required, but the field shadows "
-        "SQLModel's class-level `metadata` and the generated schema drops it from "
-        "`required`; every served object has a name"
-    ),
+    ("PolicyOpenSpecEnvelope-Output", "metadata"): _METADATA_SHADOWED,
+    ("PolicyContentPolicyEnvelope-Output", "metadata"): _METADATA_SHADOWED,
 }
 
 #: The server's enum schemas the CLI restates, member for member.
@@ -376,6 +379,7 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
     (PacificCliJobStatus, "PublicJobStatus"),
     (PacificCliIngestStage, "DocumentIngestStage"),
     (PacificCliPolicyKind, "PolicyKindSegment"),
+    (PacificCliPolicyObjectKind, "PolicyObjectKind"),
     (PacificCliPrincipalKind, "PolicyPrincipalKind"),
     (PacificCliAccessKind, "PolicyEffectiveAccessKind"),
     (PacificCliCallOutcome, "PolicyCallOutcome"),
@@ -459,6 +463,20 @@ def _refs(node: JsonValue) -> list[str]:
     return []
 
 
+def _objects(refs: list[str]) -> list[str]:
+    """The object schemas among ``refs``, each oneOf or anyOf union read as its members."""
+    found = []
+    for ref in refs:
+        schema = _schemas()[ref]
+        if "properties" in schema:
+            found.append(ref)
+            continue
+        found.extend(
+            _objects([m for key in ("oneOf", "anyOf") for m in _refs(schema.get(key))])
+        )
+    return found
+
+
 def _inner_types(annotation: object) -> list[object]:
     """The classes inside ``X | None``, ``list[X]`` and ``Annotated[X, ...]``."""
     origin = get_origin(annotation)
@@ -497,7 +515,7 @@ def _check_model(
         targets = _refs(properties[name])
         for inner in nested:
             if issubclass(inner, BaseModel):
-                matching = [ref for ref in targets if "properties" in _schemas()[ref]]
+                matching = _objects(targets)
                 if not matching:
                     problems.append(f"{where}: the server's field is not an object")
                 # A union of objects: each model must match one of its schemas.
@@ -540,7 +558,7 @@ def test_each_answer_the_cli_parses_matches_its_route(
     )
     refs = _refs(answer.get("content"))
     assert refs, f"{method.upper()} {path} {status} names no schema"
-    candidates = [ref for ref in refs if "properties" in _schemas()[ref]]
+    candidates = _objects(refs)
     problems = {ref: _check_model(model, ref, seen=set()) for ref in candidates}
     assert any(not found for found in problems.values()), json.dumps(problems, indent=2)
 

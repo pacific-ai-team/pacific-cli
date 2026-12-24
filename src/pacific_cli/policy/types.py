@@ -18,26 +18,36 @@ from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
 #: A policy object's name; an agent's is its agent_id.
 PacificCliPolicyName = NewType("PacificCliPolicyName", str)
 #: What the attachment routes take: a user's or group's Pacific id, an agent's
-#: agent_id, a service's name.
+#: agent_id, a service's or principal set's name.
 PacificCliPrincipalId = NewType("PacificCliPrincipalId", str)
 
 
 class PacificCliPolicyKind(StrEnum):
     """``PolicyKindSegment``: a kind as it appears in a route."""
 
+    GRANT_POLICIES = "grant-policies"
+    DENY_POLICIES = "deny-policies"
     PERMISSION_POLICIES = "permission-policies"
     AGENTS = "agents"
     SERVICES = "services"
     RESOURCE_SETS = "resource-sets"
+    PRINCIPAL_SETS = "principal-sets"
+    CONTENT_POLICIES = "content-policies"
+    DETECTORS = "detectors"
 
 
 class PacificCliPolicyObjectKind(StrEnum):
-    """An object's ``kind`` as a document writes it; the server reads it in any case."""
+    """``PolicyObjectKind``: an object's ``kind`` as a document writes it; the server reads it in any case."""
 
+    GRANT_POLICY = "GrantPolicy"
+    DENY_POLICY = "DenyPolicy"
     PERMISSION_POLICY = "PermissionPolicy"
     AGENT = "Agent"
     SERVICE = "Service"
     RESOURCE_SET = "ResourceSet"
+    PRINCIPAL_SET = "PrincipalSet"
+    CONTENT_POLICY = "ContentPolicy"
+    DETECTOR = "Detector"
 
     @classmethod
     def _missing_(cls, value: object) -> PacificCliPolicyObjectKind | None:
@@ -49,6 +59,10 @@ class PacificCliPolicyObjectKind(StrEnum):
     def route(self) -> PacificCliPolicyKind:
         """The route segment objects of this kind are written under."""
         match self:
+            case PacificCliPolicyObjectKind.GRANT_POLICY:
+                return PacificCliPolicyKind.GRANT_POLICIES
+            case PacificCliPolicyObjectKind.DENY_POLICY:
+                return PacificCliPolicyKind.DENY_POLICIES
             case PacificCliPolicyObjectKind.PERMISSION_POLICY:
                 return PacificCliPolicyKind.PERMISSION_POLICIES
             case PacificCliPolicyObjectKind.AGENT:
@@ -57,6 +71,12 @@ class PacificCliPolicyObjectKind(StrEnum):
                 return PacificCliPolicyKind.SERVICES
             case PacificCliPolicyObjectKind.RESOURCE_SET:
                 return PacificCliPolicyKind.RESOURCE_SETS
+            case PacificCliPolicyObjectKind.PRINCIPAL_SET:
+                return PacificCliPolicyKind.PRINCIPAL_SETS
+            case PacificCliPolicyObjectKind.CONTENT_POLICY:
+                return PacificCliPolicyKind.CONTENT_POLICIES
+            case PacificCliPolicyObjectKind.DETECTOR:
+                return PacificCliPolicyKind.DETECTORS
 
 
 class PacificCliPrincipalKind(StrEnum):
@@ -66,6 +86,7 @@ class PacificCliPrincipalKind(StrEnum):
     GROUP = "group"
     AGENT = "agent"
     SERVICE = "service"
+    PRINCIPAL_SET = "principal_set"
 
 
 class PacificCliPrincipalKindPlural(StrEnum):
@@ -75,6 +96,7 @@ class PacificCliPrincipalKindPlural(StrEnum):
     GROUPS = "groups"
     AGENTS = "agents"
     SERVICES = "services"
+    PRINCIPAL_SETS = "principal_sets"
 
     @property
     def principal(self) -> PacificCliPrincipalKind:
@@ -105,11 +127,13 @@ class PacificCliPolicyMetadata(BaseModel):
 
 
 class PacificCliPolicyStatus(BaseModel):
-    """``PolicyObjectStatus``: server-kept state."""
+    """``PolicyObjectStatus``: server-kept state, kept whole so ``get`` prints all of it."""
 
-    model_config = ConfigDict(frozen=True, extra="ignore")
+    model_config = ConfigDict(frozen=True, extra="allow")
 
-    active: bool = Field(..., description="The kill switch")
+    active: bool | None = Field(
+        None, description="The kill switch; null for a kind without one"
+    )
 
 
 class PacificCliPolicyObject(BaseModel):
