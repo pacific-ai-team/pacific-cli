@@ -65,8 +65,8 @@ PACIFIC_CLI_AGENT_SECRET_ROUTES_MISSING_HINT = (
 )
 #: Sent with a write that is to make a secret and not replace one: the server
 #: carries it out only if nothing is stored under the name (RFC 9110,
-#: If-None-Match), and answers 412 otherwise. A server that predates the rule
-#: replaces all the same, and its answer says that it did.
+#: If-None-Match), and answers 409 ``already_exists`` otherwise. A server that
+#: predates the rule replaces all the same, and its answer says that it did.
 PACIFIC_CLI_AGENT_SECRET_NEW_ONLY_HEADER = "If-None-Match"
 PACIFIC_CLI_AGENT_SECRET_NEW_ONLY_VALUE = "*"
 #: Shown when a secret was replaced and nobody asked for that: the server is

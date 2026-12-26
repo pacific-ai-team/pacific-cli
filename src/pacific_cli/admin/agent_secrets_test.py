@@ -130,9 +130,10 @@ class FakeAgentSecretsApi:
                 self.asked_for_new_only.append(new_only)
                 if new_only and name in self.stored and self.refuses_a_taken_name:
                     return self._error(
-                        412,
-                        "secret_exists",
-                        "A secret is already stored under that name",
+                        409,
+                        "already_exists",
+                        f"A secret is already stored as {name}, and this was to "
+                        "store a new one, not replace one. Nothing was changed",
                     )
                 return self._put(name, json.loads(request.content))
             case "DELETE":

@@ -84,7 +84,7 @@ class PacificCliAgentSecretService:
                 HTTPMethod.PUT, path=path, json_body=request.body(), headers=headers
             )
         except PacificCliApiError as refused:
-            if not replace and refused.status_code == HTTPStatus.PRECONDITION_FAILED:
+            if not replace and refused.status_code == HTTPStatus.CONFLICT:
                 # Not chained, and none of the answer is shown: its status is
                 # all that is read.
                 raise PacificCliError(
