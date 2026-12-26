@@ -77,10 +77,14 @@ class FakeAgentSecretsApi:
         self.routes_exist = True
         #: False: the deployment names no store to write to.
         self.set_up = True
+        #: False: a server from before it could refuse a name that is taken.
+        self.refuses_a_taken_name = True
         #: Set: something on the way answers with this, made from the request it was sent.
         self.echo: Callable[[bytes], httpx.Response] | None = None
         self.stored: dict[str, dict[str, JsonValue]] = {}
         self.calls: list[tuple[str, str]] = []
+        #: For each PUT: whether it asked to be refused if the name is taken.
+        self.asked_for_new_only: list[bool] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.calls.append((request.method, request.url.path))
@@ -122,6 +126,15 @@ class FakeAgentSecretsApi:
         name = request.url.path.removeprefix(f"{PATH}/")
         match request.method:
             case "PUT":
+                new_only = request.headers.get("If-None-Match") == "*"
+                self.asked_for_new_only.append(new_only)
+                if new_only and name in self.stored and self.refuses_a_taken_name:
+                    return self._error(
+                        409,
+                        "already_exists",
+                        f"A secret is already stored as {name}, and this was to "
+                        "store a new one, not replace one. Nothing was changed",
+                    )
                 return self._put(name, json.loads(request.content))
             case "DELETE":
                 if self.stored.pop(name, None) is None:
@@ -211,7 +224,7 @@ def test_a_secret_is_stored_then_replaced_and_only_what_was_said_is_sent(
     stored = _service(api, tmp_path)
 
     first = stored.put("crm_key", request=_request())
-    again = stored.put("crm_key", request=_request())
+    again = stored.put("crm_key", request=_request(), replace=True)
 
     assert first.name == "crm_key"
     assert first.written is PacificCliAgentSecretWrite.CREATED
@@ -222,6 +235,61 @@ def test_a_secret_is_stored_then_replaced_and_only_what_was_said_is_sent(
         "destinations": ["api.crm.example"],
     }
     assert api.calls == [("PUT", f"{PATH}/crm_key")] * 2
+    # Only the write that was to replace left the server free to.
+    assert api.asked_for_new_only == [True, False]
+
+
+def test_a_name_that_is_taken_is_refused_and_what_is_stored_is_left(
+    api: FakeAgentSecretsApi, tmp_path: Path
+) -> None:
+    stored = _service(api, tmp_path)
+    stored.put("crm_key", request=_request())
+    was = dict(api.stored["crm_key"])
+
+    with pytest.raises(PacificCliError) as refused:
+        stored.put(
+            "crm_key",
+            request=_request(PacificCliSecretForm.BASIC, username="svc-agents"),
+        )
+
+    assert str(refused.value) == (
+        "A secret is already stored as prn:secret:crm_key. Nothing was changed. "
+        "To replace it, its value, form and addresses together, say so with "
+        "--replace."
+    )
+    assert VALUE not in str(refused.value)
+    assert api.stored["crm_key"] == was
+    # A name nobody has taken is stored as before, with or without the word.
+    assert (
+        stored.put("erp_key", request=_request(), replace=True).written
+        is PacificCliAgentSecretWrite.CREATED
+    )
+
+
+def test_a_server_that_cannot_yet_refuse_replaces_and_its_answer_says_so(
+    api: FakeAgentSecretsApi, tmp_path: Path
+) -> None:
+    api.refuses_a_taken_name = False
+    stored = _service(api, tmp_path)
+    stored.put("crm_key", request=_request())
+
+    again = stored.put("crm_key", request=_request())
+
+    # Asked to refuse, and it did not know how: the caller can tell.
+    assert api.asked_for_new_only == [True, True]
+    assert again.written is PacificCliAgentSecretWrite.REPLACED
+
+
+def test_a_refusal_that_is_not_about_the_name_is_still_the_servers_own(
+    api: FakeAgentSecretsApi, tmp_path: Path
+) -> None:
+    api.set_up = False
+
+    with pytest.raises(PacificCliApiError) as refused:
+        _service(api, tmp_path).put("crm_key", request=_request())
+
+    assert refused.value.status_code == 503
+    assert "--replace" not in str(refused.value)
 
 
 @pytest.mark.parametrize(

@@ -39,10 +39,17 @@ class PacificCliAdminRoutes:
         self._hints = hints
 
     def send(
-        self, method: HTTPMethod, *, path: str, json_body: JsonValue | None = None
+        self,
+        method: HTTPMethod,
+        *,
+        path: str,
+        json_body: JsonValue | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> httpx.Response:
         try:
-            return self._client.request(method, path=path, json_body=json_body)
+            return self._client.request(
+                method, path=path, json_body=json_body, headers=headers
+            )
         except PacificCliApiError as exc:
             raise self.refusal(exc) from exc
 

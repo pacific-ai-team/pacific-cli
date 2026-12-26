@@ -9,6 +9,7 @@ import click
 from pydantic import SecretStr
 
 from pacific_cli.admin.agent_secrets import PacificCliAgentSecretService
+from pacific_cli.admin.config import PACIFIC_CLI_AGENT_SECRET_REPLACED_UNASKED
 from pacific_cli.admin.types import (
     PacificCliAgentSecretRequest,
     PacificCliAgentSecretWrite,
@@ -130,6 +131,12 @@ def _value(*, from_stdin: bool) -> SecretStr:
     is_flag=True,
     help="Read the value from standard input instead of a prompt",
 )
+@click.option(
+    "--replace",
+    is_flag=True,
+    help="Replace the secret already stored under NAME: its value, form and "
+    "addresses together. Without it, a name that is taken is refused",
+)
 @click.option("--json", "as_json", is_flag=True, help="Print JSON")
 @click.pass_obj
 def agent_secrets_put(
@@ -148,15 +155,21 @@ def agent_secrets_put(
     description: str | None,
     docs_url: str | None,
     value_stdin: bool,
+    replace: bool,
     as_json: bool,
 ) -> None:
     """Store a secret (needs admin:write).
 
     Named NAME: prn:secret:NAME in a policy. You are asked for the value at a
     hidden prompt, or pass --value-stdin to pipe it in; it is never an
-    argument. One already stored under NAME is replaced, value, form and
-    addresses together, without asking: nothing can look first. Agent runs
-    use a new or replaced secret within about a minute.
+    argument. Agent runs use a new or replaced secret within about a minute.
+
+    A secret's name is the whole organization's, and nothing can look to see
+    whether one is taken. So a name that is taken is refused, and nothing is
+    changed. To replace the secret stored under NAME, pass --replace: its
+    value, form and addresses are replaced together, and every agent that
+    uses it gets the new one. A server that cannot yet refuse replaces it all
+    the same, and you are warned that it did.
 
     --description and --docs-url are for the agent: a run that may use the
     secret is told what it is for and where the API's documentation is, and
@@ -174,8 +187,16 @@ def agent_secrets_put(
         --destination api.crm.example --value-stdin
     """
     service = PacificCliAgentSecretService(runtime.client())
+    if replace:
+        # Before the value is asked for, while there is still time to stop.
+        click.echo(
+            f"Replacing whatever is stored as prn:secret:{name}: its value, "
+            "form and addresses together, for every agent that uses it.",
+            err=True,
+        )
     stored = service.put(
         name,
+        replace=replace,
         request=PacificCliAgentSecretRequest(
             value=_value(from_stdin=value_stdin),
             kind=PacificCliSecretForm(kind),
@@ -191,12 +212,16 @@ def agent_secrets_put(
             docs_url=docs_url,
         ),
     )
+    created = stored.written is PacificCliAgentSecretWrite.CREATED
+    if not created and not replace:
+        click.echo(
+            PACIFIC_CLI_AGENT_SECRET_REPLACED_UNASKED.format(name=stored.name),
+            err=True,
+        )
     if as_json:
         click.echo(stored.model_dump_json(indent=2))
         return
-    verb = (
-        "Stored" if stored.written is PacificCliAgentSecretWrite.CREATED else "Replaced"
-    )
+    verb = "Stored" if created else "Replaced"
     click.echo(
         f"{verb} prn:secret:{stored.name}, to be sent only to "
         f"{', '.join(destinations)}."

@@ -414,10 +414,20 @@ the secret is shown what it is for and where the API's documentation is
 need to know to call that API.
 
 Nothing reads a stored value back, and there is no command that lists what is
-stored: keep the names you use where your policies are. `put` on a name that is
-taken replaces it (value, form and addresses together) and says `Replaced`;
-`remove` deletes it at once, and it cannot be recovered. Agent runs see either
-change within about a minute.
+stored: keep the names you use where your policies are. A secret's name is the
+whole organization's, so `put` on a name that is taken is refused and changes
+nothing. To replace what is stored there, say so:
+
+```bash
+pacific admin agent-secrets put crm_key --destination api.crm.example --replace
+```
+
+`--replace` replaces the value, form and addresses together, for every agent
+that uses the secret, and says so before it asks for the value. It is the
+server that refuses a name that is taken, since nothing can look first. One
+that cannot yet refuse replaces the secret all the same, and the CLI then warns
+that it did. `remove` deletes a secret at once, and it cannot be recovered.
+Agent runs see either change within about a minute.
 
 Both commands need `admin:write` and a current administrator, and refuse agent
 keys, as the dummy-user commands do. A server that is not set up to store
