@@ -20,10 +20,16 @@ from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import PacificCliApiKeyCredential
 from pacific_cli.policy.commands import access_command, activity_command, policy_group
 from pacific_cli.policy.service_test import (
+    ALICE,
     CALLS,
     COVERAGE,
+    DENY,
     EFFECTIVE_ACCESS,
+    GRANT,
     NO_CALLS,
+    OLD_KIND_REFUSAL,
+    POLICY,
+    PRINCIPAL_SET,
     RESTRICT,
     FakePolicyApi,
 )
@@ -37,6 +43,10 @@ def api() -> FakePolicyApi:
 
 
 def _simulate(tmp_path: Path, api: FakePolicyApi, *args: str) -> Result:
+    return _run(tmp_path, api, "simulate", *args)
+
+
+def _run(tmp_path: Path, api: FakePolicyApi, *args: str) -> Result:
     runtime = PacificCliRuntime(
         PacificCliSettings(config_dir=tmp_path / "config"),
         environment=PacificCliEnvironment(profile=None, api_key=None, base_url=None),
@@ -48,8 +58,177 @@ def _simulate(tmp_path: Path, api: FakePolicyApi, *args: str) -> Result:
         "prod", credential=PacificCliApiKeyCredential(api_key=SecretStr("sk_admin"))
     )
     return CliRunner().invoke(
-        policy_group, ["simulate", *args], obj=runtime, env={"COLUMNS": "200"}
+        policy_group, list(args), obj=runtime, env={"COLUMNS": "200"}
     )
+
+
+def _file(tmp_path: Path, document: dict[str, object]) -> str:
+    path = tmp_path / f"{document['kind']}.yaml"
+    path.write_text(yaml.safe_dump(document), encoding="utf-8")
+    return str(path)
+
+
+def test_apply_takes_a_grant_and_ls_lists_grant_policies_by_default(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    applied = _run(tmp_path, api, "apply", "-f", _file(tmp_path, GRANT))
+    listed = _run(tmp_path, api, "ls")
+
+    assert applied.exit_code == 0, applied.output
+    assert json.loads(applied.output)["kind"] == "GrantPolicy"
+    assert listed.exit_code == 0, listed.output
+    (row,) = [
+        line.split() for line in listed.output.splitlines() if "sales-crm" in line
+    ]
+    assert row[:3] == ["sales-crm", "1", "yes"]
+
+
+def test_a_deny_policy_is_applied_read_and_removed_by_its_kind(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    applied = _run(tmp_path, api, "apply", "-f", _file(tmp_path, DENY), "--draft")
+    got = _run(tmp_path, api, "get", "salesforce-guardrails", "--kind", "deny-policies")
+    removed = _run(
+        tmp_path,
+        api,
+        "rm",
+        "salesforce-guardrails",
+        "--kind",
+        "deny-policies",
+        "--yes",
+    )
+
+    assert applied.exit_code == 0, applied.output
+    assert api.writes[0].url.params["activate"] == "false"
+    assert got.exit_code == 0, got.output
+    assert json.loads(got.output)["spec"] == DENY["spec"]
+    assert removed.exit_code == 0, removed.output
+    assert removed.output.strip() == "Deleted DenyPolicy salesforce-guardrails"
+    assert ("deny-policies", "salesforce-guardrails") not in api.saved
+
+
+def test_a_principal_set_is_listed_without_a_kill_switch(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    api.saved[("principal-sets", "sales-team")] = {
+        **PRINCIPAL_SET,
+        "metadata": {"name": "sales-team", "version": 2},
+        "status": {"unresolved_entries": []},
+    }
+
+    listed = _run(tmp_path, api, "ls", "--kind", "principal-sets")
+    removed = _run(
+        tmp_path, api, "rm", "sales-team", "--kind", "principal-sets", "--yes"
+    )
+
+    assert listed.exit_code == 0, listed.output
+    (row,) = [
+        line.split() for line in listed.output.splitlines() if "sales-team" in line
+    ]
+    assert row[:3] == ["sales-team", "2", "-"]
+    assert removed.output.strip() == "Deleted PrincipalSet sales-team"
+
+
+def test_applying_the_old_kind_prints_the_servers_refusal(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    api.refuses_permission_policy_writes = True
+
+    result = _run(tmp_path, api, "apply", "-f", _file(tmp_path, POLICY))
+
+    assert result.exit_code == 1
+    assert f"error at /kind: {OLD_KIND_REFUSAL} [value_not_allowed]" in " ".join(
+        result.output.split()
+    )
+
+
+def test_a_policy_attaches_to_a_principal_set_by_name(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    result = _run(tmp_path, api, "attach", "sales-crm", "principal_set", "sales-team")
+
+    assert result.exit_code == 0, result.output
+    assert "Attached prn:policy:sales-crm to prn:principal-set:sales-team" in (
+        result.output
+    )
+
+
+def test_a_deny_policy_attaches_to_a_person_through_the_backstop_route(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    alice = str(ALICE["id"])
+    args = ("block-exports", "user", alice, "--kind", "deny-policies")
+
+    attached = _run(tmp_path, api, "attach", *args)
+    detached = _run(tmp_path, api, "detach", *args)
+
+    assert attached.exit_code == 0, attached.output
+    assert f"Attached prn:policy:block-exports to prn:user:{alice}" in attached.output
+    assert f"Detached prn:policy:block-exports from prn:user:{alice}" in (
+        detached.output
+    )
+    path = f"/public/v1/policy/backstops/prn:user:{alice}/policies/block-exports"
+    assert api.attachments == [
+        ("PUT", path, "DenyPolicy"),
+        ("DELETE", path, "DenyPolicy"),
+    ]
+
+
+def test_attach_prints_each_warning_the_server_sends(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    api.attach_warnings = [
+        {
+            "path": "/spec/statements/0",
+            "message": "A deny on everyone also stops the grant",
+            "code": "deny_beats_grant",
+            "suggestions": ["narrow the deny's principals"],
+        }
+    ]
+
+    result = _run(tmp_path, api, "attach", "block-exports", "organization")
+
+    assert result.exit_code == 0, result.output
+    assert (
+        "  warning at /spec/statements/0: A deny on everyone also stops the grant "
+        "[deny_beats_grant]\n    try: narrow the deny's principals"
+    ) in result.output
+
+
+def test_a_grant_policy_attaches_to_the_whole_organization(
+    tmp_path: Path, api: FakePolicyApi
+) -> None:
+    result = _run(tmp_path, api, "attach", "default-access", "organization")
+
+    assert result.exit_code == 0, result.output
+    assert "Attached prn:policy:default-access to organization" in result.output
+    assert api.attachments == [
+        (
+            "PUT",
+            "/public/v1/policy/backstops/organization/policies/default-access",
+            "GrantPolicy",
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    ("args", "refusal"),
+    [
+        (
+            ("organization", "alice@acme.com"),
+            "organization takes no ID_OR_EMAIL_OR_NAME",
+        ),
+        (("user",), "user needs an ID_OR_EMAIL_OR_NAME"),
+    ],
+)
+def test_attach_refuses_a_target_without_its_name_or_the_organization_with_one(
+    tmp_path: Path, api: FakePolicyApi, args: tuple[str, ...], refusal: str
+) -> None:
+    result = _run(tmp_path, api, "attach", "board-readers", *args)
+
+    assert result.exit_code == 2
+    assert refusal in result.output
+    assert api.attachments == []
 
 
 def test_a_candidate_shows_each_change_and_both_counts(

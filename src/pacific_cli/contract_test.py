@@ -109,12 +109,16 @@ from pacific_cli.monitors.types import (
 )
 from pacific_cli.policy.config import (
     PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED,
+    PACIFIC_CLI_POLICY_NOT_FOUND,
     PACIFIC_CLI_POLICY_PAGE_SIZE,
     PACIFIC_CLI_POLICY_VERSION_CONFLICT,
+    PACIFIC_CLI_POLICY_WRONG_TARGET_KIND,
 )
 from pacific_cli.policy.types import (
     PACIFIC_CLI_CALL_KINDS,
+    PACIFIC_CLI_POLICY_ATTACH_KINDS,
     PacificCliAccessKind,
+    PacificCliAttached,
     PacificCliAttachment,
     PacificCliAttachmentList,
     PacificCliCallInternalTools,
@@ -129,6 +133,7 @@ from pacific_cli.policy.types import (
     PacificCliPolicyKind,
     PacificCliPolicyMe,
     PacificCliPolicyObject,
+    PacificCliPolicyObjectKind,
     PacificCliPolicyPage,
     PacificCliPrincipalKind,
     PacificCliPrincipalPage,
@@ -158,6 +163,7 @@ REF_PREFIX = "#/components/schemas/"
 POLICY_OBJECT = "/public/v1/policy/{kind}/{name}"
 SIMULATE = "/public/v1/policy/simulate"
 ATTACHMENT = "/public/v1/policy/principals/{principal_kind}/{principal_id}/policies/{policy_name}"
+BACKSTOP = "/public/v1/policy/backstops/{target}/policies/{policy_name}"
 EFFECTIVE_ACCESS = (
     "/public/v1/policy/principals/{principal_kind}/{principal_id}/effective-access"
 )
@@ -243,8 +249,10 @@ RESPONSES: list[tuple[str, str, str, type[BaseModel]]] = [
         "200",
         PacificCliAttachmentList,
     ),
-    ("put", ATTACHMENT, "200", PacificCliAttachment),
+    ("put", ATTACHMENT, "200", PacificCliAttached),
     ("delete", ATTACHMENT, "200", PacificCliDetached),
+    ("put", BACKSTOP, "200", PacificCliAttached),
+    ("delete", BACKSTOP, "200", PacificCliDetached),
     ("get", EFFECTIVE_ACCESS, "200", PacificCliEffectiveAccess),
     ("get", EFFECTIVE_ACCESS, "404", PacificCliPolicyErrorBody),
     ("get", CALLS, "200", PacificCliCallPage),
@@ -363,12 +371,14 @@ REQUESTS: list[tuple[str, str, type[BaseModel]]] = [
 #: Fields the server always sends but its document does not list as required,
 #: each with why the CLI may still require it. Shrink-only: delete an entry once
 #: the server's document says required.
+_METADATA_SHADOWED = (
+    "PolicyEnvelopeBase declares metadata required, but the field shadows "
+    "SQLModel's class-level `metadata` and the generated schema drops it from "
+    "`required`; every served object has a name"
+)
 UNDER_DECLARED: dict[tuple[str, str], str] = {
-    ("PolicyEnvelope-Output", "metadata"): (
-        "PolicyEnvelopeBase declares metadata required, but the field shadows "
-        "SQLModel's class-level `metadata` and the generated schema drops it from "
-        "`required`; every served object has a name"
-    ),
+    ("PolicyOpenSpecEnvelope-Output", "metadata"): _METADATA_SHADOWED,
+    ("PolicyContentPolicyEnvelope-Output", "metadata"): _METADATA_SHADOWED,
 }
 
 #: The server's enum schemas the CLI restates, member for member.
@@ -376,6 +386,7 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
     (PacificCliJobStatus, "PublicJobStatus"),
     (PacificCliIngestStage, "DocumentIngestStage"),
     (PacificCliPolicyKind, "PolicyKindSegment"),
+    (PacificCliPolicyObjectKind, "PolicyObjectKind"),
     (PacificCliPrincipalKind, "PolicyPrincipalKind"),
     (PacificCliAccessKind, "PolicyEffectiveAccessKind"),
     (PacificCliCallOutcome, "PolicyCallOutcome"),
@@ -411,6 +422,12 @@ MEMBERS: list[tuple[str, str]] = [
     (PACIFIC_CLI_VALIDATION_FAILED, "PolicyErrorCode"),
     (PACIFIC_CLI_SECRET_STORE_UNAVAILABLE, "PolicyErrorCode"),
     (PACIFIC_CLI_POLICY_VERSION_CONFLICT, "PolicyErrorCode"),
+    (PACIFIC_CLI_POLICY_NOT_FOUND, "PolicyErrorCode"),
+    (PACIFIC_CLI_POLICY_WRONG_TARGET_KIND, "PolicyErrorCode"),
+    *(
+        (kind.object_kind.value, "PolicyAttachableKind")
+        for kind in PACIFIC_CLI_POLICY_ATTACH_KINDS
+    ),
     (PACIFIC_CLI_POLICY_MCP_TOS_NOT_ACCEPTED, "PolicyValidationCode"),
 ]
 
@@ -459,6 +476,20 @@ def _refs(node: JsonValue) -> list[str]:
     return []
 
 
+def _objects(refs: list[str]) -> list[str]:
+    """The object schemas among ``refs``, each oneOf or anyOf union read as its members."""
+    found = []
+    for ref in refs:
+        schema = _schemas()[ref]
+        if "properties" in schema:
+            found.append(ref)
+            continue
+        found.extend(
+            _objects([m for key in ("oneOf", "anyOf") for m in _refs(schema.get(key))])
+        )
+    return found
+
+
 def _inner_types(annotation: object) -> list[object]:
     """The classes inside ``X | None``, ``list[X]`` and ``Annotated[X, ...]``."""
     origin = get_origin(annotation)
@@ -497,7 +528,7 @@ def _check_model(
         targets = _refs(properties[name])
         for inner in nested:
             if issubclass(inner, BaseModel):
-                matching = [ref for ref in targets if "properties" in _schemas()[ref]]
+                matching = _objects(targets)
                 if not matching:
                     problems.append(f"{where}: the server's field is not an object")
                 # A union of objects: each model must match one of its schemas.
@@ -540,7 +571,7 @@ def test_each_answer_the_cli_parses_matches_its_route(
     )
     refs = _refs(answer.get("content"))
     assert refs, f"{method.upper()} {path} {status} names no schema"
-    candidates = [ref for ref in refs if "properties" in _schemas()[ref]]
+    candidates = _objects(refs)
     problems = {ref: _check_model(model, ref, seen=set()) for ref in candidates}
     assert any(not found for found in problems.values()), json.dumps(problems, indent=2)
 
@@ -649,6 +680,8 @@ def test_upload_sends_the_fields_the_ingest_routes_read() -> None:
             PACIFIC_CLI_CONNECTION_REQUESTS_PAGE_SIZE,
         ),
         ("put", POLICY_OBJECT, {"activate", "dry_run"}, None),
+        ("put", BACKSTOP, {"kind"}, None),
+        ("delete", BACKSTOP, {"kind"}, None),
         (
             "get",
             CALLS,
@@ -750,4 +783,39 @@ def test_a_union_passes_only_when_one_of_its_objects_matches(
     monkeypatch: pytest.MonkeyPatch, first: dict[str, JsonValue], broken: bool
 ) -> None:
     monkeypatch.setattr(sys.modules[__name__], "_schemas", lambda: _union_of(first))
+    assert bool(_check_model(_Holder, "Holder", seen=set())) is broken
+
+
+def _envelope_of(first: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    """A holder whose leaf names a oneOf envelope, one member of it an anyOf union holding the first given."""
+    return {
+        "Holder": {
+            "properties": {"leaf": {"$ref": f"{REF_PREFIX}Envelope"}},
+            "required": ["leaf"],
+        },
+        "Envelope": {
+            "oneOf": [{"$ref": f"{REF_PREFIX}Second"}, {"$ref": f"{REF_PREFIX}Nested"}]
+        },
+        "Nested": {
+            "anyOf": [{"$ref": f"{REF_PREFIX}Second"}, {"$ref": f"{REF_PREFIX}First"}]
+        },
+        "First": first,
+        "Second": {"properties": {"b": {"type": "string"}}, "required": ["b"]},
+    }
+
+
+@pytest.mark.parametrize(
+    ("first", "broken"),
+    [
+        ({"properties": {"a": {"type": "string"}}, "required": ["a"]}, False),
+        ({"properties": {"c": {"type": "string"}}, "required": ["c"]}, True),
+    ],
+    ids=["nested-member-matches", "no-member-matches"],
+)
+def test_a_named_envelope_is_read_as_its_members_through_nested_unions(
+    monkeypatch: pytest.MonkeyPatch, first: dict[str, JsonValue], broken: bool
+) -> None:
+    monkeypatch.setattr(sys.modules[__name__], "_schemas", lambda: _envelope_of(first))
+
+    assert _objects(["Envelope"]) == ["Second", "Second", "First"]
     assert bool(_check_model(_Holder, "Holder", seen=set())) is broken

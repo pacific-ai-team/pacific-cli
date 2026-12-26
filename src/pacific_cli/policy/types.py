@@ -18,26 +18,41 @@ from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
 #: A policy object's name; an agent's is its agent_id.
 PacificCliPolicyName = NewType("PacificCliPolicyName", str)
 #: What the attachment routes take: a user's or group's Pacific id, an agent's
-#: agent_id, a service's name.
+#: agent_id, a service's or principal set's name.
 PacificCliPrincipalId = NewType("PacificCliPrincipalId", str)
 
 
 class PacificCliPolicyKind(StrEnum):
     """``PolicyKindSegment``: a kind as it appears in a route."""
 
+    GRANT_POLICIES = "grant-policies"
+    DENY_POLICIES = "deny-policies"
     PERMISSION_POLICIES = "permission-policies"
     AGENTS = "agents"
     SERVICES = "services"
     RESOURCE_SETS = "resource-sets"
+    PRINCIPAL_SETS = "principal-sets"
+    CONTENT_POLICIES = "content-policies"
+    DETECTORS = "detectors"
+
+    @property
+    def object_kind(self) -> PacificCliPolicyObjectKind:
+        """The ``kind`` objects under this segment are written with."""
+        return next(kind for kind in PacificCliPolicyObjectKind if kind.route is self)
 
 
 class PacificCliPolicyObjectKind(StrEnum):
-    """An object's ``kind`` as a document writes it; the server reads it in any case."""
+    """``PolicyObjectKind``: an object's ``kind`` as a document writes it; the server reads it in any case."""
 
+    GRANT_POLICY = "GrantPolicy"
+    DENY_POLICY = "DenyPolicy"
     PERMISSION_POLICY = "PermissionPolicy"
     AGENT = "Agent"
     SERVICE = "Service"
     RESOURCE_SET = "ResourceSet"
+    PRINCIPAL_SET = "PrincipalSet"
+    CONTENT_POLICY = "ContentPolicy"
+    DETECTOR = "Detector"
 
     @classmethod
     def _missing_(cls, value: object) -> PacificCliPolicyObjectKind | None:
@@ -49,6 +64,10 @@ class PacificCliPolicyObjectKind(StrEnum):
     def route(self) -> PacificCliPolicyKind:
         """The route segment objects of this kind are written under."""
         match self:
+            case PacificCliPolicyObjectKind.GRANT_POLICY:
+                return PacificCliPolicyKind.GRANT_POLICIES
+            case PacificCliPolicyObjectKind.DENY_POLICY:
+                return PacificCliPolicyKind.DENY_POLICIES
             case PacificCliPolicyObjectKind.PERMISSION_POLICY:
                 return PacificCliPolicyKind.PERMISSION_POLICIES
             case PacificCliPolicyObjectKind.AGENT:
@@ -57,6 +76,20 @@ class PacificCliPolicyObjectKind(StrEnum):
                 return PacificCliPolicyKind.SERVICES
             case PacificCliPolicyObjectKind.RESOURCE_SET:
                 return PacificCliPolicyKind.RESOURCE_SETS
+            case PacificCliPolicyObjectKind.PRINCIPAL_SET:
+                return PacificCliPolicyKind.PRINCIPAL_SETS
+            case PacificCliPolicyObjectKind.CONTENT_POLICY:
+                return PacificCliPolicyKind.CONTENT_POLICIES
+            case PacificCliPolicyObjectKind.DETECTOR:
+                return PacificCliPolicyKind.DETECTORS
+
+
+#: The kinds ``attach`` and ``detach`` take.
+PACIFIC_CLI_POLICY_ATTACH_KINDS = (
+    PacificCliPolicyKind.GRANT_POLICIES,
+    PacificCliPolicyKind.DENY_POLICIES,
+    PacificCliPolicyKind.PERMISSION_POLICIES,
+)
 
 
 class PacificCliPrincipalKind(StrEnum):
@@ -66,6 +99,21 @@ class PacificCliPrincipalKind(StrEnum):
     GROUP = "group"
     AGENT = "agent"
     SERVICE = "service"
+    PRINCIPAL_SET = "principal_set"
+
+
+class PacificCliPrincipalRef(BaseModel):
+    """A principal as ``attach`` and ``detach`` name it: its kind and the id the routes take."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: PacificCliPrincipalKind = Field(..., description="The principal's kind")
+    id: PacificCliPrincipalId = Field(..., description="The id the routes take")
+
+    @property
+    def prn(self) -> str:
+        """``prn:<kind>:<id>``, as the backstop route takes a principal."""
+        return f"prn:{self.kind.value.replace('_', '-')}:{self.id}"
 
 
 class PacificCliPrincipalKindPlural(StrEnum):
@@ -75,6 +123,7 @@ class PacificCliPrincipalKindPlural(StrEnum):
     GROUPS = "groups"
     AGENTS = "agents"
     SERVICES = "services"
+    PRINCIPAL_SETS = "principal_sets"
 
     @property
     def principal(self) -> PacificCliPrincipalKind:
@@ -105,11 +154,13 @@ class PacificCliPolicyMetadata(BaseModel):
 
 
 class PacificCliPolicyStatus(BaseModel):
-    """``PolicyObjectStatus``: server-kept state."""
+    """``PolicyObjectStatus``: server-kept state, kept whole so ``get`` prints all of it."""
 
-    model_config = ConfigDict(frozen=True, extra="ignore")
+    model_config = ConfigDict(frozen=True, extra="allow")
 
-    active: bool = Field(..., description="The kill switch")
+    active: bool | None = Field(
+        None, description="The kill switch; null for a kind without one"
+    )
 
 
 class PacificCliPolicyObject(BaseModel):
@@ -124,8 +175,12 @@ class PacificCliPolicyObject(BaseModel):
     kind: PacificCliPolicyObjectKind = Field(..., description="The object's kind")
     metadata: PacificCliPolicyMetadata = Field(..., description="Name and version")
     status: PacificCliPolicyStatus | None = Field(
-        None, description="Server-kept; ignored on write"
+        None, description="Server-kept; never sent on write"
     )
+
+    def written(self) -> PacificCliPolicyObject:
+        """The object as a write or a simulation sends it: without the server-kept status."""
+        return self.model_copy(update={"status": None})
 
 
 class PacificCliPolicyPage(BaseModel):
@@ -249,6 +304,14 @@ class PacificCliPolicyIssue(BaseModel):
     )
 
 
+class PacificCliAttached(PacificCliAttachment):
+    """``PolicyAttachedView``: an attachment just made, and what the server warns it puts in force."""
+
+    warnings: list[PacificCliPolicyIssue] = Field(
+        default_factory=list, description="Each warning"
+    )
+
+
 class PacificCliPolicyErrorBody(BaseModel):
     """``PolicyErrorBody``: every refusal the policy routes answer with."""
 
@@ -297,7 +360,8 @@ class PacificCliSimulateRequest(BaseModel):
     )
     limit: int | None = Field(None, ge=1, description="How many to sample")
     candidate_policies: list[PacificCliPolicyObject] | None = Field(
-        None, description="Unsaved PermissionPolicy objects judged with the active ones"
+        None,
+        description="Unsaved GrantPolicy or DenyPolicy objects judged with the active ones",
     )
 
 
