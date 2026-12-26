@@ -100,6 +100,9 @@ class PacificCliSecretForm(StrEnum):
     BASIC = "basic"
     #: VALUE is an OAuth client's secret, exchanged for the access token sent.
     CLIENT_CREDENTIALS = "client_credentials"
+    #: VALUE is a GitHub App's private key: the server signs with it for the
+    #: installation token sent.
+    GITHUB_APP = "github_app"
 
 
 class PacificCliAgentSecretWrite(StrEnum):
@@ -137,6 +140,20 @@ class PacificCliAgentSecretRequest(BaseModel):
     scopes: list[str] = Field(
         default_factory=list, description="client_credentials: the scopes asked for"
     )
+    app_id: str | None = Field(
+        None, description="github_app: the App's id, or its client id"
+    )
+    installation_id: int | None = Field(
+        None, description="github_app: the installation a token is for"
+    )
+    repositories: list[str] = Field(
+        default_factory=list,
+        description="github_app: the repositories a token reaches, with no owner",
+    )
+    permissions: dict[str, str] = Field(
+        default_factory=dict,
+        description="github_app: what a token may do: read, write or admin of each",
+    )
     expires_at: AwareDatetime | None = Field(
         None, description="When it lapses, with its offset"
     )
@@ -153,9 +170,8 @@ class PacificCliAgentSecretRequest(BaseModel):
     def body(self) -> dict[str, JsonValue]:
         """The request as it is sent: only what was given, and the value itself."""
         sent = self.model_dump(mode="json", exclude_none=True, exclude={"value"})
-        if not self.scopes:
-            del sent["scopes"]
-        return {**sent, "value": self.value.get_secret_value()}
+        given = {field: said for field, said in sent.items() if said not in ([], {})}
+        return {**given, "value": self.value.get_secret_value()}
 
 
 class PacificCliAgentSecretStored(BaseModel):

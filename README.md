@@ -398,6 +398,10 @@ pass show crm/client-secret | pacific admin agent-secrets put crm_oauth \
     --form client_credentials --client-id pacific-agents \
     --token-url https://login.crm.example/oauth/token \
     --destination api.crm.example --value-stdin
+pacific admin agent-secrets put github --form github_app \
+    --app-id 123456 --installation-id 7890123 \
+    --repository billing-service --permission contents=read \
+    --destination api.github.com --value-stdin < app.pem
 pacific admin agent-secrets remove crm_key
 ```
 
@@ -406,7 +410,11 @@ It is never an argument, so it is in no shell history and no process list, and
 the CLI prints it nowhere. `--form` says how it is attached: `bearer` (the
 default) as `Authorization: Bearer`, `header` in a header you name, `basic` as a
 user name's password, `client_credentials` as an OAuth client secret the server
-exchanges for the access token it sends. `--destination` is every address it may
+exchanges for the access token it sends, `github_app` as a GitHub App's private
+key (the `.pem` file, piped in) the server gets each installation token with, so
+nobody stores one again every hour. A token reaches the `--repository` and has
+the `--permission` you name, at least one of each, and nothing else the App was
+granted. `--destination` is every address it may
 ever be sent to, whatever a policy allows; `--expires-at` is when it stops being
 usable. `--description` and `--docs-url` are for the agent: a run that may use
 the secret is shown what it is for and where the API's documentation is

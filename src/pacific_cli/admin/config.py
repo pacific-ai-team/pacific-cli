@@ -50,7 +50,8 @@ PACIFIC_CLI_SECRET_STORE_UNAVAILABLE = "secret_store_unavailable"
 PACIFIC_CLI_AGENT_SECRET_FIELDS_HINT = (
     "Those are fields of the request: form.FORM.FIELD is that form's --FIELD "
     "option (prefix is --credential-prefix), destinations is --destination, "
-    "scopes is --scope, and value is the secret itself."
+    "scopes is --scope, repositories is --repository, permissions is "
+    "--permission, and value is the secret itself."
 )
 PACIFIC_CLI_AGENT_SECRET_STORE_HINT = (
     "Nothing was stored or removed. If it keeps happening, whoever runs this "
