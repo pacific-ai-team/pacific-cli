@@ -56,7 +56,12 @@ def test_a_secret_is_typed_at_a_hidden_prompt_stored_replaced_and_removed(
     stored = _run(runtime, *put, stdin=TYPED)
     was_sent = dict(api.stored["crm_key"])
     replaced = _run(
-        runtime, *put, "--destination", "files.crm.example:8443", stdin=TYPED
+        runtime,
+        *put,
+        "--destination",
+        "files.crm.example:8443",
+        "--replace",
+        stdin=TYPED,
     )
     removed = _run(runtime, "remove", "crm_key", stdin="y\n")
 
@@ -79,6 +84,88 @@ def test_a_secret_is_typed_at_a_hidden_prompt_stored_replaced_and_removed(
     # Typed, and shown nowhere: not as it is typed, and not in what is printed.
     for result in (stored, replaced, removed):
         assert VALUE not in result.output
+
+
+def test_a_name_that_is_taken_is_refused_until_replace_says_to(
+    tmp_path: Path, api: FakeAgentSecretsApi
+) -> None:
+    runtime = _runtime(tmp_path, api)
+    put = ("put", "crm_key", "--destination", "api.crm.example", "--value-stdin")
+    _run(runtime, *put, stdin=VALUE)
+    was = dict(api.stored["crm_key"])
+
+    refused = _run(runtime, *put, "--form", "basic", "--username", "svc", stdin=VALUE)
+    after_the_refusal = dict(api.stored["crm_key"])
+    replaced = _run(
+        runtime, *put, "--form", "basic", "--username", "svc", "--replace", stdin=VALUE
+    )
+
+    assert refused.exit_code == 1
+    assert refused.stdout == ""
+    assert "A secret is already stored as prn:secret:crm_key" in refused.stderr
+    assert "--replace" in refused.stderr
+    assert after_the_refusal == was
+    assert api.stored["crm_key"]["kind"] == "basic"
+    # Said before anything is sent, and on standard error: a script that reads
+    # what was stored reads only that.
+    assert replaced.exit_code == 0, replaced.output
+    assert replaced.stderr == (
+        "Replacing whatever is stored as prn:secret:crm_key: its value, form "
+        "and addresses together, for every agent that uses it.\n"
+    )
+    assert replaced.stdout == (
+        "Replaced prn:secret:crm_key, to be sent only to api.crm.example.\n"
+    )
+    for result in (refused, replaced):
+        assert VALUE not in result.output
+
+
+def test_replace_on_a_name_nobody_has_taken_stores_it(
+    tmp_path: Path, api: FakeAgentSecretsApi
+) -> None:
+    stored = _run(
+        _runtime(tmp_path, api),
+        "put",
+        "crm_key",
+        "--destination",
+        "api.crm.example",
+        "--value-stdin",
+        "--replace",
+        stdin=VALUE,
+    )
+
+    assert stored.exit_code == 0, stored.output
+    assert stored.stdout == (
+        "Stored prn:secret:crm_key, to be sent only to api.crm.example.\n"
+    )
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_a_server_that_cannot_yet_refuse_replaces_and_the_person_is_warned(
+    tmp_path: Path, api: FakeAgentSecretsApi, *, as_json: bool
+) -> None:
+    api.refuses_a_taken_name = False
+    runtime = _runtime(tmp_path, api)
+    put = ["put", "crm_key", "--destination", "api.crm.example", "--value-stdin"]
+    _run(runtime, *put, stdin=VALUE)
+
+    again = _run(runtime, *put, *(["--json"] if as_json else []), stdin=VALUE)
+    meant = _run(runtime, *put, "--replace", stdin=VALUE)
+
+    assert again.exit_code == 0, again.output
+    assert again.stderr.startswith(
+        "WARNING: prn:secret:crm_key was already stored, and it has been replaced.\n"
+    )
+    assert "--replace" in again.stderr
+    if as_json:
+        assert json.loads(again.stdout) == {"name": "crm_key", "written": "replaced"}
+    else:
+        assert again.stdout == (
+            "Replaced prn:secret:crm_key, to be sent only to api.crm.example.\n"
+        )
+    # Said to be meant: no warning, only what is about to happen.
+    assert "WARNING" not in meant.stderr
+    assert VALUE not in again.output
 
 
 def test_the_prompt_asks_again_until_both_entries_match(

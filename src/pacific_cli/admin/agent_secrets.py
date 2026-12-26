@@ -24,6 +24,8 @@ from pacific_cli.admin.config import (
     PACIFIC_CLI_AGENT_SECRET_FIELDS_HINT,
     PACIFIC_CLI_AGENT_SECRET_NAME_PATTERN,
     PACIFIC_CLI_AGENT_SECRET_NAME_RULE,
+    PACIFIC_CLI_AGENT_SECRET_NEW_ONLY_HEADER,
+    PACIFIC_CLI_AGENT_SECRET_NEW_ONLY_VALUE,
     PACIFIC_CLI_AGENT_SECRET_ROUTES_MISSING_HINT,
     PACIFIC_CLI_AGENT_SECRET_STORE_HINT,
     PACIFIC_CLI_AGENT_SECRETS_PATH,
@@ -54,16 +56,42 @@ class PacificCliAgentSecretService:
         )
 
     def put(
-        self, name: str, *, request: PacificCliAgentSecretRequest
+        self,
+        name: str,
+        *,
+        request: PacificCliAgentSecretRequest,
+        replace: bool = False,
     ) -> PacificCliAgentSecretStored:
-        """Store the secret under ``name``, replacing the one stored there if there is one."""
+        """Store the secret under ``name``.
+
+        A name that is taken is refused, unless ``replace`` says to replace
+        what is stored there. It is the server that refuses, asked to by a
+        header: nothing can look first. A server that predates the rule
+        replaces all the same, and the answer's ``written`` says which
+        happened.
+        """
         path = self._path(name)
         sent = f"{HTTPMethod.PUT} {path}"
+        headers = (
+            None
+            if replace
+            else {
+                PACIFIC_CLI_AGENT_SECRET_NEW_ONLY_HEADER: PACIFIC_CLI_AGENT_SECRET_NEW_ONLY_VALUE
+            }
+        )
         try:
             response = self._routes.send(
-                HTTPMethod.PUT, path=path, json_body=request.body()
+                HTTPMethod.PUT, path=path, json_body=request.body(), headers=headers
             )
         except PacificCliApiError as refused:
+            if not replace and refused.status_code == HTTPStatus.PRECONDITION_FAILED:
+                # Not chained, and none of the answer is shown: its status is
+                # all that is read.
+                raise PacificCliError(
+                    f"A secret is already stored as prn:secret:{name}. Nothing "
+                    "was changed. To replace it, its value, form and addresses "
+                    "together, say so with --replace."
+                ) from None
             raise self._shown(request.value, refused=refused, sent=sent) from None
         try:
             return PacificCliAgentSecretStored.model_validate_json(response.content)

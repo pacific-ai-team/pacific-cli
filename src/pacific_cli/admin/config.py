@@ -63,3 +63,18 @@ PACIFIC_CLI_AGENT_SECRET_ECHO_RUN = 12
 PACIFIC_CLI_AGENT_SECRET_ROUTES_MISSING_HINT = (
     "This server has no agent-secret routes; it predates them."
 )
+#: Sent with a write that is to make a secret and not replace one: the server
+#: carries it out only if nothing is stored under the name (RFC 9110,
+#: If-None-Match), and answers 412 otherwise. A server that predates the rule
+#: replaces all the same, and its answer says that it did.
+PACIFIC_CLI_AGENT_SECRET_NEW_ONLY_HEADER = "If-None-Match"
+PACIFIC_CLI_AGENT_SECRET_NEW_ONLY_VALUE = "*"
+#: Shown when a secret was replaced and nobody asked for that: the server is
+#: one that cannot yet refuse a name that is taken.
+PACIFIC_CLI_AGENT_SECRET_REPLACED_UNASKED = (
+    "WARNING: prn:secret:{name} was already stored, and it has been replaced.\n"
+    "This server does not yet refuse a name that is taken, so the secret that "
+    "was there is gone: its value, form and addresses.\n"
+    "If replacing it was not meant, store the old one again. When it is meant, "
+    "say so with --replace."
+)

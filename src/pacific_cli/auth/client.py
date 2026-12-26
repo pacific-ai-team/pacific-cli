@@ -108,8 +108,12 @@ class PacificCliApiClient:
         json_body: JsonValue | None = None,
         form: Mapping[str, str] | None = None,
         files: Sequence[PacificCliUploadPart] = (),
+        headers: Mapping[str, str] | None = None,
     ) -> httpx.Response:
-        """Send one request; a refusal raises :class:`PacificCliApiError` with the server's reason."""
+        """Send one request; a refusal raises :class:`PacificCliApiError` with the server's reason.
+
+        ``headers`` go with it beside the credential, which they cannot replace.
+        """
         response = self._send(
             method,
             path=path,
@@ -117,6 +121,7 @@ class PacificCliApiClient:
             json_body=json_body,
             form=form,
             files=files,
+            headers=headers,
         )
         # Retried once with a fresh token. An upload is retried too: each attempt
         # opens its files anew (see _send).
@@ -135,6 +140,7 @@ class PacificCliApiClient:
                 json_body=json_body,
                 form=form,
                 files=files,
+                headers=headers,
             )
         if response.is_error:
             raise PacificCliApiError(
@@ -182,6 +188,7 @@ class PacificCliApiClient:
         json_body: JsonValue | None,
         form: Mapping[str, str] | None,
         files: Sequence[PacificCliUploadPart],
+        headers: Mapping[str, str] | None = None,
     ) -> httpx.Response:
         bearer = self.bearer()
         # Opened for this attempt only: httpx streams each file as it sends, so
@@ -202,7 +209,8 @@ class PacificCliApiClient:
                     for part in files
                 ]
                 or None,
-                headers={"Authorization": f"Bearer {bearer}"},
+                # The credential last: nothing a caller passes stands in for it.
+                headers={**(headers or {}), "Authorization": f"Bearer {bearer}"},
             )
 
     def _refresh(self, session: PacificCliOAuthCredential) -> PacificCliOAuthCredential:
