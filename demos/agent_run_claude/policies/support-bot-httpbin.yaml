@@ -1,0 +1,30 @@
+# What support_bot's runs may do with httpbin_demo, a made-up token.
+#
+# One request: GET httpbin's echo endpoint, which repeats the request it was
+# sent, headers included, so its reply carries the token. The egress finds the
+# token in the reply and withholds the reply whole: the run is told it was
+# withheld, and never sees the token. Anything else with it is refused: another
+# path, another method, and (by the secret's own list of addresses) any other
+# host.
+api_version: policy.pacific.app/v1alpha1
+kind: PermissionPolicy
+metadata:
+  name: support-bot-httpbin
+  description: Agent run demo - what support_bot may do with httpbin_demo
+  change_note: GET httpbin's echo endpoint, nothing else
+spec:
+  role: grant
+  mode: allowlist
+  statements:
+    - sid: Echo
+      description: Attach httpbin_demo to a GET of httpbin's echo endpoint
+      effect: allow
+      actions: ["secret:Use"]
+      resources: ["prn:secret:httpbin_demo"]
+      when:
+        - attr: context.destination.method
+          op: in
+          value: ["GET"]
+        - attr: context.destination.path
+          op: in
+          value: ["/anything"]

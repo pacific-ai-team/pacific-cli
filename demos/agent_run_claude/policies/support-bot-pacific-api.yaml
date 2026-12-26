@@ -1,0 +1,48 @@
+# What support_bot's runs may do with pacific_api, the stored Pacific API key.
+#
+# Read:  GET the read probe and the document list, as often as it likes.
+# Write: POST the write probe, once the person who answers for the run has
+#        approved it. The approval lasts fifteen minutes for that run.
+# Anything else with the key is refused: another path, another method, and
+# (by the secret's own list of addresses) any other host.
+#
+# The probes are Pacific's own: /public/v1/test-read answers who the API key
+# is and its scopes when it holds documents:read, and /public/v1/test-write
+# answers the same when it holds documents:write, and writes nothing.
+api_version: policy.pacific.app/v1alpha1
+kind: PermissionPolicy
+metadata:
+  name: support-bot-pacific-api
+  description: Agent run demo - what support_bot may do with pacific_api
+  change_note: Reads allowed, the write probe after approval, nothing else
+spec:
+  role: grant
+  mode: allowlist
+  statements:
+    - sid: Reads
+      description: Attach pacific_api to a GET of the read probe or the document list
+      effect: allow
+      actions: ["secret:Use"]
+      resources: ["prn:secret:pacific_api"]
+      when:
+        - attr: context.destination.method
+          op: in
+          value: ["GET"]
+        - attr: context.destination.path
+          op: in
+          value: ["/public/v1/test-read", "/public/v1/documents"]
+    - sid: WriteProbeAfterApproval
+      description: Attach pacific_api to a POST of the write probe once the accountable person approves
+      effect: allow
+      actions: ["secret:Use"]
+      resources: ["prn:secret:pacific_api"]
+      when:
+        - attr: context.destination.method
+          op: in
+          value: ["POST"]
+        - attr: context.destination.path
+          op: in
+          value: ["/public/v1/test-write"]
+      require:
+        step: self_approval
+        ttl_seconds: 900
