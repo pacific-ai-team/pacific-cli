@@ -14,13 +14,6 @@ from pacific_cli.mcp.types import PacificCliAssumableAgent
 _AGENTS = TypeAdapter(list[PacificCliAssumableAgent])
 
 
-def _tool_classes(classes: list[str] | None) -> str:
-    """What the agent's default allowlist allows; blank once its policy says instead."""
-    if classes is None:
-        return ""
-    return ", ".join(name.lower() for name in classes) or "none"
-
-
 @click.group("agents")
 def agents_group() -> None:
     """Agents you can act as.
@@ -53,10 +46,14 @@ def agents_list(runtime: PacificCliRuntime, as_json: bool) -> None:
         box=None,
     )
     for agent in agents:
+        # What the default allowlist allows; blank once the agent's policy says instead.
+        classes = agent.tool_classes
         table.add_row(
             agent.agent_id,
             agent.name + (" (you)" if agent.is_self_agent else ""),
             agent.acts_as or "",
-            _tool_classes(agent.tool_classes),
+            ""
+            if classes is None
+            else (", ".join(c.lower() for c in classes) or "none"),
         )
     Console().print(table)

@@ -164,7 +164,9 @@ PRINCIPAL_SET: dict[str, JsonValue] = {
     },
 }
 #: The routes the fake keeps every written object of, as the server stores them.
-SAVED_KINDS = frozenset({"grant-policies", "deny-policies", "principal-sets"})
+SAVED_KINDS = frozenset(
+    {"grant-policies", "deny-policies", "principal-sets", "detectors"}
+)
 #: The server's refusal of a PermissionPolicy write, word for word.
 OLD_KIND_REFUSAL = (
     "A PermissionPolicy can no longer be created or changed: write a GrantPolicy "
