@@ -72,9 +72,11 @@ class FakeKeysApi:
     """The key routes. Each bearer is one kind of caller."""
 
     #: Sessions the server treats as fresh keys:manage sign-ins.
-    managers = {"pacific_oat_one_off", "pacific_oat_stored_manager"}
+    managers: frozenset[str] = frozenset(
+        {"pacific_oat_one_off", "pacific_oat_stored_manager"}
+    )
     #: A keys:manage sign-in from hours ago: may list, may not create.
-    stale = {"pacific_oat_stored_stale"}
+    stale: frozenset[str] = frozenset({"pacific_oat_stored_stale"})
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, str]] = []
@@ -83,6 +85,10 @@ class FakeKeysApi:
         self.key_limit_reached = False
         #: What the broker's token endpoint answers a refresh with.
         self.refresh_answer = httpx.Response(400, json={"error": "invalid_grant"})
+        #: Bearers the server takes for something other than a browser session.
+        self.non_sessions: frozenset[str] = frozenset()
+        #: Sessions the server no longer finds live.
+        self.inactive: frozenset[str] = frozenset()
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         if request.url.path == "/v1/mcp/oauth/token":
@@ -103,8 +109,10 @@ class FakeKeysApi:
                     },
                 },
             )
-        if not bearer.startswith("pacific_oat_"):
+        if not bearer.startswith("pacific_oat_") or bearer in self.non_sessions:
             return _refusal("browser_session_required")
+        if bearer in self.inactive:
+            return _refusal("session_inactive", status=401)
         if bearer not in self.managers | self.stale:
             return _refusal("key_management_not_granted")
         creating = request.method == "POST"
@@ -397,3 +405,60 @@ def test_create_prints_the_key_once_with_no_scopes(
     assert result.stdout.strip() == "pacific_sk_live_new"
     assert "Key api_key_1, expires never." in result.stderr
     assert api.minted == [{"name": "CI", "expires_in": "7d"}]
+
+
+def test_an_agent_key_in_the_environment_never_stands_in_for_a_browser_sign_in(
+    tmp_path: Path, api: FakeKeysApi
+) -> None:
+    """``PACIFIC_API_KEY`` holding an agent identity's key: never sent to a key route."""
+    settings = PacificCliSettings(config_dir=tmp_path)
+    http = httpx.Client(transport=httpx.MockTransport(api.handle))
+    runtime = PacificCliRuntime(
+        settings,
+        environment=PacificCliEnvironment(
+            profile=None, api_key=SecretStr("pacific_sk_agent_key"), base_url=BASE
+        ),
+        http=http,
+        requested_profile=None,
+    )
+    sign_in = FakeSignIn(http, settings=settings)
+    runtime.oauth = sign_in
+    notices: list[str] = []
+    service = PacificCliKeyService(
+        runtime, open_browser=lambda *, url: None, notify=notices.append
+    )
+
+    service.list_keys()
+
+    assert sign_in.asked_for == [True]
+    assert [bearer for _, _, bearer in api.calls] == ["pacific_oat_one_off"]
+    assert "never with a key" in notices[0]
+
+
+@pytest.mark.parametrize(
+    "reason",
+    ["browser_session_required", "key_management_not_granted", "session_inactive"],
+)
+def test_a_key_route_refusal_is_reported_with_the_servers_reason(
+    tmp_path: Path, api: FakeKeysApi, reason: str
+) -> None:
+    """A one-off sign-in the server refuses as a key manager: its reason, not a retry."""
+    service, sign_in, _ = _keys(
+        tmp_path,
+        api,
+        credential=PacificCliApiKeyCredential(api_key=SecretStr("pacific_sk_mine")),
+    )
+    api.managers = frozenset()
+    api.stale = frozenset()
+    sign_in_session = "pacific_oat_one_off"
+    if reason == "browser_session_required":
+        api.non_sessions = frozenset({sign_in_session})
+    elif reason == "session_inactive":
+        api.inactive = frozenset({sign_in_session})
+
+    with pytest.raises(PacificCliApiError) as refused:
+        service.list_keys()
+
+    assert f"{reason}: refused: {reason}" in refused.value.message
+    assert sign_in.asked_for == [True], "signed in once, not again"
+    assert "pacific_sk_mine" not in refused.value.format_message()

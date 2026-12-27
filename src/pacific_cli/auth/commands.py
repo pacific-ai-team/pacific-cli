@@ -18,6 +18,7 @@ from pacific_cli.auth.config import (
 )
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import (
+    PacificCliApiError,
     PacificCliApiKeyCredential,
     PacificCliCredential,
     PacificCliError,
@@ -26,6 +27,8 @@ from pacific_cli.auth.types import (
     PacificCliSessionSlot,
 )
 from pacific_cli.config import PACIFIC_CLI_PROBE_PATH
+from pacific_cli.policy.service import PacificCliPolicyService
+from pacific_cli.policy.types import PacificCliPolicyMe
 
 
 def _describe(
@@ -323,8 +326,10 @@ def auth_set_key(runtime: PacificCliRuntime, from_stdin: bool) -> None:
 def whoami_command(runtime: PacificCliRuntime) -> None:
     """Show who you are signed in as.
 
-    Asks the server who this profile acts as: the person, how the credential
-    authenticated, and for an agent's key, the agent identity it acts as.
+    Asks the server who this profile acts as: you, or for an agent's key, the
+    agent identity (its id and name) beside the person it is bound to. What
+    either may do is its policy, which the last line says how to read: a
+    credential carries no scopes.
     """
     client = runtime.client()
     profile = client.profile
@@ -334,8 +339,31 @@ def whoami_command(runtime: PacificCliRuntime) -> None:
     ).data
     click.echo(f"user:    {probe.user_id}")
     click.echo(f"auth:    {probe.auth_type}")
-    if probe.agent_identity_id is not None:
-        click.echo(f"agent:   {probe.agent_identity_id}")
+    try:
+        me: PacificCliPolicyMe | None = PacificCliPolicyService(client).me()
+    except PacificCliApiError as exc:
+        # Who the credential is still stands on the probe; why the policy
+        # engine would not say more is printed, never dropped.
+        me = None
+        click.echo(f"policy:  the server would not say: {exc.message}")
+    agent = None if me is None else me.session_agent
+    if agent is not None:
+        click.echo(
+            f"acting:  agent {agent.id} ({agent.name}), for user {probe.user_id}"
+        )
+        click.echo(
+            f"policy:  `pacific policy get {agent.id} --kind agents`, and what it "
+            f"may call now: `pacific access agent {agent.id}`"
+        )
+    elif probe.agent_identity_id is not None:
+        click.echo(f"acting:  agent identity {probe.agent_identity_id}")
+    else:
+        click.echo("acting:  you")
+        if me is not None:
+            click.echo(
+                "policy:  `pacific policy me`, and what you may call now: "
+                f"`pacific access user {me.principal.email or me.principal.id}`"
+            )
     if profile.mcp_url is not None:
         click.echo(
             f"mcp:     {profile.mcp_url} -- "

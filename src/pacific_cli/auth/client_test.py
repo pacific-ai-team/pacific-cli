@@ -342,3 +342,77 @@ def test_a_proxy_timeout_page_is_its_title_and_names_the_request(
     assert refused.value.message == (
         "524 from GET /public/v1/documents: pacific.app | 524: A timeout occurred"
     )
+
+
+def test_a_structured_refusal_is_its_reason_message_and_request_id(
+    tmp_path: Path, server: FakeServer
+) -> None:
+    client, _ = _client(
+        tmp_path,
+        server,
+        credential=PacificCliApiKeyCredential(api_key=SecretStr("sk_live_key")),
+    )
+    server.next_response = httpx.Response(
+        403,
+        json={
+            "detail": {
+                "reason": "agent_credential_refused",
+                "message": "An agent identity's credential cannot administer the organization.",
+            }
+        },
+        headers={"X-Request-Id": "req-7f3a"},
+    )
+
+    with pytest.raises(PacificCliApiError) as refused:
+        client.request(HTTPMethod.GET, path="/public/v1/policy/principals/me")
+
+    assert refused.value.request_id == "req-7f3a"
+    assert refused.value.format_message() == (
+        "403 Forbidden from GET /public/v1/policy/principals/me: "
+        "agent_credential_refused: An agent identity's credential cannot "
+        "administer the organization.\nrequest id: req-7f3a"
+    )
+    assert refused.value.replaced("said again").format_message() == (
+        "said again\nrequest id: req-7f3a"
+    )
+
+
+def test_a_scope_named_in_a_refusal_is_printed_as_the_server_said_it(
+    tmp_path: Path, server: FakeServer
+) -> None:
+    """A key minted with scopes and not yet settled: the server's words, no scope advice added."""
+    client, _ = _client(
+        tmp_path,
+        server,
+        credential=PacificCliApiKeyCredential(api_key=SecretStr("sk_live_key")),
+    )
+    detail = (
+        "API key was minted with scopes and is not yet settled into an agent identity"
+    )
+    server.next_response = httpx.Response(401, json={"detail": detail})
+
+    with pytest.raises(PacificCliApiError) as refused:
+        client.request(HTTPMethod.GET, path="/public/v1/test-read")
+
+    assert refused.value.format_message() == (
+        f"401 Unauthorized from GET /public/v1/test-read: {detail}"
+    )
+
+
+def test_a_refusal_that_repeats_the_bearer_never_prints_it(
+    tmp_path: Path, server: FakeServer
+) -> None:
+    client, _ = _client(
+        tmp_path,
+        server,
+        credential=PacificCliApiKeyCredential(api_key=SecretStr("sk_live_key")),
+    )
+    server.next_response = httpx.Response(
+        401, json={"detail": "Unknown API key sk_live_key for this organization"}
+    )
+
+    with pytest.raises(PacificCliApiError) as refused:
+        client.request(HTTPMethod.GET, path="/public/v1/test-read")
+
+    assert "sk_live_key" not in refused.value.format_message()
+    assert "Unknown API key [credential] for this organization" in refused.value.message

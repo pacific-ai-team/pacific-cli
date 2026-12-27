@@ -91,6 +91,13 @@ PACIFIC_CLI_OAUTH_INVALID_GRANT = "invalid_grant"
 #: The answer header carrying the server's id for a request: the id its call
 #: history, change history and Observe entries are keyed on.
 PACIFIC_CLI_REQUEST_ID_HEADER = "X-Request-Id"
+#: Said after the server's reason when it refuses a browser session the CLI
+#: just renewed. A session approved for less than its member (the data scopes
+#: a token once held) is one: the server refuses it rather than widen it.
+PACIFIC_CLI_SESSION_REFUSED = (
+    "The server refused this browser session even after renewing it, so it "
+    "cannot be used: sign in again with `pacific login`."
+)
 #: What stands in for a credential an answer repeated back.
 PACIFIC_CLI_REDACTED = "[credential]"
 #: Shorter than this, a "bearer" is no credential worth blanking (and would

@@ -46,9 +46,12 @@ servers and `credentials.json` (mode 0600) the keys and sessions.
 ## Signing in
 
 - **API key** — `pacific auth set-key` (or `--stdin`). Your own key acts as
-  you: whatever you may do, it may do, and it carries no scopes. For a
-  credential that may do less than you, use an agent identity's key: the
-  agent's policy decides what it may call.
+  you on every endpoint that takes a personal key: it has your access there,
+  and it carries no scopes. Managing API keys is not one of those endpoints:
+  it takes a browser sign-in that asked for `keys:manage` (see
+  [API keys](#api-keys)), never a key. For a credential that may do less than
+  you, use an agent identity's key: the agent's policy decides what it may
+  call.
 - **Browser** — `pacific login` opens the server's sign-in page and waits
   on a loopback port, as Claude Code does (RFC 8252: discovery, a client
   registered for that one redirect, PKCE S256, the token bound to the public
@@ -80,6 +83,36 @@ pacific whoami                          # who the server says you are: user, how
 curl -H "Authorization: Bearer $(pacific auth token)" "$URL/public/v1/documents"
 pacific logout                          # revokes the browser sessions (API and MCP)
 ```
+
+`whoami` says who a command acts as. For your own key or sign-in it prints
+`acting:  you` and points at `pacific policy me`; for an agent's key it prints
+the agent's id and name and points at that agent's policy
+(`pacific policy get AGENT_ID --kind agents`) and at `pacific access agent
+AGENT_ID`. What a credential may do is always a policy, never a flag on the
+credential.
+
+### Keys minted with scopes
+
+A personal key minted before keys stopped carrying scopes is settled by the
+server when it upgrades. A key that held every scope keeps acting as you. A
+narrower one (say, minted for search alone) is rebound to a new agent identity,
+named after the key, that acts for you and is allowed what the key's scopes
+allowed, so the key gains nothing. The key's value does not change, and it
+leaves your own key list: it is listed with that agent's keys.
+
+```bash
+pacific whoami
+# profile: ci -> https://api.pacific.app
+# user:    0190a1b2-...
+# auth:    pat
+# acting:  agent ci-search-key (ci-search-key), for user 0190a1b2-...
+# policy:  `pacific policy get ci-search-key --kind agents`, and what it may call now: `pacific access agent ci-search-key`
+pacific policy get ci-search-key --kind agents > ci-search-key.json   # widen or narrow it here
+pacific policy apply -f ci-search-key.json
+```
+
+To give the job your own access again, mint a new personal key (`pacific keys
+create`) and revoke the old one.
 
 ## Trying it, and the sample documents
 

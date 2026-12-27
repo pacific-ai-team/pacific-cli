@@ -271,6 +271,10 @@ class PacificCliPolicyMe(BaseModel):
     principal: PacificCliPrincipal = Field(..., description="The calling person")
     is_admin: bool = Field(..., description="Whether they administer the organization")
     groups: list[PacificCliPrincipal] = Field(..., description="Their directory groups")
+    session_agent: PacificCliPrincipal | None = Field(
+        None,
+        description="The agent identity this credential acts as, when it acts as one",
+    )
     policies: PacificCliAttachmentList = Field(..., description="What applies to them")
     #: The server works this one out from the organization's modes. The copy
     #: inside ``policies`` is left at its default on this route.

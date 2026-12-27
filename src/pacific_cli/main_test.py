@@ -8,10 +8,12 @@ client talks to a fake server, which is how ``ctx.obj`` reaches every command.
 import ast
 import json
 import re
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
+import click
 import httpx
 import pytest
 from click.testing import CliRunner
@@ -88,6 +90,8 @@ class FakePacific:
         #: The agent identity the key acts as; None for a person's own key.
         self.agent_identity_id: str | None = None
         self.requests = 0
+        #: The organization's Policy API is off: the policy routes answer 404.
+        self.policy_api_off = False
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         assert request.headers["Authorization"] == "Bearer sk_live_admin"
@@ -140,12 +144,23 @@ class FakePacific:
                 },
             )
         if path == "/public/v1/policy/principals/me":
+            if self.policy_api_off:
+                return httpx.Response(404, json={"detail": "Not Found"})
+            agent: JsonValue = None
+            if self.agent_identity_id is not None:
+                agent = {
+                    "kind": "agent",
+                    "id": "deal-bot",
+                    "prn": "prn:agent:deal-bot",
+                    "name": "Deal bot",
+                }
             return httpx.Response(
                 200,
                 json={
                     "principal": ALICE,
                     "is_admin": True,
                     "groups": [],
+                    "session_agent": agent,
                     "policies": {"items": []},
                 },
             )
@@ -349,7 +364,37 @@ def test_whoami_names_the_agent_an_agent_key_acts_as(
 
     assert status.exit_code == 0, status.output
     assert f"user:    {ALICE_ID}" in status.output
-    assert f"agent:   {AGENT_ID}" in status.output
+    assert f"acting:  agent deal-bot (Deal bot), for user {ALICE_ID}" in status.output
+    assert "`pacific policy get deal-bot --kind agents`" in status.output
+    assert "`pacific access agent deal-bot`" in status.output
+    assert "--scope" not in status.output and "scope" not in status.output
+    assert "sk_live_admin" not in status.output
+
+
+def test_whoami_says_a_personal_key_acts_as_you_and_points_at_your_policy(
+    runtime: PacificCliRuntime, server: FakePacific
+) -> None:
+    status = CliRunner().invoke(whoami_command, [], obj=runtime)
+
+    assert status.exit_code == 0, status.output
+    assert "acting:  you" in status.output
+    assert "agent" not in status.output
+    assert "`pacific policy me`" in status.output
+    assert f"`pacific access user {ALICE['email']}`" in status.output
+    assert "scope" not in status.output
+
+
+def test_whoami_prints_why_the_policy_engine_would_not_answer(
+    runtime: PacificCliRuntime, server: FakePacific
+) -> None:
+    server.policy_api_off = True
+
+    status = CliRunner().invoke(whoami_command, [], obj=runtime)
+
+    assert status.exit_code == 0, status.output
+    assert "acting:  you" in status.output
+    assert "policy:  the server would not say:" in status.output
+    assert "Policy API" in status.output
 
 
 @pytest.mark.parametrize(
@@ -742,3 +787,33 @@ def test_the_profile_code_imports_nothing_of_agent_runs() -> None:
             ]
 
     assert offenders == []
+
+
+def _every_help(command: click.Command, *, path: tuple[str, ...]) -> Iterator[str]:
+    """``--help`` of ``command`` and of every command under it."""
+    with click.Context(command, info_name=" ".join(path)) as context:
+        yield command.get_help(context)
+    if isinstance(command, click.Group):
+        for name, child in command.commands.items():
+            yield from _every_help(child, path=(*path, name))
+
+
+#: A legacy data scope (``tools:read``, ``documents:write``): what a token once
+#: carried, and what no credential carries now.
+LEGACY_SCOPE = re.compile(r"\b[a-z_]+s:(?:read|write|run|manage)\b")
+
+
+def test_help_names_no_legacy_scope_and_keeps_actions_and_tool_names_apart() -> None:
+    """``tools:read`` (a scope), ``tool:Read`` (a policy action), ``search_content`` (a tool) never blur.
+
+    ``keys:manage`` is the one scope a sign-in may carry, so the only scope
+    help names. A policy action is written ``service:Verb``; a catalog tool
+    name is snake_case and never followed by ``:``.
+    """
+    helps = "\n".join(_every_help(pacific_cli, path=("pacific",)))
+    readme = (Path(__file__).parents[2] / "README.md").read_text(encoding="utf-8")
+
+    for text in (helps, readme):
+        assert set(LEGACY_SCOPE.findall(text)) <= {"keys:manage"}
+        assert not re.search(r"\btool:read\b", text), "an action is tool:Read"
+        assert not re.search(r"\bsearch_content:", text)

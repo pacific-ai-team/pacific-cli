@@ -16,11 +16,15 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from pacific_cli.auth.config import PacificCliSettings
 from pacific_cli.auth.oauth import PacificCliLoopbackListener, PacificCliOAuthService
-from pacific_cli.auth.types import PacificCliError, PacificCliOAuthCredential
+from pacific_cli.auth.types import (
+    PacificCliError,
+    PacificCliOAuthClientId,
+    PacificCliOAuthCredential,
+)
 
 BASE = "http://pacific.test"
 BROKER = f"{BASE}/v1/mcp/oauth"
@@ -30,7 +34,8 @@ USER_ID = "0190a1b2-0000-7000-8000-000000000001"
 MCP = "http://mcp.pacific.test"
 #: What the broker lets a public API sign-in name (``MCP_BROKER_SCOPES_SUPPORTED``
 #: and ``keys:manage``).
-PUBLIC_API_SCOPES = {"openid", "profile", "email", "offline_access", "keys:manage"}
+KEY_MANAGEMENT = "keys:manage"
+PUBLIC_API_SCOPES = {"openid", "profile", "email", "offline_access", KEY_MANAGEMENT}
 
 
 class FakeGrant(BaseModel):
@@ -52,6 +57,10 @@ class FakeBroker:
         self.live_access: dict[str, str | None] = {}
         #: The scope each client's grant asked for; a refresh keeps it.
         self.scopes: dict[str, str | None] = {}
+        #: The resource each live access token is bound to.
+        self.resources: dict[str, str] = {}
+        #: The resource each client's grant named; a refresh keeps it.
+        self.grant_resources: dict[str, str] = {}
         #: A server whose public API takes only API keys and its own OAuth
         #: apps' tokens refuses a broker session.
         self.public_api_takes_sessions = True
@@ -70,10 +79,12 @@ class FakeBroker:
             if self.mcp_document is None:
                 return httpx.Response(404)
             return httpx.Response(200, json=self.mcp_document)
+        if path == "/public/v1/keys":
+            return self._keys(request)
         if path == "/public/v1/test-read":
             bearer = request.headers["Authorization"].removeprefix("Bearer ")
-            if not self.public_api_takes_sessions or bearer not in self.live_access:
-                return httpx.Response(401, json={"detail": "Invalid API key"})
+            if not self._public_api_takes(bearer):
+                return httpx.Response(401, json={"detail": "Invalid token"})
             # A credential carries no scopes, so the probe answers any accepted one.
             return httpx.Response(
                 200,
@@ -122,6 +133,52 @@ class FakeBroker:
             return httpx.Response(200, json={})
         return httpx.Response(404)
 
+    def legacy_session(self, *, scope: str) -> PacificCliOAuthCredential:
+        """A session approved before tokens stopped carrying data scopes.
+
+        The broker no longer grants one, but a session approved then still
+        refreshes, and the public API refuses every token it issues.
+        """
+        client_id = secrets.token_hex(8)
+        self.scopes[client_id] = scope
+        self.grant_resources[client_id] = RESOURCE
+        issued = self._issue(client_id).json()
+        return PacificCliOAuthCredential(
+            access_token=SecretStr(issued["access_token"]),
+            refresh_token=SecretStr(issued["refresh_token"]),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+            client_id=PacificCliOAuthClientId(client_id),
+            issuer=BASE,
+            token_endpoint=f"{BROKER}/token",
+            revocation_endpoint=f"{BROKER}/revoke",
+            resource=RESOURCE,
+        )
+
+    def _public_api_takes(self, bearer: str) -> bool:
+        """As ``public_api_principal``: a live session bound to the public API, approved for no data scope."""
+        if not self.public_api_takes_sessions or bearer not in self.live_access:
+            return False
+        if self.resources[bearer] != RESOURCE:
+            return False
+        scope = set((self.live_access[bearer] or "").split())
+        return scope <= PUBLIC_API_SCOPES
+
+    def _keys(self, request: httpx.Request) -> httpx.Response:
+        """The key routes' gate (``key_manager``): only a session that asked for keys:manage."""
+        bearer = request.headers["Authorization"].removeprefix("Bearer ")
+        if not bearer.startswith("pacific_oat_"):
+            reason = "browser_session_required"
+        elif bearer not in self.live_access or self.resources[bearer] != RESOURCE:
+            reason = "session_inactive"
+        elif KEY_MANAGEMENT not in (self.live_access[bearer] or "").split():
+            reason = "key_management_not_granted"
+        else:
+            return httpx.Response(200, json={"data": []})
+        return httpx.Response(
+            403 if reason != "session_inactive" else 401,
+            json={"detail": {"reason": reason, "message": f"refused: {reason}"}},
+        )
+
     def approve(
         self, authorize_url: str, *, tamper: dict[str, str] | None = None
     ) -> str:
@@ -169,6 +226,7 @@ class FakeBroker:
             ):
                 return httpx.Response(400, json={"error": "invalid_grant"})
             self.scopes[form["client_id"]] = grant.scope
+            self.grant_resources[form["client_id"]] = grant.resource
             return self._issue(form["client_id"])
         if form["grant_type"] == "refresh_token":
             if self.live_refresh.get(form["client_id"]) != form["refresh_token"]:
@@ -186,6 +244,7 @@ class FakeBroker:
         refresh = secrets.token_urlsafe(16)
         access = f"pacific_oat_{secrets.token_urlsafe(8)}"
         self.live_access[access] = self.scopes[client_id]
+        self.resources[access] = self.grant_resources[client_id]
         self.live_refresh[client_id] = refresh
         return httpx.Response(
             200,

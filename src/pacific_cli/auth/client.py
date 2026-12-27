@@ -16,6 +16,7 @@ from pacific_cli.auth.config import (
     PACIFIC_CLI_REDACT_MIN_CHARS,
     PACIFIC_CLI_REDACTED,
     PACIFIC_CLI_REQUEST_ID_HEADER,
+    PACIFIC_CLI_SESSION_REFUSED,
     PacificCliSettings,
 )
 from pacific_cli.auth.oauth import PacificCliOAuthService
@@ -148,8 +149,17 @@ class PacificCliApiClient:
                 headers=headers,
             )
         if response.is_error:
+            message = self._refusal(response, bearer=self._sent_bearer(response))
+            if response.status_code == httpx.codes.UNAUTHORIZED and isinstance(
+                self._credential, PacificCliOAuthCredential
+            ):
+                # Renewed and still refused: the session itself is not one the
+                # public API takes (approved under scopes a token no longer
+                # holds, or switched off). The server's reason stays as it said
+                # it; the CLI names only the fix.
+                message = f"{message}\n{PACIFIC_CLI_SESSION_REFUSED}"
             raise PacificCliApiError(
-                self._refusal(response, bearer=self._sent_bearer(response)),
+                message,
                 status_code=response.status_code,
                 body=response.content,
                 request_id=response.headers.get(PACIFIC_CLI_REQUEST_ID_HEADER),
