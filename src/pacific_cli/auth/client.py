@@ -12,7 +12,12 @@ from http import HTTPMethod
 import httpx
 from pydantic import BaseModel, JsonValue, TypeAdapter, ValidationError
 
-from pacific_cli.auth.config import PacificCliSettings
+from pacific_cli.auth.config import (
+    PACIFIC_CLI_REDACT_MIN_CHARS,
+    PACIFIC_CLI_REDACTED,
+    PACIFIC_CLI_REQUEST_ID_HEADER,
+    PacificCliSettings,
+)
 from pacific_cli.auth.oauth import PacificCliOAuthService
 from pacific_cli.auth.profiles import PacificCliProfileService
 from pacific_cli.auth.sessions import PacificCliSessionRenewer
@@ -144,9 +149,10 @@ class PacificCliApiClient:
             )
         if response.is_error:
             raise PacificCliApiError(
-                self._refusal(response),
+                self._refusal(response, bearer=self._sent_bearer(response)),
                 status_code=response.status_code,
                 body=response.content,
+                request_id=response.headers.get(PACIFIC_CLI_REQUEST_ID_HEADER),
             )
         return response
 
@@ -177,6 +183,7 @@ class PacificCliApiClient:
         return PacificCliReply[ModelT](
             parsed=model.model_validate_json(response.content),
             raw=_JSON.validate_json(response.content),
+            request_id=response.headers.get(PACIFIC_CLI_REQUEST_ID_HEADER),
         )
 
     def _send(
@@ -226,13 +233,32 @@ class PacificCliApiClient:
         return renewed
 
     @staticmethod
-    def _refusal(response: httpx.Response) -> str:
+    def _sent_bearer(response: httpx.Response) -> str:
+        """The bearer the refused request carried, so the refusal never repeats it."""
+        return (
+            response.request.headers.get("Authorization", "")
+            .removeprefix("Bearer ")
+            .strip()
+        )
+
+    @staticmethod
+    def _refusal(response: httpx.Response, *, bearer: str) -> str:
         """The server's reason, as one line: its code and message, or FastAPI's detail.
 
         It names the request, because one command can send several. A page from
         a proxy in front of the server (a Cloudflare timeout) is HTML; only its
-        title is shown, not the page.
+        title is shown, not the page. A structured refusal (``detail`` with a
+        ``reason``) is shown as its reason and sentence, as the server said them;
+        the CLI reads no meaning into the reason. Should the answer repeat the
+        credential the request carried, it is blanked: a bearer is never printed.
         """
+        line = PacificCliApiClient._refusal_line(response)
+        if len(bearer) >= PACIFIC_CLI_REDACT_MIN_CHARS and bearer in line:
+            line = line.replace(bearer, PACIFIC_CLI_REDACTED)
+        return line
+
+    @staticmethod
+    def _refusal_line(response: httpx.Response) -> str:
         reason = response.reason_phrase.strip("<> ")
         reason = "" if reason in ("", "none") else f" {reason}"
         request = response.request
@@ -257,6 +283,11 @@ class PacificCliApiClient:
         parts = [part for part in (body.error, body.message) if part]
         if isinstance(body.detail, str):
             parts.append(body.detail)
+        elif isinstance(body.detail, dict) and isinstance(
+            reason := body.detail.get("reason"), str
+        ):
+            message = body.detail.get("message")
+            parts.append(f"{reason}: {message}" if isinstance(message, str) else reason)
         elif body.detail is not None:
             parts.append(json.dumps(body.detail))
         return f"{prefix}: {' - '.join(parts)}" if parts else prefix

@@ -132,20 +132,19 @@ file goes to `/ingest`; more go to `/ingest/bulk` in batches of
 ```bash
 pacific policy apply -f sales-crm.yaml --dry-run       # the server's verdict, nothing written
 pacific policy apply -f sales-crm.yaml                 # create, or write the next version
-pacific policy ls                                      # grant policies; --kind deny-policies|principal-sets|...
+pacific policy ls                                      # permission policies; --kind agents|principal-sets|...
 pacific policy get sales-crm > sales-crm.json          # edit, then apply it back
-pacific policy get guardrails --kind deny-policies
+pacific policy versions sales-crm                      # every saved version, the one in force marked
+pacific policy changes                                 # the organization's change history, with request ids
 pacific policy rm sales-team --kind principal-sets
 pacific principals user --query alice
 pacific policy attach sales-crm user alice@acme.com
 pacific policy attach sales-crm group "Investment Committee"
 pacific policy attach sales-crm principal_set sales-team
-pacific policy attach default-access organization        # a grant for everyone in the organization
-pacific policy attach block-exports user bob@acme.com --kind deny-policies
-pacific policy attach block-exports organization --kind deny-policies
+pacific policy attach block-exports organization       # a backstop, for the whole organization
 pacific policy attached user alice@acme.com
 pacific policy detach sales-crm user alice@acme.com
-pacific policy detach block-exports organization --kind deny-policies
+pacific policy detach block-exports organization
 pacific policy me
 pacific policy enforcement                             # whether your organization enforces tool calls and documents now
 pacific policy simulate --as alice@acme.com                          # what she can search now
@@ -159,7 +158,7 @@ pacific activity --user-id alice@acme.com --since 2026-11-25T10:00:00Z
 `simulate` judges documents for a person without writing anything: a sample of
 what you can read (or the ones named with `--document PRN`), each allowed or
 denied under the active policies and, with `--candidate`, under those plus
-GrantPolicy or DenyPolicy files you have not applied yet, with the statements that
+PermissionPolicy files you have not applied yet, with the statements that
 decided it. `--action` picks the action judged (`document:Search` by default).
 It needs an organization administrator, and refuses agent keys.
 Documents are shown by PRN: the documents list does not carry one, so the CLI
@@ -167,33 +166,45 @@ cannot put file names beside them.
 
 A policy file's `kind` decides where `apply` sends it:
 
-| `kind` in the file | What it is | `--kind` for `ls`, `get`, `rm` |
+| `kind` in the file | What it is | `--kind` for `ls`, `get`, `rm`, `versions` |
 | --- | --- | --- |
-| `GrantPolicy` | what people may do (allows only) | `grant-policies` (the default) |
-| `DenyPolicy` | what is blocked, or allowed only after a step | `deny-policies` |
+| `PermissionPolicy` | a grant (`spec.role: grant`), or a backstop on the whole organization (`spec.role: backstop`) | `permission-policies` (the default) |
 | `PrincipalSet` | a named list of people, groups, agents and services to attach policies to | `principal-sets` |
-| `PermissionPolicy` | the old kind: read, attached and deleted, no longer written | `permission-policies` |
 | `Agent`, `Service`, `ResourceSet`, `ContentPolicy`, `Detector` | | `agents`, `services`, `resource-sets`, `content-policies`, `detectors` |
 
 ```yaml
 # sales-crm.yaml
 api_version: policy.pacific.app/v1alpha1
-kind: GrantPolicy
+kind: PermissionPolicy
 metadata:
   name: sales-crm
 spec:
+  role: grant
+  mode: allowlist
   statements:
     - sid: ReadAndUpdateSalesforce
+      effect: allow
       actions: [tool:Read, tool:Write]
       resources: [prn:tool:salesforce/*]
 ```
 
-Who a grant or deny policy covers is what it is attached to: the whole
-organization, or a user, group, agent, service or principal set, never a
-source. `attach` and `detach` take a grant policy unless `--kind` says
-otherwise; a deny policy needs `--kind deny-policies`. A
-`PermissionPolicy` write is refused by the server with an error that names the
-new kinds; the CLI prints it as the server sends it.
+These are the kinds of the server policy API this CLI is built for
+(`permissions-as-policy release 2`, `api_version: policy.pacific.app/v1alpha1`;
+its routes and shapes are `openapi/public_api_openapi.json`). A file of any
+other kind, such as `GrantPolicy` or `DenyPolicy` from a later server, is
+refused before anything is sent, naming the kinds this CLI supports; a server
+that answers a kind route with a validation error is reported the same way.
+
+Who a grant covers is what it is attached to: a user, group, agent, service
+or principal set, never a source. A backstop attaches to the whole
+organization. The server decides which a policy is from its `spec.role`, and
+refuses the other route with `wrong_target_kind`; the CLI prints that with the
+command that takes it.
+
+Every write (`apply`, `attach`, `detach`, `rm`) prints the server's request id
+on stderr, and so does every refusal, after the server's code and sentence.
+`pacific policy changes` lists each change with the request id that made it,
+so a command is matched to its entry in the change history.
 
 A policy file is sent as written; the server validates it. A write whose
 `metadata.version` is not the latest is refused with the latest version;

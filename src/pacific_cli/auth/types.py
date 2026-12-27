@@ -9,7 +9,7 @@ from collections.abc import Callable
 from datetime import datetime, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Literal, NewType, Protocol
+from typing import Annotated, Literal, NewType, Protocol, override
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -417,12 +417,40 @@ class PacificCliOAuthErrorBody(BaseModel):
 
 
 class PacificCliApiError(PacificCliError):
-    """The public API refused a request; ``body`` is kept so a caller can render its own shape."""
+    """The public API refused a request; ``body`` is kept so a caller can render its own shape.
 
-    def __init__(self, message: str, *, status_code: int, body: bytes) -> None:
+    ``request_id`` is the server's ``X-Request-Id`` for the refused request,
+    the id its call history and change history are keyed on.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int,
+        body: bytes,
+        request_id: str | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.body = body
+        self.request_id = request_id
+
+    def replaced(self, message: str) -> PacificCliApiError:
+        """The same refusal said as ``message``: status, body and request id kept."""
+        return PacificCliApiError(
+            message,
+            status_code=self.status_code,
+            body=self.body,
+            request_id=self.request_id,
+        )
+
+    @override
+    def format_message(self) -> str:
+        """The message, then the request id the server's histories know it by."""
+        if self.request_id is None:
+            return self.message
+        return f"{self.message}\nrequest id: {self.request_id}"
 
 
 class PacificCliReply[ModelT: BaseModel](BaseModel):
@@ -436,6 +464,9 @@ class PacificCliReply[ModelT: BaseModel](BaseModel):
 
     parsed: ModelT = Field(..., description="The members the CLI reads")
     raw: JsonValue = Field(..., description="The body as the server sent it")
+    request_id: str | None = Field(
+        None, description="The server's X-Request-Id for the request, when it sent one"
+    )
 
     @staticmethod
     def page_items[ItemT: BaseModel](

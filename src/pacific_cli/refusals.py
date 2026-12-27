@@ -29,4 +29,4 @@ class PacificCliRefusalService:
             return exc
         head = f"{exc.status_code} {refusal.reason}"
         line = f"{head}: {refusal.message}" if refusal.message else head
-        return PacificCliApiError(line, status_code=exc.status_code, body=exc.body)
+        return exc.replaced(line)

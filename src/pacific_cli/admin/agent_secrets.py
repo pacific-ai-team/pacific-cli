@@ -144,7 +144,10 @@ class PacificCliAgentSecretService:
         if refused.status_code == HTTPStatus.NOT_FOUND:
             lines.append(PACIFIC_CLI_AGENT_SECRET_ROUTES_MISSING_HINT)
         return PacificCliApiError(
-            "\n".join(lines), status_code=refused.status_code, body=b""
+            "\n".join(lines),
+            status_code=refused.status_code,
+            body=b"",
+            request_id=refused.request_id,
         )
 
     @staticmethod

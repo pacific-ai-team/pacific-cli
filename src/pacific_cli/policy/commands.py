@@ -11,6 +11,7 @@ from rich.table import Column, Table
 
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.policy.config import (
+    PACIFIC_CLI_POLICY_CHANGES_PAGE_SIZE,
     PACIFIC_CLI_POLICY_ORGANIZATION,
     PACIFIC_CLI_POLICY_PAGE_SIZE,
 )
@@ -44,10 +45,9 @@ _KIND = click.option(
     "--kind",
     "segment",
     type=click.Choice([segment.value for segment in PacificCliPolicyKind]),
-    default=PacificCliPolicyKind.GRANT_POLICIES.value,
+    default=PacificCliPolicyKind.PERMISSION_POLICIES.value,
     show_default=True,
-    help="The kind of object; permission-policies (the old kind) is read and "
-    "deleted, not written",
+    help="The kind of object",
 )
 _PRINCIPAL_KIND = click.argument(
     "principal_kind",
@@ -58,9 +58,9 @@ _ATTACH_KIND = click.option(
     "--kind",
     "segment",
     type=click.Choice([kind.value for kind in PACIFIC_CLI_POLICY_ATTACH_KINDS]),
-    default=PacificCliPolicyKind.GRANT_POLICIES.value,
+    default=PacificCliPolicyKind.PERMISSION_POLICIES.value,
     show_default=True,
-    help="The policy's kind; a deny policy needs --kind deny-policies",
+    help="The policy's kind",
 )
 _TARGET_KIND = click.argument(
     "target_kind",
@@ -74,6 +74,15 @@ _TARGET_KIND = click.argument(
 _TARGET = click.argument("principal", metavar="[ID_OR_EMAIL_OR_NAME]", required=False)
 #: The active column: a kind without a kill switch shows "-".
 _ACTIVE: dict[bool | None, str] = {True: "yes", False: "no"}
+
+
+def _print_request_id(request_id: str | None) -> None:
+    """The server's id for a write, on stderr so stdout stays the answer.
+
+    ``pacific policy changes`` and ``pacific activity`` show the same id.
+    """
+    if request_id is not None:
+        click.echo(f"request id: {request_id}", err=True)
 
 
 def _print_coverage(scope: PacificCliEnforcementScope | None) -> None:
@@ -139,8 +148,9 @@ def _print_access(access: PacificCliEffectiveAccess) -> None:
 def policy_group() -> None:
     """Write, list and attach access policies.
 
-    Grant and deny policies, and the principal sets they attach to. Attach
-    them to people, groups, agents, services and principal sets.
+    Permission policies (a grant, or a backstop on the whole organization),
+    and the agents, services and principal sets they attach to. Attach grants
+    to people, groups, agents, services and principal sets.
     """
 
 
@@ -248,8 +258,8 @@ def policy_enforcement(runtime: PacificCliRuntime, as_json: bool) -> None:
 def policy_ls(runtime: PacificCliRuntime, segment: str, as_json: bool) -> None:
     """List policies, agents, services or sets.
 
-    The organization's grant policies, or with --kind its deny policies,
-    principal sets, agents, services, resource sets or other objects.
+    The organization's permission policies, or with --kind its principal
+    sets, agents, services, resource sets or other objects.
     """
     objects = list(
         PacificCliPolicyService(runtime.client()).objects(PacificCliPolicyKind(segment))
@@ -330,8 +340,9 @@ def policy_apply(
     """Create or update a policy from a file.
 
     Creates it, or writes its next version (as an administrator). The file's
-    kind picks where it goes: GrantPolicy, DenyPolicy, PrincipalSet, Agent,
-    Service, ResourceSet and the server's other kinds.
+    kind picks where it goes: PermissionPolicy, PrincipalSet, Agent, Service,
+    ResourceSet and the server's other kinds. A kind the server API this CLI
+    is built for does not have is refused before anything is sent.
 
     \b
     pacific policy apply -f sales-crm.yaml --dry-run
@@ -345,7 +356,8 @@ def policy_apply(
         overwrite=overwrite,
         accepts_mcp_tos=accepts_mcp_tos,
     )
-    click.echo(json.dumps(result, indent=2))
+    click.echo(json.dumps(result.body, indent=2))
+    _print_request_id(result.request_id)
 
 
 @policy_group.command("simulate")
@@ -367,7 +379,7 @@ def policy_apply(
     "candidates",
     multiple=True,
     type=click.Path(exists=True, dir_okay=False, path_type=Path),
-    help="An unsaved GrantPolicy or DenyPolicy file (JSON, or YAML by suffix) "
+    help="An unsaved PermissionPolicy file (JSON, or YAML by suffix) "
     "judged with the active policies (repeatable)",
 )
 @click.option(
@@ -417,6 +429,90 @@ def policy_simulate(
     _print_simulation(simulation)
 
 
+@policy_group.command("versions")
+@click.argument("name")
+@_KIND
+@click.option("--json", "as_json", is_flag=True, help="Print the server's answer")
+@click.pass_obj
+def policy_versions(
+    runtime: PacificCliRuntime, name: str, segment: str, as_json: bool
+) -> None:
+    """List an object's saved versions, newest first.
+
+    Which one is in force, whether each write widened access, and who wrote it.
+    """
+    reply = PacificCliPolicyService(runtime.client()).versions(
+        PacificCliPolicyKind(segment), name=PacificCliPolicyName(name)
+    )
+    if as_json:
+        click.echo(json.dumps(reply.raw, indent=2))
+        return
+    table = Table("version", "active", "widening", "by", "via", "at", "note", box=None)
+    for version in reply.parsed.items:
+        table.add_row(
+            str(version.version),
+            "yes" if version.active else "",
+            version.widening,
+            version.by,
+            version.via,
+            f"{version.at:%Y-%m-%d %H:%M:%S}",
+            version.change_note or "",
+        )
+    Console().print(table)
+
+
+@policy_group.command("changes")
+@click.option(
+    "--limit",
+    type=click.IntRange(min=1, max=PACIFIC_CLI_POLICY_PAGE_SIZE),
+    default=PACIFIC_CLI_POLICY_CHANGES_PAGE_SIZE,
+    show_default=True,
+    help="How many changes",
+)
+@click.option("--cursor", help="The cursor a previous page printed")
+@click.option("--json", "as_json", is_flag=True, help="Print the server's answer")
+@click.pass_obj
+def policy_changes(
+    runtime: PacificCliRuntime, limit: int, cursor: str | None, as_json: bool
+) -> None:
+    """The organization's policy change history, newest first.
+
+    Each write, activation, attach, detach and delete, with the request id
+    that made it (the X-Request-Id a refused or accepted command reports).
+    """
+    reply = PacificCliPolicyService(runtime.client()).changes(
+        limit=limit, cursor=cursor
+    )
+    if as_json:
+        click.echo(json.dumps(reply.raw, indent=2))
+        return
+    table = Table(
+        "at",
+        "change",
+        "kind",
+        Column("name", overflow="fold"),
+        "version",
+        "by",
+        Column("request", overflow="fold"),
+        box=None,
+    )
+    for change in reply.parsed.items:
+        table.add_row(
+            f"{change.at:%Y-%m-%d %H:%M:%S}",
+            change.change,
+            change.kind.value,
+            change.name
+            if change.target is None
+            else f"{change.name} -> {change.target}",
+            "-" if change.version is None else str(change.version),
+            change.by,
+            change.request_id or "-",
+        )
+    Console().print(table)
+    if reply.parsed.next_cursor is not None:
+        click.echo(f"More: --cursor {reply.parsed.next_cursor}")
+
+
 @policy_group.command("rm")
 @click.argument("name")
 @_KIND
@@ -425,13 +521,14 @@ def policy_simulate(
 def policy_rm(runtime: PacificCliRuntime, name: str, segment: str) -> None:
     """Delete a policy or other object.
 
-    As an administrator; --kind picks deny policies, the old permission
-    policies, principal sets, agents, services or resource sets.
+    As an administrator; --kind picks principal sets, agents, services,
+    resource sets or another kind.
     """
-    deleted = PacificCliPolicyService(runtime.client()).delete(
+    reply = PacificCliPolicyService(runtime.client()).delete(
         PacificCliPolicyKind(segment), name=PacificCliPolicyName(name)
     )
-    click.echo(f"Deleted {deleted.kind} {deleted.name}")
+    click.echo(f"Deleted {reply.parsed.kind} {reply.parsed.name}")
+    _print_request_id(reply.request_id)
 
 
 @click.command("principals")
@@ -662,28 +759,29 @@ def policy_attach(
 ) -> None:
     """Attach a policy to the organization or a principal.
 
-    Attaches POLICY, a grant or deny policy, to the whole organization or to a
-    user, group, agent, service or principal set (as an administrator). A deny
-    policy needs --kind deny-policies.
+    Attaches POLICY to a user, group, agent, service or principal set when it
+    is a grant (spec.role: grant), or to the whole organization when it is a
+    backstop (spec.role: backstop), as an administrator. The server refuses
+    the other route with wrong_target_kind.
 
     \b
     pacific policy attach board-readers user alice@acme.com
     pacific policy attach board-readers group "Investment Committee"
     pacific policy attach sales-crm principal_set sales-team
-    pacific policy attach default-access organization
-    pacific policy attach block-exports organization --kind deny-policies
-    pacific policy attach block-exports user bob@acme.com --kind deny-policies
+    pacific policy attach block-exports organization
     """
     service = PacificCliPolicyService(runtime.client())
-    attached = service.attach(
+    reply = service.attach(
         PacificCliPolicyName(policy),
         kind=PacificCliPolicyKind(segment),
         principal=_target(service, target_kind, principal),
     )
+    attached = reply.parsed
     click.echo(f"Attached {attached.policy} to {attached.target}")
     for line in issue_lines("warning", attached.warnings):
         click.echo(line)
     _print_coverage(attached.enforcement_scope)
+    _print_request_id(reply.request_id)
 
 
 @policy_group.command("detach")
@@ -702,17 +800,17 @@ def policy_detach(
     """Detach a policy from the organization or a principal.
 
     Detaches POLICY from the whole organization or from a user, group, agent,
-    service or principal set (as an administrator). A deny policy needs
-    --kind deny-policies.
+    service or principal set (as an administrator).
 
     \b
     pacific policy detach board-readers user alice@acme.com
-    pacific policy detach block-exports organization --kind deny-policies
+    pacific policy detach block-exports organization
     """
     service = PacificCliPolicyService(runtime.client())
-    detached = service.detach(
+    reply = service.detach(
         PacificCliPolicyName(policy),
         kind=PacificCliPolicyKind(segment),
         principal=_target(service, target_kind, principal),
     )
-    click.echo(f"Detached {detached.policy} from {detached.target}")
+    click.echo(f"Detached {reply.parsed.policy} from {reply.parsed.target}")
+    _print_request_id(reply.request_id)

@@ -86,14 +86,8 @@ class PacificCliAdminRoutes:
             lines = [f"{exc.status_code} {body.error}: {body.message}"]
             if (hint := self._hints.get(body.error)) is not None:
                 lines.append(f"  {hint}")
-            return PacificCliApiError(
-                "\n".join(lines), status_code=exc.status_code, body=exc.body
-            )
+            return exc.replaced("\n".join(lines))
         rendered = PacificCliRefusalService.rendered(exc)
         if rendered is exc and exc.status_code == httpx.codes.NOT_FOUND:
-            return PacificCliApiError(
-                f"{exc.message}\n{self._missing_hint}",
-                status_code=exc.status_code,
-                body=exc.body,
-            )
+            return exc.replaced(f"{exc.message}\n{self._missing_hint}")
         return rendered

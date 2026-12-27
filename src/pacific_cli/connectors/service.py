@@ -194,6 +194,4 @@ class PacificCliConnectorService:
         lines = [f"{exc.status_code} {refusal.code}: {refusal.message}"]
         if refusal.next_step_url is not None:
             lines.append(f"  Next: {refusal.next_step_url}")
-        return PacificCliApiError(
-            "\n".join(lines), status_code=exc.status_code, body=exc.body
-        )
+        return exc.replaced("\n".join(lines))

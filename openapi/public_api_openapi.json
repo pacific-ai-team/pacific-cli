@@ -26,6 +26,22 @@
               "pattern": "^[a-z0-9][a-z0-9_.-]*$",
               "title": "Name"
             }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
           }
         ],
         "requestBody": {
@@ -93,7 +109,29 @@
                 }
               }
             }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
           }
+        },
+        "x-carries-credential": true,
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "http_only_carries_credential",
+          "delivery": "NONE"
         }
       },
       "delete": {
@@ -174,6 +212,18 @@
               }
             }
           }
+        },
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "http_only",
+          "delivery": "NONE"
         }
       }
     },
@@ -244,7 +294,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "http_only",
+          "delivery": "NONE"
+        }
       },
       "post": {
         "tags": [
@@ -331,7 +393,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "http_only",
+          "delivery": "NONE"
+        }
       },
       "delete": {
         "tags": [
@@ -399,7 +473,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "http_only",
+          "delivery": "NONE"
+        }
       }
     },
     "/public/v1/admin/dummy-users/{user_id}": {
@@ -481,34 +567,54 @@
               }
             }
           }
+        },
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "http_only",
+          "delivery": "NONE"
         }
       }
     },
     "/public/v1/connections/capabilities": {
       "get": {
+        "tags": [
+          "public-api"
+        ],
         "operationId": "listConnectionCapabilities",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "parameters": [
           {
-            "in": "query",
             "name": "limit",
+            "in": "query",
             "required": false,
             "schema": {
-              "default": 50,
+              "type": "integer",
               "maximum": 100,
               "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
+              "default": 50,
+              "title": "Limit"
             }
           },
           {
-            "in": "query",
             "name": "cursor",
+            "in": "query",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 128,
-                  "type": "string"
+                  "type": "string",
+                  "maxLength": 128
                 },
                 {
                   "type": "null"
@@ -518,15 +624,15 @@
             }
           },
           {
-            "in": "query",
             "name": "connector_id",
+            "in": "query",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 128,
+                  "type": "string",
                   "minLength": 1,
-                  "type": "string"
+                  "maxLength": 128
                 },
                 {
                   "type": "null"
@@ -536,23 +642,23 @@
             }
           },
           {
-            "in": "query",
             "name": "include_tools",
+            "in": "query",
             "required": false,
             "schema": {
+              "type": "boolean",
               "default": false,
-              "title": "Include Tools",
-              "type": "boolean"
+              "title": "Include Tools"
             }
           },
           {
-            "in": "query",
             "name": "connected_only",
+            "in": "query",
             "required": false,
             "schema": {
+              "type": "boolean",
               "default": false,
-              "title": "Connected Only",
-              "type": "boolean"
+              "title": "Connected Only"
             }
           }
         ],
@@ -571,7 +677,25 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConnectorConnectionRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Listconnectioncapabilities"
+                }
+              }
+            }
+          },
+          "429": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorConnectionRefusalResponse"
                 }
               }
             }
@@ -584,29 +708,30 @@
                 }
               }
             }
-          },
-          "429": {}
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
           }
-        ],
-        "tags": [
-          "public-api"
-        ],
-        "x-pacific-tool": {
-          "access_class": "READ",
-          "name": "list_connection_capabilities",
-          "operation_id": "listConnectionCapabilities",
-          "required_scopes": [
-            "tools:read"
-          ]
+        },
+        "x-mcp-tool": "list_connection_capabilities",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
     "/public/v1/connections/policy": {
       "put": {
+        "tags": [
+          "public-api"
+        ],
         "operationId": "setConnectionPolicy",
         "requestBody": {
           "content": {
@@ -649,6 +774,24 @@
               }
             }
           },
+          "429": {},
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConnectorConnectionRefusalResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Setconnectionpolicy"
+                }
+              }
+            }
+          },
           "404": {
             "content": {
               "application/json": {
@@ -665,31 +808,35 @@
                 }
               }
             }
-          },
-          "422": {},
-          "429": {}
+          }
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "bearer": []
           }
         ],
-        "tags": [
-          "public-api"
-        ],
-        "x-pacific-tool": {
-          "access_class": "DESTRUCTIVE",
-          "delivery": "NONE",
-          "name": "set_connection_policy",
-          "operation_id": "setConnectionPolicy",
-          "required_scopes": [
-            "tools:write"
-          ]
+        "x-mcp-tool": "set_connection_policy",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
     "/public/v1/connections/policy/requests": {
       "post": {
+        "tags": [
+          "public-api"
+        ],
         "operationId": "requestConnectionPolicy",
         "requestBody": {
           "content": {
@@ -729,6 +876,16 @@
               }
             }
           },
+          "429": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorConnectionRefusalResponse"
+                }
+              }
+            }
+          },
           "409": {
             "content": {
               "application/json": {
@@ -746,54 +903,164 @@
                 }
               }
             }
-          },
-          "429": {}
+          }
         },
         "security": [
           {
-            "OAuth2PasswordBearer": []
+            "bearer": []
           }
         ],
-        "tags": [
-          "public-api"
-        ],
-        "x-pacific-tool": {
-          "access_class": "WRITE",
-          "delivery": "TO_OTHERS",
-          "name": "request_connection_policy",
-          "operation_id": "requestConnectionPolicy",
-          "required_scopes": [
-            "tools:write"
+        "x-mcp-tool": "request_connection_policy",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
           ],
-          "sender_identity": "DEPLOYMENT"
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "TO_OTHERS"
         }
       }
     },
     "/public/v1/connections/requests": {
+      "post": {
+        "tags": [
+          "public-api"
+        ],
+        "operationId": "requestConnection",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectorConnectionRequestCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorConnectionRequestGroupResponse"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConnectorConnectionRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Requestconnection"
+                }
+              }
+            }
+          },
+          "429": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorConnectionRefusalResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorConnectionRefusalResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ConnectorConnectionRefusalResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RequestValidationErrorResponse"
+                    }
+                  ],
+                  "title": "Response 422 Requestconnection"
+                }
+              }
+            }
+          }
+        },
+        "x-mcp-tool": "request_connection",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
+        }
+      },
       "get": {
+        "tags": [
+          "public-api"
+        ],
         "operationId": "listConnectionRequests",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "parameters": [
           {
-            "in": "query",
             "name": "limit",
+            "in": "query",
             "required": false,
             "schema": {
-              "default": 20,
+              "type": "integer",
               "maximum": 100,
               "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
+              "default": 20,
+              "title": "Limit"
             }
           },
           {
-            "in": "query",
             "name": "cursor",
+            "in": "query",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "format": "uuid",
-                  "type": "string"
+                  "type": "string",
+                  "format": "uuid"
                 },
                 {
                   "type": "null"
@@ -818,11 +1085,20 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConnectorConnectionRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Listconnectionrequests"
                 }
               }
             }
           },
+          "429": {},
           "422": {
             "content": {
               "application/json": {
@@ -831,100 +1107,45 @@
                 }
               }
             }
-          },
-          "429": {}
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
           }
-        ],
-        "tags": [
-          "public-api"
-        ],
-        "x-pacific-tool": {
-          "access_class": "READ",
-          "name": "list_connection_requests",
-          "operation_id": "listConnectionRequests",
-          "required_scopes": [
-            "tools:read"
-          ]
-        }
-      },
-      "post": {
-        "operationId": "requestConnection",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ConnectorConnectionRequestCreate"
-              }
-            }
-          },
-          "required": true
         },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConnectorConnectionRequestGroupResponse"
-                }
-              }
-            }
-          },
-          "401": {},
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ToolCallRefusalResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          },
-          "429": {}
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "tags": [
-          "public-api"
-        ],
-        "x-pacific-tool": {
-          "access_class": "WRITE",
-          "delivery": "NONE",
-          "name": "request_connection",
-          "operation_id": "requestConnection",
-          "required_scopes": [
-            "tools:write"
-          ]
+        "x-mcp-tool": "list_connection_requests",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
     "/public/v1/connections/requests/{request_id}/cancel": {
       "post": {
+        "tags": [
+          "public-api"
+        ],
         "operationId": "cancelConnectionRequest",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "parameters": [
           {
-            "in": "path",
             "name": "request_id",
+            "in": "path",
             "required": true,
             "schema": {
+              "type": "string",
               "format": "uuid",
-              "title": "Request Id",
-              "type": "string"
+              "title": "Request Id"
             }
           }
         ],
@@ -943,7 +1164,25 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ConnectorConnectionRefusalResponse"
+                    }
+                  ],
+                  "title": "Response 403 Cancelconnectionrequest"
+                }
+              }
+            }
+          },
+          "429": {},
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorConnectionRefusalResponse"
                 }
               }
             }
@@ -956,25 +1195,22 @@
                 }
               }
             }
-          },
-          "429": {}
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
           }
-        ],
-        "tags": [
-          "public-api"
-        ],
-        "x-pacific-tool": {
-          "access_class": "WRITE",
-          "delivery": "NONE",
-          "name": "cancel_connection_request",
-          "operation_id": "cancelConnectionRequest",
-          "required_scopes": [
-            "tools:write"
-          ]
+        },
+        "x-mcp-tool": "cancel_connection_request",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -1023,6 +1259,176 @@
               ],
               "title": "Limit"
             }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source"
+            }
+          },
+          {
+            "name": "path_prefix",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Path Prefix"
+            }
+          },
+          {
+            "name": "updated_since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Updated Since"
+            }
+          },
+          {
+            "name": "include",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PublicDocumentInclude"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Include"
+            }
+          },
+          {
+            "name": "refs",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CiteRefMode",
+              "default": "inline"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/DocumentSortKey"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "direction",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DocumentSortDirection",
+              "default": "asc"
+            }
+          },
+          {
+            "name": "modified_after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Modified After"
+            }
+          },
+          {
+            "name": "modified_before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Modified Before"
+            }
+          },
+          {
+            "name": "created_after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created After"
+            }
+          },
+          {
+            "name": "created_before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created Before"
+            }
           }
         ],
         "responses": {
@@ -1046,15 +1452,22 @@
             }
           },
           "429": {},
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
+          "410": {},
+          "503": {},
+          "422": {}
+        },
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "http_only",
+          "delivery": "NONE"
         }
       }
     },
@@ -1126,6 +1539,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "list_entity_schemas",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       },
       "post": {
@@ -1171,6 +1599,21 @@
           "429": {},
           "409": {},
           "422": {}
+        },
+        "x-mcp-tool": "create_entity_schema",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -1231,6 +1674,21 @@
           "400": {},
           "404": {},
           "422": {}
+        },
+        "x-mcp-tool": "get_entity_schema",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       },
       "patch": {
@@ -1304,6 +1762,21 @@
             }
           },
           "422": {}
+        },
+        "x-mcp-tool": "update_entity_schema",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -1378,6 +1851,21 @@
           },
           "404": {},
           "422": {}
+        },
+        "x-mcp-tool": "list_entity_schema_history",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -1483,6 +1971,21 @@
             }
           },
           "required": true
+        },
+        "x-mcp-tool": "ingest_document",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -1563,7 +2066,22 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-mcp-tool": "ingest_documents",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
+        }
       }
     },
     "/public/v1/jobs/{job_id}": {
@@ -1628,6 +2146,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "get_job",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -1670,7 +2203,18 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-pacific-access": {
+          "credentials": [
+            "oauth_token"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": "keys:manage",
+          "requires_fresh_sign_in": false,
+          "mcp": "http_only",
+          "delivery": "NONE"
+        }
       },
       "post": {
         "tags": [
@@ -1730,7 +2274,19 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-carries-credential": true,
+        "x-pacific-access": {
+          "credentials": [
+            "oauth_token"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": "keys:manage",
+          "requires_fresh_sign_in": true,
+          "mcp": "http_only_carries_credential",
+          "delivery": "NONE"
+        }
       }
     },
     "/public/v1/keys/{key_id}": {
@@ -1793,6 +2349,17 @@
               }
             }
           }
+        },
+        "x-pacific-access": {
+          "credentials": [
+            "oauth_token"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": "keys:manage",
+          "requires_fresh_sign_in": false,
+          "mcp": "http_only",
+          "delivery": "NONE"
         }
       }
     },
@@ -1822,7 +2389,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Monitor"
+                  "$ref": "#/components/schemas/MonitorWriteResult"
                 }
               }
             }
@@ -1902,6 +2469,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "create_monitor",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "TO_OTHERS"
         }
       },
       "get": {
@@ -2020,6 +2602,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "list_monitors",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -2129,7 +2726,22 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-mcp-tool": "preview_monitor",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
+        }
       }
     },
     "/public/v1/monitors/{monitor_id}": {
@@ -2194,6 +2806,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "get_monitor",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       },
       "patch": {
@@ -2232,7 +2859,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Monitor"
+                  "$ref": "#/components/schemas/MonitorWriteResult"
                 }
               }
             }
@@ -2312,6 +2939,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "update_monitor",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "TO_OTHERS"
         }
       },
       "delete": {
@@ -2367,6 +3009,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "delete_monitor",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -2534,6 +3191,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "list_monitor_events",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -2617,6 +3289,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "add_monitor_subscribers",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "TO_OTHERS"
         }
       }
     },
@@ -2628,9 +3315,7 @@
         "operationId": "policy_attach_backstop",
         "security": [
           {
-            "bearer": [
-              "tools:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -2681,10 +3366,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy Attach Backstop"
@@ -2729,6 +3414,20 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "policy_attach_backstop",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "mcp_service_hop"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       },
       "delete": {
@@ -2738,9 +3437,7 @@
         "operationId": "policy_detach_backstop",
         "security": [
           {
-            "bearer": [
-              "tools:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -2791,10 +3488,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy Detach Backstop"
@@ -2839,6 +3536,20 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "policy_detach_backstop",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "mcp_service_hop"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -3035,6 +3746,163 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "policy_list_calls",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
+        }
+      }
+    },
+    "/public/v1/policy/changes": {
+      "get": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "policy_list_changes",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "since",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 128
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyChangePage"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    }
+                  ],
+                  "title": "Response 403 Policy List Changes"
+                }
+              }
+            }
+          },
+          "429": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-mcp-tool": "policy_list_changes",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -3114,7 +3982,22 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-mcp-tool": "policy_get_my_principal",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
+        }
       }
     },
     "/public/v1/policy/principals/{principal_kind}": {
@@ -3249,6 +4132,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "policy_list_principals",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -3347,6 +4245,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "policy_get_effective_access",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -3445,6 +4358,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "policy_list_principal_policies",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -3554,6 +4482,20 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "policy_attach",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "mcp_service_hop"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       },
       "delete": {
@@ -3661,6 +4603,20 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "policy_detach",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "mcp_service_hop"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -3750,7 +4706,21 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-mcp-tool": "policy_simulate_documents",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "mcp_service_hop"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
+        }
       }
     },
     "/public/v1/policy/{kind}": {
@@ -3868,6 +4838,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "policy_list_objects",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -3985,6 +4970,21 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "policy_get_object",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       },
       "put": {
@@ -4140,6 +5140,20 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "policy_put_object",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "mcp_service_hop"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       },
       "delete": {
@@ -4238,6 +5252,135 @@
               }
             }
           }
+        },
+        "x-mcp-tool": "policy_delete_object",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "mcp_service_hop"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
+        }
+      }
+    },
+    "/public/v1/policy/{kind}/{name}/versions": {
+      "get": {
+        "tags": [
+          "policy"
+        ],
+        "operationId": "policy_list_versions",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PolicyKindSegment"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyVersionList"
+                }
+              }
+            }
+          },
+          "401": {},
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PolicyErrorBody"
+                    }
+                  ],
+                  "title": "Response 403 Policy List Versions"
+                }
+              }
+            }
+          },
+          "429": {},
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "x-mcp-tool": "policy_list_versions",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
         }
       }
     },
@@ -4292,7 +5435,22 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-mcp-tool": "search_content",
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key",
+            "mcp_service_hop"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "tool",
+          "delivery": "NONE"
+        }
       }
     },
     "/public/v1/test-read": {
@@ -4317,7 +5475,20 @@
           {
             "bearer": []
           }
-        ]
+        ],
+        "x-pacific-access": {
+          "credentials": [
+            "api_key",
+            "oauth_token",
+            "agent_identity_key"
+          ],
+          "standing": null,
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "http_only",
+          "delivery": "NONE"
+        }
       }
     }
   },
@@ -4338,9 +5509,15 @@
       },
       "AccessGuidance": {
         "properties": {
-          "caller_can_change": {
-            "title": "Caller Can Change",
-            "type": "boolean"
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolPolicyDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "decided_by": {
             "anyOf": [
@@ -4366,30 +5543,24 @@
           "next_action": {
             "$ref": "#/components/schemas/AccessNextAction"
           },
-          "rule": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ToolPolicyDecision"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "caller_can_change": {
+            "type": "boolean",
+            "title": "Caller Can Change"
           },
           "suggested_tools": {
             "items": {
               "$ref": "#/components/schemas/SuggestedTool"
             },
-            "title": "Suggested Tools",
-            "type": "array"
+            "type": "array",
+            "title": "Suggested Tools"
           }
         },
+        "type": "object",
         "required": [
           "next_action",
           "caller_can_change"
         ],
-        "title": "AccessGuidance",
-        "type": "object"
+        "title": "AccessGuidance"
       },
       "AccessNextAction": {
         "type": "string",
@@ -5023,6 +6194,24 @@
         ],
         "title": "AttributeSchemaRead"
       },
+      "CitationTextSource": {
+        "type": "string",
+        "enum": [
+          "ocr",
+          "ai_page_reading",
+          "text_with_ai_picture_description"
+        ],
+        "title": "CitationTextSource"
+      },
+      "CiteRefMode": {
+        "type": "string",
+        "enum": [
+          "inline",
+          "links",
+          "none"
+        ],
+        "title": "CiteRefMode"
+      },
       "ConnectionAccessExplanation": {
         "properties": {
           "rule": {
@@ -5099,21 +6288,8 @@
           "adapter_contract": {
             "$ref": "#/components/schemas/ConnectionAdapterContract"
           },
-          "consent_available": {
-            "default": false,
-            "title": "Consent Available",
-            "type": "boolean"
-          },
-          "declared_resource": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Declared Resource"
+          "purpose": {
+            "$ref": "#/components/schemas/ConnectorPurpose"
           },
           "permission_profile": {
             "anyOf": [
@@ -5124,9 +6300,6 @@
                 "type": "null"
               }
             ]
-          },
-          "purpose": {
-            "$ref": "#/components/schemas/ConnectorPurpose"
           },
           "required_scopes": {
             "anyOf": [
@@ -5141,16 +6314,33 @@
               }
             ],
             "title": "Required Scopes"
+          },
+          "declared_resource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Declared Resource"
+          },
+          "consent_available": {
+            "type": "boolean",
+            "title": "Consent Available",
+            "default": false
           }
         },
+        "type": "object",
         "required": [
           "adapter_contract",
           "purpose"
         ],
-        "title": "ConnectionAdapterCapability",
-        "type": "object"
+        "title": "ConnectionAdapterCapability"
       },
       "ConnectionAdapterContract": {
+        "type": "string",
         "enum": [
           "legacy_v1",
           "remote_mcp_v1",
@@ -5162,48 +6352,28 @@
           "google_calendar_events_native_mcp_v1",
           "google_calendar_events_write_native_mcp_v1"
         ],
-        "title": "ConnectionAdapterContract",
-        "type": "string"
+        "title": "ConnectionAdapterContract"
       },
       "ConnectionCapability": {
         "properties": {
-          "authorization_qualified": {
-            "readOnly": true,
-            "title": "Authorization Qualified",
-            "type": "boolean"
+          "purpose": {
+            "$ref": "#/components/schemas/ConnectorPurpose"
           },
-          "explanation": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ConnectionAccessExplanation"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "permitted": {
+            "type": "boolean",
+            "title": "Permitted"
+          },
+          "usable": {
+            "type": "boolean",
+            "title": "Usable"
           },
           "grant_ids": {
             "items": {
-              "format": "uuid",
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             },
-            "title": "Grant Ids",
-            "type": "array"
-          },
-          "method": {
-            "$ref": "#/components/schemas/ConnectionMethod"
-          },
-          "missing_scopes": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Missing Scopes",
-            "type": "array"
-          },
-          "needs_reconnect": {
-            "readOnly": true,
-            "title": "Needs Reconnect",
-            "type": "boolean"
+            "type": "array",
+            "title": "Grant Ids"
           },
           "permission_assessment": {
             "anyOf": [
@@ -5215,16 +6385,32 @@
               }
             ]
           },
-          "permission_reason": {
-            "$ref": "#/components/schemas/ConnectionPermission",
-            "readOnly": true
+          "method": {
+            "$ref": "#/components/schemas/ConnectionMethod"
           },
-          "permitted": {
-            "title": "Permitted",
-            "type": "boolean"
+          "setup_requirements": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionSetupRequirement"
+            },
+            "type": "array",
+            "title": "Setup Requirements"
           },
-          "purpose": {
-            "$ref": "#/components/schemas/ConnectorPurpose"
+          "missing_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Scopes"
+          },
+          "explanation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionAccessExplanation"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "reconnect": {
             "anyOf": [
@@ -5236,18 +6422,22 @@
               }
             ]
           },
-          "setup_requirements": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectionSetupRequirement"
-            },
-            "title": "Setup Requirements",
-            "type": "array"
+          "needs_reconnect": {
+            "type": "boolean",
+            "title": "Needs Reconnect",
+            "readOnly": true
           },
-          "usable": {
-            "title": "Usable",
-            "type": "boolean"
+          "authorization_qualified": {
+            "type": "boolean",
+            "title": "Authorization Qualified",
+            "readOnly": true
+          },
+          "permission_reason": {
+            "$ref": "#/components/schemas/ConnectionPermission",
+            "readOnly": true
           }
         },
+        "type": "object",
         "required": [
           "purpose",
           "permitted",
@@ -5257,115 +6447,134 @@
           "authorization_qualified",
           "permission_reason"
         ],
-        "title": "ConnectionCapability",
-        "type": "object"
+        "title": "ConnectionCapability"
       },
       "ConnectionConsentGrouping": {
+        "type": "string",
         "enum": [
           "shared_client",
           "single"
         ],
-        "title": "ConnectionConsentGrouping",
-        "type": "string"
+        "title": "ConnectionConsentGrouping"
       },
       "ConnectionConsentLink": {
         "properties": {
           "connect_url": {
-            "title": "Connect Url",
-            "type": "string"
+            "type": "string",
+            "title": "Connect Url"
+          },
+          "request_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Request Id"
           },
           "connector_ids": {
             "items": {
               "type": "string"
             },
-            "title": "Connector Ids",
-            "type": "array"
+            "type": "array",
+            "title": "Connector Ids"
           },
           "grouping": {
             "$ref": "#/components/schemas/ConnectionConsentGrouping"
           },
-          "request_id": {
-            "format": "uuid",
-            "title": "Request Id",
-            "type": "string"
+          "link_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Link Url"
           }
         },
+        "type": "object",
         "required": [
           "connect_url",
           "request_id",
           "connector_ids",
           "grouping"
         ],
-        "title": "ConnectionConsentLink",
-        "type": "object"
+        "title": "ConnectionConsentLink"
       },
       "ConnectionIndexingAction": {
+        "type": "string",
         "enum": [
           "not_requested",
           "initialize"
         ],
-        "title": "ConnectionIndexingAction",
-        "type": "string"
+        "title": "ConnectionIndexingAction"
+      },
+      "ConnectionLinkOpener": {
+        "type": "string",
+        "enum": [
+          "person",
+          "agent"
+        ],
+        "title": "ConnectionLinkOpener"
       },
       "ConnectionMethod": {
+        "type": "string",
         "enum": [
           "oauth",
           "manual",
           "admin_setup",
           "unavailable"
         ],
-        "title": "ConnectionMethod",
-        "type": "string"
+        "title": "ConnectionMethod"
       },
       "ConnectionPermission": {
+        "type": "string",
         "enum": [
           "allowed",
           "denied",
           "caller_can_allow"
         ],
-        "title": "ConnectionPermission",
-        "type": "string"
+        "title": "ConnectionPermission"
       },
       "ConnectionPermissionAssessment": {
         "properties": {
+          "state": {
+            "$ref": "#/components/schemas/ConnectionPermissionState"
+          },
           "basis": {
             "$ref": "#/components/schemas/ConnectionPermissionBasis"
-          },
-          "missing_alternatives": {
-            "default": [],
-            "items": {
-              "$ref": "#/components/schemas/PermissionAlternatives"
-            },
-            "title": "Missing Alternatives",
-            "type": "array"
-          },
-          "missing_scopes": {
-            "default": [],
-            "items": {
-              "maxLength": 512,
-              "pattern": "^[\\x21\\x23-\\x5b\\x5d-\\x7e]+$",
-              "type": "string"
-            },
-            "title": "Missing Scopes",
-            "type": "array",
-            "uniqueItems": true
           },
           "required_basis": {
             "$ref": "#/components/schemas/ConnectionPermissionBasis",
             "default": "scopes"
           },
-          "state": {
-            "$ref": "#/components/schemas/ConnectionPermissionState"
+          "missing_scopes": {
+            "items": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^[\\x21\\x23-\\x5b\\x5d-\\x7e]+$"
+            },
+            "type": "array",
+            "uniqueItems": true,
+            "title": "Missing Scopes",
+            "default": []
+          },
+          "missing_alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/PermissionAlternatives"
+            },
+            "type": "array",
+            "title": "Missing Alternatives",
+            "default": []
           }
         },
+        "type": "object",
         "required": [
           "state",
           "basis"
         ],
-        "title": "ConnectionPermissionAssessment",
-        "type": "object"
+        "title": "ConnectionPermissionAssessment"
       },
       "ConnectionPermissionBasis": {
+        "type": "string",
         "enum": [
           "scopes",
           "bound_consent",
@@ -5373,10 +6582,10 @@
           "token_cache",
           "none"
         ],
-        "title": "ConnectionPermissionBasis",
-        "type": "string"
+        "title": "ConnectionPermissionBasis"
       },
       "ConnectionPermissionProfileId": {
+        "type": "string",
         "enum": [
           "email_read",
           "email_draft",
@@ -5391,103 +6600,111 @@
           "repositories_read",
           "pico_outlook"
         ],
-        "title": "ConnectionPermissionProfileId",
-        "type": "string"
+        "title": "ConnectionPermissionProfileId"
       },
       "ConnectionPermissionProfileSelection": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "$ref": "#/components/schemas/ConnectionPermissionProfileId"
           },
           "version": {
+            "type": "integer",
             "enum": [
               1,
               2
             ],
-            "title": "Version",
-            "type": "integer"
+            "title": "Version"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "id",
           "version"
         ],
-        "title": "ConnectionPermissionProfileSelection",
-        "type": "object"
+        "title": "ConnectionPermissionProfileSelection"
       },
       "ConnectionPermissionState": {
+        "type": "string",
         "enum": [
           "satisfied",
           "insufficient",
           "unverified"
         ],
-        "title": "ConnectionPermissionState",
-        "type": "string"
+        "title": "ConnectionPermissionState"
       },
       "ConnectionPolicyRequestCreate": {
-        "additionalProperties": false,
         "properties": {
           "connector_id": {
+            "type": "string",
             "maxLength": 128,
             "minLength": 1,
-            "title": "Connector Id",
-            "type": "string"
+            "title": "Connector Id"
           },
           "purpose": {
             "$ref": "#/components/schemas/ConnectorPurpose"
           },
           "reason": {
+            "type": "string",
             "maxLength": 500,
             "minLength": 3,
-            "title": "Reason",
-            "type": "string"
+            "title": "Reason"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "connector_id",
           "purpose",
           "reason"
         ],
-        "title": "ConnectionPolicyRequestCreate",
-        "type": "object"
+        "title": "ConnectionPolicyRequestCreate"
       },
       "ConnectionPolicyRequestResponse": {
         "properties": {
+          "notified_admins": {
+            "type": "integer",
+            "title": "Notified Admins"
+          },
           "already_requested": {
-            "title": "Already Requested",
-            "type": "boolean"
+            "type": "boolean",
+            "title": "Already Requested"
           },
           "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "notified_admins": {
-            "title": "Notified Admins",
-            "type": "integer"
+            "type": "string",
+            "title": "Message"
           }
         },
+        "type": "object",
         "required": [
           "notified_admins",
           "already_requested",
           "message"
         ],
-        "title": "ConnectionPolicyRequestResponse",
-        "type": "object"
+        "title": "ConnectionPolicyRequestResponse"
       },
       "ConnectionProfileId": {
+        "type": "string",
         "enum": [
           "pico_onboarding",
           "pico_onboarding_draft"
         ],
-        "title": "ConnectionProfileId",
-        "type": "string"
+        "title": "ConnectionProfileId"
       },
       "ConnectionProfileSelection": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "$ref": "#/components/schemas/ConnectionProfileId"
+          },
+          "version": {
+            "type": "integer",
+            "enum": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "title": "Version"
           },
           "provider": {
             "anyOf": [
@@ -5498,147 +6715,120 @@
                 "type": "null"
               }
             ]
-          },
-          "version": {
-            "enum": [
-              1,
-              2,
-              3,
-              4
-            ],
-            "title": "Version",
-            "type": "integer"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "id",
           "version"
         ],
-        "title": "ConnectionProfileSelection",
-        "type": "object"
+        "title": "ConnectionProfileSelection"
       },
       "ConnectionProvider": {
+        "type": "string",
         "enum": [
           "google",
           "microsoft"
         ],
-        "title": "ConnectionProvider",
-        "type": "string"
+        "title": "ConnectionProvider"
       },
       "ConnectionPublicPermissionProfileSelection": {
-        "additionalProperties": false,
         "properties": {
           "id": {
             "$ref": "#/components/schemas/ConnectionPermissionProfileId"
           },
           "version": {
+            "type": "integer",
             "enum": [
               1,
               2
             ],
-            "title": "Version",
-            "type": "integer"
+            "title": "Version"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "id",
           "version"
         ],
-        "title": "ConnectionPublicPermissionProfileSelection",
-        "type": "object"
+        "title": "ConnectionPublicPermissionProfileSelection"
       },
       "ConnectionPublicProfileSelection": {
-        "additionalProperties": false,
         "properties": {
           "id": {
+            "type": "string",
             "const": "pico_onboarding",
-            "title": "Id",
-            "type": "string"
+            "title": "Id"
+          },
+          "version": {
+            "type": "integer",
+            "enum": [
+              2,
+              3,
+              4
+            ],
+            "title": "Version"
           },
           "provider": {
             "anyOf": [
               {
-                "enum": [
-                  "google",
-                  "microsoft"
-                ],
-                "type": "string"
+                "type": "string",
+                "const": "google"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Provider"
-          },
-          "version": {
-            "enum": [
-              2,
-              3,
-              4
-            ],
-            "title": "Version",
-            "type": "integer"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "id",
           "version"
         ],
-        "title": "ConnectionPublicProfileSelection",
-        "type": "object"
+        "title": "ConnectionPublicProfileSelection"
       },
       "ConnectionPublicRequirementCreate": {
-        "additionalProperties": false,
         "properties": {
           "connector_id": {
+            "type": "string",
             "maxLength": 128,
             "minLength": 1,
-            "title": "Connector Id",
-            "type": "string"
-          },
-          "indexing_action": {
-            "$ref": "#/components/schemas/ConnectionIndexingAction",
-            "default": "not_requested"
-          },
-          "permission_profile": {
-            "$ref": "#/components/schemas/ConnectionPublicPermissionProfileSelection"
+            "title": "Connector Id"
           },
           "purposes": {
             "items": {
               "$ref": "#/components/schemas/ConnectorPurpose"
             },
+            "type": "array",
             "maxItems": 2,
             "minItems": 1,
-            "title": "Purposes",
-            "type": "array",
-            "uniqueItems": true
+            "uniqueItems": true,
+            "title": "Purposes"
+          },
+          "permission_profile": {
+            "$ref": "#/components/schemas/ConnectionPublicPermissionProfileSelection"
+          },
+          "indexing_action": {
+            "$ref": "#/components/schemas/ConnectionIndexingAction",
+            "default": "not_requested"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "connector_id",
           "purposes",
           "permission_profile"
         ],
-        "title": "ConnectionPublicRequirementCreate",
-        "type": "object"
+        "title": "ConnectionPublicRequirementCreate"
       },
       "ConnectionRequirementProjection": {
         "properties": {
-          "adapter_contract": {
-            "$ref": "#/components/schemas/ConnectionAdapterContract"
-          },
-          "connector_id": {
-            "title": "Connector Id",
-            "type": "string"
-          },
-          "grant_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Grant Ids",
-            "type": "array"
-          },
           "icon_url": {
             "anyOf": [
               {
@@ -5650,23 +6840,40 @@
             ],
             "title": "Icon Url"
           },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
+          "purpose": {
+            "$ref": "#/components/schemas/ConnectorPurpose"
           },
-          "indexing": {
-            "$ref": "#/components/schemas/ConnectorRequestIndexing"
+          "permitted": {
+            "type": "boolean",
+            "title": "Permitted"
           },
-          "indexing_action": {
-            "$ref": "#/components/schemas/ConnectionIndexingAction"
+          "usable": {
+            "type": "boolean",
+            "title": "Usable"
           },
-          "missing_scopes": {
+          "grant_ids": {
             "items": {
-              "type": "string"
+              "type": "string",
+              "format": "uuid"
             },
-            "title": "Missing Scopes",
-            "type": "array"
+            "type": "array",
+            "title": "Grant Ids"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "connector_id": {
+            "type": "string",
+            "title": "Connector Id"
+          },
+          "connector_name": {
+            "type": "string",
+            "title": "Connector Name"
+          },
+          "adapter_contract": {
+            "$ref": "#/components/schemas/ConnectionAdapterContract"
           },
           "permission_profile": {
             "anyOf": [
@@ -5678,28 +6885,31 @@
               }
             ]
           },
-          "permitted": {
-            "title": "Permitted",
-            "type": "boolean"
-          },
-          "purpose": {
-            "$ref": "#/components/schemas/ConnectorPurpose"
-          },
           "required_scopes": {
             "items": {
               "type": "string"
             },
-            "title": "Required Scopes",
-            "type": "array"
+            "type": "array",
+            "title": "Required Scopes"
+          },
+          "missing_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Scopes"
           },
           "scope_evidence": {
             "$ref": "#/components/schemas/ConnectionScopeEvidenceState"
           },
-          "usable": {
-            "title": "Usable",
-            "type": "boolean"
+          "indexing_action": {
+            "$ref": "#/components/schemas/ConnectionIndexingAction"
+          },
+          "indexing": {
+            "$ref": "#/components/schemas/ConnectorRequestIndexing"
           }
         },
+        "type": "object",
         "required": [
           "icon_url",
           "purpose",
@@ -5707,6 +6917,7 @@
           "usable",
           "id",
           "connector_id",
+          "connector_name",
           "adapter_contract",
           "required_scopes",
           "missing_scopes",
@@ -5714,27 +6925,26 @@
           "indexing_action",
           "indexing"
         ],
-        "title": "ConnectionRequirementProjection",
-        "type": "object"
+        "title": "ConnectionRequirementProjection"
       },
       "ConnectionScopeEvidenceState": {
+        "type": "string",
         "enum": [
           "verified",
           "unknown",
           "insufficient",
           "account_mismatch"
         ],
-        "title": "ConnectionScopeEvidenceState",
-        "type": "string"
+        "title": "ConnectionScopeEvidenceState"
       },
       "ConnectionSetupRequirement": {
+        "type": "string",
         "enum": [
           "microsoft_entra_tenant",
           "deployment_oauth_client",
           "admin_configuration"
         ],
-        "title": "ConnectionSetupRequirement",
-        "type": "string"
+        "title": "ConnectionSetupRequirement"
       },
       "ConnectorAccessPrincipalKind": {
         "type": "string",
@@ -5746,46 +6956,39 @@
         "title": "ConnectorAccessPrincipalKind"
       },
       "ConnectorAllowedMode": {
+        "type": "string",
         "enum": [
           "MCP",
           "INDEXED",
           "BOTH",
           "OFF"
         ],
-        "title": "ConnectorAllowedMode",
-        "type": "string"
+        "title": "ConnectorAllowedMode"
       },
       "ConnectorCapabilityTool": {
         "properties": {
-          "access_class": {
-            "$ref": "#/components/schemas/ToolAccessClass"
+          "name": {
+            "type": "string",
+            "title": "Name"
           },
           "description": {
-            "title": "Description",
-            "type": "string"
+            "type": "string",
+            "title": "Description"
           },
-          "name": {
-            "title": "Name",
-            "type": "string"
+          "access_class": {
+            "$ref": "#/components/schemas/ToolAccessClass"
           }
         },
+        "type": "object",
         "required": [
           "name",
           "description",
           "access_class"
         ],
-        "title": "ConnectorCapabilityTool",
-        "type": "object"
+        "title": "ConnectorCapabilityTool"
       },
       "ConnectorConnectionCapabilitiesResponse": {
         "properties": {
-          "connectors": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectorConnectionCapability"
-            },
-            "title": "Connectors",
-            "type": "array"
-          },
           "next_cursor": {
             "anyOf": [
               {
@@ -5796,44 +6999,50 @@
               }
             ],
             "title": "Next Cursor"
+          },
+          "connectors": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorConnectionCapability"
+            },
+            "type": "array",
+            "title": "Connectors"
           }
         },
+        "type": "object",
         "required": [
           "connectors"
         ],
-        "title": "ConnectorConnectionCapabilitiesResponse",
-        "type": "object"
+        "title": "ConnectorConnectionCapabilitiesResponse"
       },
       "ConnectorConnectionCapability": {
         "properties": {
-          "adapters": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectionAdapterCapability"
-            },
-            "maxItems": 4,
-            "title": "Adapters",
-            "type": "array"
+          "connector_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "title": "Connector Id"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "tools_use_indexing_grant": {
+            "type": "boolean",
+            "title": "Tools Use Indexing Grant"
           },
           "capabilities": {
             "items": {
               "$ref": "#/components/schemas/ConnectionCapability"
             },
-            "title": "Capabilities",
-            "type": "array"
+            "type": "array",
+            "title": "Capabilities"
           },
-          "connected": {
-            "readOnly": true,
-            "title": "Connected",
-            "type": "boolean"
-          },
-          "connector_id": {
-            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-            "title": "Connector Id",
-            "type": "string"
-          },
-          "display_name": {
-            "title": "Display Name",
-            "type": "string"
+          "adapters": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionAdapterCapability"
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Adapters"
           },
           "tool_catalog": {
             "anyOf": [
@@ -5845,11 +7054,18 @@
               }
             ]
           },
-          "tools_use_indexing_grant": {
-            "title": "Tools Use Indexing Grant",
-            "type": "boolean"
+          "through_resource_connection": {
+            "type": "boolean",
+            "title": "Through Resource Connection",
+            "default": false
+          },
+          "connected": {
+            "type": "boolean",
+            "title": "Connected",
+            "readOnly": true
           }
         },
+        "type": "object",
         "required": [
           "connector_id",
           "display_name",
@@ -5857,13 +7073,19 @@
           "capabilities",
           "connected"
         ],
-        "title": "ConnectorConnectionCapability",
-        "type": "object"
+        "title": "ConnectorConnectionCapability"
       },
       "ConnectorConnectionRefusalDetail": {
         "properties": {
-          "code": {
-            "$ref": "#/components/schemas/ConnectorConnectionRequestRefusal"
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolPolicyDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "decided_by": {
             "anyOf": [
@@ -5875,6 +7097,10 @@
               }
             ]
           },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
           "explanation": {
             "anyOf": [
               {
@@ -5885,9 +7111,8 @@
               }
             ]
           },
-          "message": {
-            "title": "Message",
-            "type": "string"
+          "code": {
+            "$ref": "#/components/schemas/ConnectorConnectionRequestRefusal"
           },
           "next_step_url": {
             "anyOf": [
@@ -5899,24 +7124,14 @@
               }
             ],
             "title": "Next Step Url"
-          },
-          "rule": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ToolPolicyDecision"
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         },
+        "type": "object",
         "required": [
           "message",
           "code"
         ],
-        "title": "ConnectorConnectionRefusalDetail",
-        "type": "object"
+        "title": "ConnectorConnectionRefusalDetail"
       },
       "ConnectorConnectionRefusalResponse": {
         "properties": {
@@ -5924,21 +7139,128 @@
             "$ref": "#/components/schemas/ConnectorConnectionRefusalDetail"
           }
         },
+        "type": "object",
         "required": [
           "detail"
         ],
-        "title": "ConnectorConnectionRefusalResponse",
-        "type": "object"
+        "title": "ConnectorConnectionRefusalResponse"
       },
       "ConnectorConnectionRequestCreate": {
-        "additionalProperties": false,
+        "oneOf": [
+          {
+            "properties": {
+              "connector_id": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "connector_ids": {
+                "type": "null"
+              },
+              "profile": {
+                "type": "null"
+              },
+              "purposes": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "requirements": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "connector_id",
+              "purposes"
+            ],
+            "title": "connector"
+          },
+          {
+            "properties": {
+              "connector_id": {
+                "type": "null"
+              },
+              "connector_ids": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "profile": {
+                "type": "null"
+              },
+              "purposes": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "requirements": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "connector_ids",
+              "purposes"
+            ],
+            "title": "connectors"
+          },
+          {
+            "properties": {
+              "connector_id": {
+                "type": "null"
+              },
+              "connector_ids": {
+                "type": "null"
+              },
+              "profile": {
+                "type": "null"
+              },
+              "purposes": {
+                "type": "null"
+              },
+              "requirements": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            },
+            "required": [
+              "requirements"
+            ],
+            "title": "requirements"
+          },
+          {
+            "properties": {
+              "connector_id": {
+                "type": "null"
+              },
+              "connector_ids": {
+                "type": "null"
+              },
+              "profile": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "purposes": {
+                "type": "null"
+              },
+              "requirements": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "profile"
+            ],
+            "title": "profile"
+          }
+        ],
         "properties": {
           "connector_id": {
             "anyOf": [
               {
+                "type": "string",
                 "maxLength": 128,
-                "minLength": 1,
-                "type": "string"
+                "minLength": 1
               },
               {
                 "type": "null"
@@ -5950,19 +7272,48 @@
             "anyOf": [
               {
                 "items": {
+                  "type": "string",
                   "maxLength": 128,
-                  "minLength": 1,
-                  "type": "string"
+                  "minLength": 1
                 },
+                "type": "array",
                 "maxItems": 8,
-                "minItems": 2,
-                "type": "array"
+                "minItems": 2
               },
               {
                 "type": "null"
               }
             ],
+            "uniqueItems": true,
             "title": "Connector Ids"
+          },
+          "purposes": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ConnectorPurpose"
+                },
+                "type": "array",
+                "maxItems": 2,
+                "minItems": 1,
+                "uniqueItems": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purposes"
+          },
+          "requested_work_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Requested Work Id"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason"
           },
           "profile": {
             "anyOf": [
@@ -5974,43 +7325,15 @@
               }
             ]
           },
-          "purposes": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/ConnectorPurpose"
-                },
-                "maxItems": 2,
-                "minItems": 1,
-                "type": "array",
-                "uniqueItems": true
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Purposes"
-          },
-          "reason": {
-            "maxLength": 500,
-            "minLength": 1,
-            "title": "Reason",
-            "type": "string"
-          },
-          "requested_work_id": {
-            "format": "uuid",
-            "title": "Requested Work Id",
-            "type": "string"
-          },
           "requirements": {
             "anyOf": [
               {
                 "items": {
                   "$ref": "#/components/schemas/ConnectionPublicRequirementCreate"
                 },
+                "type": "array",
                 "maxItems": 8,
-                "minItems": 1,
-                "type": "array"
+                "minItems": 1
               },
               {
                 "type": "null"
@@ -6019,23 +7342,16 @@
             "title": "Requirements"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "requested_work_id",
           "reason"
         ],
-        "title": "ConnectorConnectionRequestCreate",
-        "type": "object"
+        "title": "ConnectorConnectionRequestCreate"
       },
       "ConnectorConnectionRequestGroupResponse": {
         "properties": {
-          "authorization_ready": {
-            "title": "Authorization Ready",
-            "type": "boolean"
-          },
-          "connect_url": {
-            "title": "Connect Url",
-            "type": "string"
-          },
           "connector_id": {
             "anyOf": [
               {
@@ -6047,72 +7363,6 @@
             ],
             "title": "Connector Id"
           },
-          "consent_links": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectionConsentLink"
-            },
-            "title": "Consent Links",
-            "type": "array"
-          },
-          "continuation_entity_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Continuation Entity Id"
-          },
-          "contract_version": {
-            "default": 1,
-            "title": "Contract Version",
-            "type": "integer"
-          },
-          "execution_ready": {
-            "default": false,
-            "title": "Execution Ready",
-            "type": "boolean"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "grants": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectionCapability"
-            },
-            "title": "Grants",
-            "type": "array"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "indexing": {
-            "$ref": "#/components/schemas/ConnectorRequestIndexing"
-          },
-          "missing_purposes": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectorPurpose"
-            },
-            "title": "Missing Purposes",
-            "type": "array"
-          },
-          "profile": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ConnectionProfileSelection"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "purposes": {
             "anyOf": [
               {
@@ -6127,36 +7377,40 @@
             ],
             "title": "Purposes"
           },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          },
-          "refused": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectorConnectionRequestRefusalItem"
-            },
-            "title": "Refused",
-            "type": "array"
-          },
-          "related_requests": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectorConnectionRequestResponse"
-            },
-            "title": "Related Requests",
-            "type": "array"
-          },
           "requested_work_id": {
+            "type": "string",
             "format": "uuid",
-            "title": "Requested Work Id",
-            "type": "string"
+            "title": "Requested Work Id"
           },
-          "requirements": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectionRequirementProjection"
-            },
-            "maxItems": 8,
-            "title": "Requirements",
-            "type": "array"
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "continuation_entity_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Continuation Entity Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ConnectorConnectionRequestState",
+            "default": "pending"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "contract_version": {
+            "type": "integer",
+            "title": "Contract Version",
+            "default": 1
           },
           "requirements_hash": {
             "anyOf": [
@@ -6169,24 +7423,110 @@
             ],
             "title": "Requirements Hash"
           },
-          "state": {
-            "$ref": "#/components/schemas/ConnectorConnectionRequestState",
-            "default": "pending"
-          },
           "task_reference": {
-            "deprecated": true,
+            "type": "string",
             "format": "uuid",
             "title": "Task Reference",
-            "type": "string"
+            "deprecated": true
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionProfileSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionRequirementProjection"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Requirements"
+          },
+          "execution_ready": {
+            "type": "boolean",
+            "title": "Execution Ready",
+            "default": false
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "connect_url": {
+            "type": "string",
+            "title": "Connect Url"
+          },
+          "authorization_ready": {
+            "type": "boolean",
+            "title": "Authorization Ready"
           },
           "usable_purposes": {
             "items": {
               "$ref": "#/components/schemas/ConnectorPurpose"
             },
-            "title": "Usable Purposes",
-            "type": "array"
+            "type": "array",
+            "title": "Usable Purposes"
+          },
+          "missing_purposes": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorPurpose"
+            },
+            "type": "array",
+            "title": "Missing Purposes"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionCapability"
+            },
+            "type": "array",
+            "title": "Grants"
+          },
+          "indexing": {
+            "$ref": "#/components/schemas/ConnectorRequestIndexing"
+          },
+          "consent_links": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionConsentLink"
+            },
+            "type": "array",
+            "title": "Consent Links"
+          },
+          "related_requests": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorConnectionRequestResponse"
+            },
+            "type": "array",
+            "title": "Related Requests"
+          },
+          "refused": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorConnectionRequestRefusalItem"
+            },
+            "type": "array",
+            "title": "Refused"
+          },
+          "checklist_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checklist Url"
+          },
+          "opened_by": {
+            "$ref": "#/components/schemas/ConnectionLinkOpener",
+            "default": "person"
           }
         },
+        "type": "object",
         "required": [
           "requested_work_id",
           "reason",
@@ -6200,10 +7540,10 @@
           "grants",
           "indexing"
         ],
-        "title": "ConnectorConnectionRequestGroupResponse",
-        "type": "object"
+        "title": "ConnectorConnectionRequestGroupResponse"
       },
       "ConnectorConnectionRequestRefusal": {
+        "type": "string",
         "enum": [
           "invalid_requirements",
           "unknown_connector",
@@ -6215,19 +7555,24 @@
           "not_ready",
           "already_permitted",
           "caller_can_change",
-          "already_connected"
+          "already_connected",
+          "person_only",
+          "account_mismatch",
+          "setup_required"
         ],
-        "title": "ConnectorConnectionRequestRefusal",
-        "type": "string"
+        "title": "ConnectorConnectionRequestRefusal"
       },
       "ConnectorConnectionRequestRefusalItem": {
         "properties": {
-          "code": {
-            "$ref": "#/components/schemas/ConnectorConnectionRequestRefusal"
-          },
-          "connector_id": {
-            "title": "Connector Id",
-            "type": "string"
+          "rule": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolPolicyDecision"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "decided_by": {
             "anyOf": [
@@ -6239,6 +7584,10 @@
               }
             ]
           },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
           "explanation": {
             "anyOf": [
               {
@@ -6249,9 +7598,8 @@
               }
             ]
           },
-          "message": {
-            "title": "Message",
-            "type": "string"
+          "code": {
+            "$ref": "#/components/schemas/ConnectorConnectionRequestRefusal"
           },
           "next_step_url": {
             "anyOf": [
@@ -6264,35 +7612,21 @@
             ],
             "title": "Next Step Url"
           },
-          "rule": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ToolPolicyDecision"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "connector_id": {
+            "type": "string",
+            "title": "Connector Id"
           }
         },
+        "type": "object",
         "required": [
           "message",
           "code",
           "connector_id"
         ],
-        "title": "ConnectorConnectionRequestRefusalItem",
-        "type": "object"
+        "title": "ConnectorConnectionRequestRefusalItem"
       },
       "ConnectorConnectionRequestResponse": {
         "properties": {
-          "authorization_ready": {
-            "title": "Authorization Ready",
-            "type": "boolean"
-          },
-          "connect_url": {
-            "title": "Connect Url",
-            "type": "string"
-          },
           "connector_id": {
             "anyOf": [
               {
@@ -6303,65 +7637,6 @@
               }
             ],
             "title": "Connector Id"
-          },
-          "continuation_entity_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Continuation Entity Id"
-          },
-          "contract_version": {
-            "default": 1,
-            "title": "Contract Version",
-            "type": "integer"
-          },
-          "execution_ready": {
-            "default": false,
-            "title": "Execution Ready",
-            "type": "boolean"
-          },
-          "expires_at": {
-            "format": "date-time",
-            "title": "Expires At",
-            "type": "string"
-          },
-          "grants": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectionCapability"
-            },
-            "title": "Grants",
-            "type": "array"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "indexing": {
-            "$ref": "#/components/schemas/ConnectorRequestIndexing"
-          },
-          "missing_purposes": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectorPurpose"
-            },
-            "title": "Missing Purposes",
-            "type": "array"
-          },
-          "profile": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ConnectionProfileSelection"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "purposes": {
             "anyOf": [
@@ -6377,22 +7652,40 @@
             ],
             "title": "Purposes"
           },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          },
           "requested_work_id": {
+            "type": "string",
             "format": "uuid",
-            "title": "Requested Work Id",
-            "type": "string"
+            "title": "Requested Work Id"
           },
-          "requirements": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectionRequirementProjection"
-            },
-            "maxItems": 8,
-            "title": "Requirements",
-            "type": "array"
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "continuation_entity_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Continuation Entity Id"
+          },
+          "state": {
+            "$ref": "#/components/schemas/ConnectorConnectionRequestState",
+            "default": "pending"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          },
+          "contract_version": {
+            "type": "integer",
+            "title": "Contract Version",
+            "default": 1
           },
           "requirements_hash": {
             "anyOf": [
@@ -6405,24 +7698,74 @@
             ],
             "title": "Requirements Hash"
           },
-          "state": {
-            "$ref": "#/components/schemas/ConnectorConnectionRequestState",
-            "default": "pending"
-          },
           "task_reference": {
-            "deprecated": true,
+            "type": "string",
             "format": "uuid",
             "title": "Task Reference",
-            "type": "string"
+            "deprecated": true
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ConnectionProfileSelection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionRequirementProjection"
+            },
+            "type": "array",
+            "maxItems": 8,
+            "title": "Requirements"
+          },
+          "execution_ready": {
+            "type": "boolean",
+            "title": "Execution Ready",
+            "default": false
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "connect_url": {
+            "type": "string",
+            "title": "Connect Url"
+          },
+          "authorization_ready": {
+            "type": "boolean",
+            "title": "Authorization Ready"
           },
           "usable_purposes": {
             "items": {
               "$ref": "#/components/schemas/ConnectorPurpose"
             },
-            "title": "Usable Purposes",
-            "type": "array"
+            "type": "array",
+            "title": "Usable Purposes"
+          },
+          "missing_purposes": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorPurpose"
+            },
+            "type": "array",
+            "title": "Missing Purposes"
+          },
+          "grants": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectionCapability"
+            },
+            "type": "array",
+            "title": "Grants"
+          },
+          "indexing": {
+            "$ref": "#/components/schemas/ConnectorRequestIndexing"
           }
         },
+        "type": "object",
         "required": [
           "requested_work_id",
           "reason",
@@ -6436,10 +7779,10 @@
           "grants",
           "indexing"
         ],
-        "title": "ConnectorConnectionRequestResponse",
-        "type": "object"
+        "title": "ConnectorConnectionRequestResponse"
       },
       "ConnectorConnectionRequestState": {
+        "type": "string",
         "enum": [
           "pending",
           "resumed",
@@ -6448,51 +7791,79 @@
           "expired",
           "unavailable"
         ],
-        "title": "ConnectorConnectionRequestState",
-        "type": "string"
+        "title": "ConnectorConnectionRequestState"
       },
       "ConnectorConnectionRequestsResponse": {
         "properties": {
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/ConnectorConnectionRequestResponse"
+            },
+            "type": "array",
+            "title": "Requests"
+          },
           "next_cursor": {
             "anyOf": [
               {
-                "format": "uuid",
-                "type": "string"
+                "type": "string",
+                "format": "uuid"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Next Cursor"
-          },
-          "requests": {
-            "items": {
-              "$ref": "#/components/schemas/ConnectorConnectionRequestResponse"
-            },
-            "title": "Requests",
-            "type": "array"
           }
         },
+        "type": "object",
         "required": [
           "requests"
         ],
-        "title": "ConnectorConnectionRequestsResponse",
-        "type": "object"
+        "title": "ConnectorConnectionRequestsResponse"
       },
       "ConnectorPolicyAudience": {
+        "type": "string",
         "enum": [
           "ORGANIZATION",
           "SELECTED_PRINCIPALS"
         ],
-        "title": "ConnectorPolicyAudience",
-        "type": "string"
+        "title": "ConnectorPolicyAudience"
       },
       "ConnectorPolicyReplacementRequest": {
-        "additionalProperties": false,
         "properties": {
+          "connector_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+            "title": "Connector Id"
+          },
           "allowed_mode": {
             "$ref": "#/components/schemas/ConnectorAllowedMode",
             "default": "MCP"
+          },
+          "source_group_principal_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Source Group Principal Ids"
+          },
+          "directory_group_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Directory Group Ids"
+          },
+          "user_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "User Ids"
           },
           "audience": {
             "anyOf": [
@@ -6503,114 +7874,86 @@
                 "type": "null"
               }
             ]
-          },
-          "connector_id": {
-            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
-            "title": "Connector Id",
-            "type": "string"
-          },
-          "directory_group_ids": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 200,
-            "title": "Directory Group Ids",
-            "type": "array"
-          },
-          "source_group_principal_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Source Group Principal Ids",
-            "type": "array"
-          },
-          "user_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "maxItems": 200,
-            "title": "User Ids",
-            "type": "array"
           }
         },
+        "additionalProperties": false,
+        "type": "object",
         "required": [
           "connector_id"
         ],
-        "title": "ConnectorPolicyReplacementRequest",
-        "type": "object"
+        "title": "ConnectorPolicyReplacementRequest"
       },
       "ConnectorPurpose": {
+        "type": "string",
         "enum": [
           "INDEX",
           "MCP"
         ],
-        "title": "ConnectorPurpose",
-        "type": "string"
+        "title": "ConnectorPurpose"
       },
       "ConnectorRequestIndexing": {
         "properties": {
+          "state": {
+            "$ref": "#/components/schemas/ConnectorRequestIndexingState"
+          },
           "accepted_at": {
             "anyOf": [
               {
-                "format": "date-time",
-                "type": "string"
+                "type": "string",
+                "format": "date-time"
               },
               {
                 "type": "null"
               }
             ],
             "title": "Accepted At"
-          },
-          "state": {
-            "$ref": "#/components/schemas/ConnectorRequestIndexingState"
           }
         },
+        "type": "object",
         "required": [
           "state"
         ],
-        "title": "ConnectorRequestIndexing",
-        "type": "object"
+        "title": "ConnectorRequestIndexing"
       },
       "ConnectorRequestIndexingState": {
+        "type": "string",
         "enum": [
           "not_requested",
           "uninitialized",
           "accepted"
         ],
-        "title": "ConnectorRequestIndexingState",
-        "type": "string"
+        "title": "ConnectorRequestIndexingState"
       },
       "ConnectorToolCatalog": {
         "properties": {
-          "connected": {
-            "title": "Connected",
-            "type": "boolean"
-          },
-          "consent_available": {
-            "title": "Consent Available",
-            "type": "boolean"
-          },
           "description": {
-            "title": "Description",
-            "type": "string"
+            "type": "string",
+            "title": "Description"
+          },
+          "connected": {
+            "type": "boolean",
+            "title": "Connected"
           },
           "permitted": {
-            "title": "Permitted",
-            "type": "boolean"
+            "type": "boolean",
+            "title": "Permitted"
+          },
+          "consent_available": {
+            "type": "boolean",
+            "title": "Consent Available"
+          },
+          "tools_source": {
+            "$ref": "#/components/schemas/ConnectorToolSource"
           },
           "tools": {
             "items": {
               "$ref": "#/components/schemas/ConnectorCapabilityTool"
             },
-            "title": "Tools",
-            "type": "array"
-          },
-          "tools_source": {
-            "$ref": "#/components/schemas/ConnectorToolSource"
+            "type": "array",
+            "title": "Tools"
           }
         },
+        "type": "object",
         "required": [
           "description",
           "connected",
@@ -6619,20 +7962,30 @@
           "tools_source",
           "tools"
         ],
-        "title": "ConnectorToolCatalog",
-        "type": "object"
+        "title": "ConnectorToolCatalog"
       },
       "ConnectorToolSource": {
+        "type": "string",
         "enum": [
           "listed",
           "documented",
           "unknown"
         ],
-        "title": "ConnectorToolSource",
-        "type": "string"
+        "title": "ConnectorToolSource"
       },
       "CreateMonitorRequest": {
         "properties": {
+          "webhook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonitorWebhookConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "deprecated": true
+          },
           "name": {
             "type": "string",
             "maxLength": 64,
@@ -6734,16 +8087,6 @@
             "title": "Primary Values Only",
             "default": false
           },
-          "webhook": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MonitorWebhookConfig"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "subscribers": {
             "items": {
               "$ref": "#/components/schemas/MonitorSubscriber"
@@ -6791,6 +8134,26 @@
           "ZAR"
         ],
         "title": "Currency"
+      },
+      "DocClass": {
+        "type": "string",
+        "enum": [
+          "folder",
+          "document",
+          "spreadsheet",
+          "presentation",
+          "pdf",
+          "email",
+          "ticket",
+          "page",
+          "conversation",
+          "image",
+          "video",
+          "audio",
+          "text",
+          "other"
+        ],
+        "title": "DocClass"
       },
       "DocETLBox": {
         "properties": {
@@ -6905,6 +8268,23 @@
           "completed"
         ],
         "title": "DocumentIngestStage"
+      },
+      "DocumentSortDirection": {
+        "type": "string",
+        "enum": [
+          "asc",
+          "desc"
+        ],
+        "title": "DocumentSortDirection"
+      },
+      "DocumentSortKey": {
+        "type": "string",
+        "enum": [
+          "name",
+          "created",
+          "modified"
+        ],
+        "title": "DocumentSortKey"
       },
       "DocumentUploadEmailLink": {
         "type": "string",
@@ -8012,12 +9392,12 @@
             "items": {
               "$ref": "#/components/schemas/ValidationError"
             },
-            "title": "Detail",
-            "type": "array"
+            "type": "array",
+            "title": "Detail"
           }
         },
-        "title": "HTTPValidationError",
-        "type": "object"
+        "type": "object",
+        "title": "HTTPValidationError"
       },
       "InvalidCursorDetail": {
         "properties": {
@@ -8124,6 +9504,14 @@
               }
             ],
             "title": "Name"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopes",
+            "deprecated": true
           },
           "expires_at": {
             "anyOf": [
@@ -8290,17 +9678,6 @@
             "type": "array",
             "title": "Subscribers"
           },
-          "signing_secret": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Signing Secret"
-          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -8330,7 +9707,6 @@
           "last_error",
           "webhook",
           "subscribers",
-          "signing_secret",
           "created_at"
         ],
         "title": "Monitor"
@@ -8420,6 +9796,7 @@
           "unsupported_primary_values_only",
           "unsupported_backfill",
           "webhook_url_rejected",
+          "webhook_http_only",
           "attribute_value_filters_with_explicit_conditions",
           "match_required",
           "findall_not_found",
@@ -9011,7 +10388,14 @@
       "MonitorWebhook": {
         "properties": {
           "url": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Url"
           },
           "event_types": {
@@ -9095,6 +10479,189 @@
           "failed"
         ],
         "title": "MonitorWebhookStatus"
+      },
+      "MonitorWriteResult": {
+        "properties": {
+          "monitor_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Monitor Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "findall_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Findall Id"
+          },
+          "entity_type": {
+            "type": "string",
+            "title": "Entity Type"
+          },
+          "entity_schema_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Entity Schema Id"
+          },
+          "entity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonitorEntity"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "trigger_conditions": {
+            "items": {
+              "$ref": "#/components/schemas/TriggerCondition"
+            },
+            "type": "array",
+            "title": "Trigger Conditions"
+          },
+          "match": {
+            "$ref": "#/components/schemas/MonitorMatchMode"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/MonitorSeverity"
+          },
+          "status": {
+            "$ref": "#/components/schemas/MonitorStatus"
+          },
+          "paused_reason": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonitorPausedReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "conditions_source": {
+            "$ref": "#/components/schemas/MonitorTriggerConditionsSource"
+          },
+          "findall_created": {
+            "type": "boolean",
+            "title": "Findall Created"
+          },
+          "entity_type_created": {
+            "type": "boolean",
+            "title": "Entity Type Created"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Query"
+          },
+          "last_evaluated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Evaluated At"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
+          "webhook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonitorWebhook"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subscribers": {
+            "items": {
+              "$ref": "#/components/schemas/MonitorSubscriber"
+            },
+            "type": "array",
+            "title": "Subscribers"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "signing_secret": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signing Secret",
+            "deprecated": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "monitor_id",
+          "name",
+          "description",
+          "findall_id",
+          "entity_type",
+          "entity_schema_id",
+          "entity",
+          "trigger_conditions",
+          "match",
+          "severity",
+          "status",
+          "paused_reason",
+          "enabled",
+          "conditions_source",
+          "findall_created",
+          "entity_type_created",
+          "query",
+          "last_evaluated_at",
+          "last_error",
+          "webhook",
+          "subscribers",
+          "created_at"
+        ],
+        "title": "MonitorWriteResult"
       },
       "MonitorsPage": {
         "properties": {
@@ -9365,6 +10932,14 @@
             ],
             "title": "Name"
           },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopes",
+            "deprecated": true
+          },
           "expires_at": {
             "anyOf": [
               {
@@ -9391,34 +10966,34 @@
         "properties": {
           "scopes": {
             "items": {
+              "type": "string",
               "maxLength": 512,
-              "pattern": "^[\\x21\\x23-\\x5b\\x5d-\\x7e]+$",
-              "type": "string"
+              "pattern": "^[\\x21\\x23-\\x5b\\x5d-\\x7e]+$"
             },
-            "minItems": 1,
-            "title": "Scopes",
             "type": "array",
-            "uniqueItems": true
+            "minItems": 1,
+            "uniqueItems": true,
+            "title": "Scopes"
           }
         },
+        "type": "object",
         "required": [
           "scopes"
         ],
-        "title": "PermissionAlternatives",
-        "type": "object"
+        "title": "PermissionAlternatives"
       },
       "PlainDetailErrorResponse": {
         "properties": {
           "detail": {
-            "title": "Detail",
-            "type": "string"
+            "type": "string",
+            "title": "Detail"
           }
         },
+        "type": "object",
         "required": [
           "detail"
         ],
-        "title": "PlainDetailErrorResponse",
-        "type": "object"
+        "title": "PlainDetailErrorResponse"
       },
       "PolicyAccessIdentity": {
         "type": "string",
@@ -9700,8 +11275,6 @@
         "type": "string",
         "enum": [
           "PermissionPolicy",
-          "GrantPolicy",
-          "DenyPolicy",
           "ContentPolicy"
         ],
         "title": "PolicyAttachableKind"
@@ -10054,6 +11627,165 @@
           "status_code"
         ],
         "title": "PolicyCallRequest"
+      },
+      "PolicyChangeKind": {
+        "type": "string",
+        "enum": [
+          "version_written",
+          "version_activated",
+          "attached",
+          "detached",
+          "status_changed",
+          "deleted"
+        ],
+        "title": "PolicyChangeKind"
+      },
+      "PolicyChangePage": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyChangeView"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PolicyChangePage"
+      },
+      "PolicyChangeView": {
+        "properties": {
+          "by": {
+            "type": "string",
+            "title": "By"
+          },
+          "via": {
+            "$ref": "#/components/schemas/PolicyUpdatedVia"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "change_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Note"
+          },
+          "client": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Request Id"
+          },
+          "self_approved": {
+            "type": "boolean",
+            "title": "Self Approved"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "change": {
+            "$ref": "#/components/schemas/PolicyChangeKind"
+          },
+          "widening": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyWideningLabel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PolicyObjectKind"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "change_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Change Id"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target"
+          },
+          "diff": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyDiffEntry"
+            },
+            "type": "array",
+            "title": "Diff"
+          }
+        },
+        "type": "object",
+        "required": [
+          "by",
+          "via",
+          "at",
+          "self_approved",
+          "change",
+          "kind",
+          "name",
+          "change_id",
+          "diff"
+        ],
+        "title": "PolicyChangeView"
       },
       "PolicyComparison": {
         "properties": {
@@ -10869,9 +12601,7 @@
           "mapping": {
             "Agent": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
             "ContentPolicy": "#/components/schemas/PolicyContentPolicyEnvelope-Input",
-            "DenyPolicy": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
             "Detector": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
-            "GrantPolicy": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
             "PermissionPolicy": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
             "PrincipalSet": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
             "ResourceSet": "#/components/schemas/PolicyOpenSpecEnvelope-Input",
@@ -10901,9 +12631,7 @@
           "mapping": {
             "Agent": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
             "ContentPolicy": "#/components/schemas/PolicyContentPolicyEnvelope-Output",
-            "DenyPolicy": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
             "Detector": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
-            "GrantPolicy": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
             "PermissionPolicy": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
             "PrincipalSet": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
             "ResourceSet": "#/components/schemas/PolicyOpenSpecEnvelope-Output",
@@ -11144,8 +12872,6 @@
         "type": "string",
         "enum": [
           "permission-policies",
-          "grant-policies",
-          "deny-policies",
           "agents",
           "services",
           "resource-sets",
@@ -11228,8 +12954,6 @@
         "type": "string",
         "enum": [
           "PermissionPolicy",
-          "GrantPolicy",
-          "DenyPolicy",
           "Agent",
           "Service",
           "ResourceSet",
@@ -11316,8 +13040,6 @@
             "type": "string",
             "enum": [
               "PermissionPolicy",
-              "GrantPolicy",
-              "DenyPolicy",
               "Agent",
               "Service",
               "ResourceSet",
@@ -11366,8 +13088,6 @@
             "type": "string",
             "enum": [
               "PermissionPolicy",
-              "GrantPolicy",
-              "DenyPolicy",
               "Agent",
               "Service",
               "ResourceSet",
@@ -12160,6 +13880,70 @@
         ],
         "title": "PolicyValidationIssue"
       },
+      "PolicyVersionList": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PolicyVersionSummary"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "title": "PolicyVersionList"
+      },
+      "PolicyVersionSummary": {
+        "properties": {
+          "change_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Note"
+          },
+          "by": {
+            "type": "string",
+            "title": "By"
+          },
+          "via": {
+            "$ref": "#/components/schemas/PolicyUpdatedVia"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "At"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "widening": {
+            "$ref": "#/components/schemas/PolicyWideningLabel"
+          },
+          "active": {
+            "type": "boolean",
+            "title": "Active"
+          }
+        },
+        "type": "object",
+        "required": [
+          "by",
+          "via",
+          "at",
+          "version",
+          "widening",
+          "active"
+        ],
+        "title": "PolicyVersionSummary"
+      },
       "PolicyWideningLabel": {
         "type": "string",
         "enum": [
@@ -12250,9 +14034,7 @@
           "mapping": {
             "Agent": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
             "ContentPolicy": "#/components/schemas/PolicyWrittenContentPolicyEnvelope",
-            "DenyPolicy": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
             "Detector": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
-            "GrantPolicy": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
             "PermissionPolicy": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
             "PrincipalSet": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
             "ResourceSet": "#/components/schemas/PolicyWrittenOpenSpecEnvelope",
@@ -12280,8 +14062,6 @@
             "type": "string",
             "enum": [
               "PermissionPolicy",
-              "GrantPolicy",
-              "DenyPolicy",
               "Agent",
               "Service",
               "ResourceSet",
@@ -12347,10 +14127,6 @@
       },
       "ProbeResponse": {
         "properties": {
-          "ok": {
-            "type": "boolean",
-            "title": "Ok"
-          },
           "auth_type": {
             "$ref": "#/components/schemas/ApiAuthType"
           },
@@ -12370,14 +14146,26 @@
               }
             ],
             "title": "Agent Identity Id"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Scopes",
+            "deprecated": true
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
-          "ok",
           "auth_type",
           "user_id",
-          "agent_identity_id"
+          "ok"
         ],
         "title": "ProbeResponse"
       },
@@ -12506,6 +14294,16 @@
           "is_ocr": {
             "type": "boolean",
             "title": "Is Ocr"
+          },
+          "text_source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CitationTextSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "document_created_at": {
             "anyOf": [
@@ -12805,6 +14603,24 @@
             "type": "string",
             "format": "date-time",
             "title": "Updated At"
+          },
+          "file_created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "File Created At"
+          },
+          "file_modified_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "File Modified At"
+          },
+          "file_dates_are_indexed_time": {
+            "type": "boolean",
+            "title": "File Dates Are Indexed Time",
+            "default": false
+          },
+          "placement": {
+            "$ref": "#/components/schemas/PublicDocumentPlacement"
           }
         },
         "type": "object",
@@ -12814,9 +14630,64 @@
           "source",
           "metadata",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "file_created_at",
+          "file_modified_at",
+          "placement"
         ],
         "title": "PublicDocument"
+      },
+      "PublicDocumentAttribute": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Values"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "values"
+        ],
+        "title": "PublicDocumentAttribute"
+      },
+      "PublicDocumentEntity": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "mentions": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Mentions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "type",
+          "mentions"
+        ],
+        "title": "PublicDocumentEntity"
+      },
+      "PublicDocumentInclude": {
+        "type": "string",
+        "enum": [
+          "entities"
+        ],
+        "title": "PublicDocumentInclude"
       },
       "PublicDocumentMetadata": {
         "properties": {
@@ -12826,10 +14697,273 @@
             },
             "type": "array",
             "title": "Labels"
+          },
+          "attributes": {
+            "items": {
+              "$ref": "#/components/schemas/PublicDocumentAttribute"
+            },
+            "type": "array",
+            "title": "Attributes"
+          },
+          "document_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DocClass"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "work_item": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PublicDocumentWorkItem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entities": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/PublicDocumentEntity"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entities"
           }
         },
         "type": "object",
         "title": "PublicDocumentMetadata"
+      },
+      "PublicDocumentPlacement": {
+        "properties": {
+          "source_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Path"
+          },
+          "source_parent_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Parent Path"
+          },
+          "source_container_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Container Name"
+          },
+          "source_size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Size Bytes"
+          },
+          "source_modified_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Modified At"
+          },
+          "author_handle": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Handle"
+          },
+          "owner_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Email"
+          },
+          "document_version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Document Version"
+          },
+          "document_cite_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Cite Ref"
+          },
+          "document_link": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Link"
+          },
+          "mail_thread_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mail Thread Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_version"
+        ],
+        "title": "PublicDocumentPlacement"
+      },
+      "PublicDocumentWorkItem": {
+        "properties": {
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkItemState"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "item_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Type"
+          },
+          "priority": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkItemPriority"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "priority_native": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority Native"
+          },
+          "assignee": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assignee"
+          },
+          "participants": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Participants"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          }
+        },
+        "type": "object",
+        "title": "PublicDocumentWorkItem"
       },
       "PublicDocumentsPage": {
         "properties": {
@@ -13750,6 +15884,9 @@
           "attribute_not_found",
           "monitor_not_found",
           "invalid_cursor",
+          "search_cursor_expired",
+          "invalid_search_pattern",
+          "search_one_pack_at_a_time",
           "version_number_retired",
           "cursor_generation_superseded",
           "entity_scope_required",
@@ -13779,6 +15916,12 @@
           "too_large",
           "file_url_refused",
           "document_not_found",
+          "sheet_not_found",
+          "document_text_unavailable",
+          "document_unreadable_now",
+          "document_text_preparing",
+          "too_many_references",
+          "unknown_source",
           "rate_limited",
           "concurrency_limited",
           "overdrawn",
@@ -14185,6 +16328,16 @@
               }
             ],
             "title": "Top N Results"
+          },
+          "similarity_engine": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SimilarityEngineName"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -14507,6 +16660,16 @@
         ],
         "title": "SecretUseCredentialForm"
       },
+      "SimilarityEngineName": {
+        "type": "string",
+        "enum": [
+          "agent",
+          "dense",
+          "sparse",
+          "hybrid"
+        ],
+        "title": "SimilarityEngineName"
+      },
       "SourceHeldForApproval": {
         "properties": {
           "connector_id": {
@@ -14647,14 +16810,14 @@
         "title": "SuggestedTool"
       },
       "ToolAccessClass": {
+        "type": "string",
         "enum": [
           "READ",
           "WRITE",
           "DESTRUCTIVE",
           "UNCLASSIFIED"
         ],
-        "title": "ToolAccessClass",
-        "type": "string"
+        "title": "ToolAccessClass"
       },
       "ToolCallRefusalDetail": {
         "properties": {
@@ -15044,6 +17207,17 @@
       },
       "UpdateMonitorRequest": {
         "properties": {
+          "webhook": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MonitorWebhookConfig"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "deprecated": true
+          },
           "name": {
             "anyOf": [
               {
@@ -15115,16 +17289,6 @@
               }
             ],
             "title": "Trigger Conditions"
-          },
-          "webhook": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MonitorWebhookConfig"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "subscribers": {
             "anyOf": [
@@ -15224,13 +17388,6 @@
       },
       "ValidationError": {
         "properties": {
-          "ctx": {
-            "title": "Context",
-            "type": "object"
-          },
-          "input": {
-            "title": "Input"
-          },
           "loc": {
             "items": {
               "anyOf": [
@@ -15242,28 +17399,53 @@
                 }
               ]
             },
-            "title": "Location",
-            "type": "array"
+            "type": "array",
+            "title": "Location"
           },
           "msg": {
-            "title": "Message",
-            "type": "string"
+            "type": "string",
+            "title": "Message"
           },
           "type": {
-            "title": "Error Type",
-            "type": "string"
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
           }
         },
+        "type": "object",
         "required": [
           "loc",
           "msg",
           "type"
         ],
-        "title": "ValidationError",
-        "type": "object"
+        "title": "ValidationError"
       },
       "WireDecimal": {
         "type": "number"
+      },
+      "WorkItemPriority": {
+        "type": "string",
+        "enum": [
+          "CRITICAL",
+          "HIGH",
+          "MEDIUM",
+          "LOW"
+        ],
+        "title": "WorkItemPriority"
+      },
+      "WorkItemState": {
+        "type": "string",
+        "enum": [
+          "OPEN",
+          "CLOSED"
+        ],
+        "title": "WorkItemState"
       }
     }
   }

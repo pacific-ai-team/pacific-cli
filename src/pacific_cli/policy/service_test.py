@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from uuid import UUID
 
@@ -19,8 +20,10 @@ from pacific_cli.auth.types import (
     PacificCliResolvedProfile,
 )
 from pacific_cli.policy.config import (
-    PACIFIC_CLI_POLICY_ATTACH_KIND_HINT,
-    PACIFIC_CLI_POLICY_DENY_ATTACH_HINT,
+    PACIFIC_CLI_POLICY_API_VERSION,
+    PACIFIC_CLI_POLICY_BACKSTOP_ATTACH_HINT,
+    PACIFIC_CLI_POLICY_GRANT_ATTACH_HINT,
+    PACIFIC_CLI_POLICY_SERVER_API,
 )
 from pacific_cli.policy.service import PacificCliPolicyService
 from pacific_cli.policy.types import (
@@ -124,9 +127,11 @@ NO_CALLS = httpx.Response(200, json={"items": [], "next_cursor": None})
 
 GRANT: dict[str, JsonValue] = {
     "api_version": "policy.pacific.app/v1alpha1",
-    "kind": "GrantPolicy",
+    "kind": "PermissionPolicy",
     "metadata": {"name": "sales-crm", "description": "Read and update Salesforce"},
     "spec": {
+        "role": "grant",
+        "mode": "allowlist",
         "statements": [
             {
                 "sid": "ReadAndUpdateSalesforce",
@@ -135,14 +140,16 @@ GRANT: dict[str, JsonValue] = {
                 "require": {"step": "admin_approval", "ttl_seconds": 600},
                 "except": ["prn:group:contractors"],
             }
-        ]
+        ],
     },
 }
-DENY: dict[str, JsonValue] = {
+BACKSTOP: dict[str, JsonValue] = {
     "api_version": "policy.pacific.app/v1alpha1",
-    "kind": "DenyPolicy",
-    "metadata": {"name": "salesforce-guardrails"},
+    "kind": "PermissionPolicy",
+    "metadata": {"name": "salesforce-guardrails", "description": "Guardrails"},
     "spec": {
+        "role": "backstop",
+        "mode": "denylist",
         "statements": [
             {
                 "sid": "NoDeletesOutsideRevOps",
@@ -152,7 +159,7 @@ DENY: dict[str, JsonValue] = {
                 "except": ["prn:group:revops"],
                 "exemptable": False,
             }
-        ]
+        ],
     },
 }
 PRINCIPAL_SET: dict[str, JsonValue] = {
@@ -164,16 +171,7 @@ PRINCIPAL_SET: dict[str, JsonValue] = {
     },
 }
 #: The routes the fake keeps every written object of, as the server stores them.
-SAVED_KINDS = frozenset(
-    {"grant-policies", "deny-policies", "principal-sets", "detectors"}
-)
-#: The server's refusal of a PermissionPolicy write, word for word.
-OLD_KIND_REFUSAL = (
-    "A PermissionPolicy can no longer be created or changed: write a GrantPolicy "
-    "for what people may do, or a DenyPolicy for what is blocked or needs "
-    "approval. A saved PermissionPolicy is still read, enforced, attached, "
-    "detached and deleted"
-)
+SAVED_KINDS = frozenset({"principal-sets", "detectors"})
 
 
 def _stale(latest: int | None) -> httpx.Response:
@@ -200,8 +198,10 @@ class FakePolicyApi:
         self.caller_is_admin = True
         #: A member calling, not an administrator: the search matches names only.
         self.member: dict[str, JsonValue] | None = None
-        #: As a server with GrantPolicy and DenyPolicy does: a PermissionPolicy write is refused.
-        self.refuses_permission_policy_writes = False
+        #: The kind routes this server has; None for every kind the CLI names.
+        self.kinds_served: frozenset[str] | None = None
+        #: Each permission policy as written, by name; versions are in ``versions``.
+        self.documents: dict[str, dict[str, JsonValue]] = {}
         #: Each saved object of a kind ``SAVED_KINDS`` names, by route and name.
         self.saved: dict[tuple[str, str], dict[str, JsonValue]] = {}
         #: Each attach or detach: its method, path and ``kind`` query.
@@ -210,8 +210,20 @@ class FakePolicyApi:
         self.attach_missing = False
         #: The warnings an attach answers with.
         self.attach_warnings: list[dict[str, JsonValue]] = []
+        #: The X-Request-Id each answer carries, in order: ``req-1``, ``req-2``, ...
+        self.request_ids: list[str] = []
+        #: The change history: one row per permission-policy write, newest first.
+        self.changes: list[dict[str, JsonValue]] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
+        """Each answer carries an ``X-Request-Id``, as the server's middleware sets one."""
+        request_id = f"req-{len(self.request_ids) + 1}"
+        self.request_ids.append(request_id)
+        response = self._handle(request, request_id=request_id)
+        response.headers["X-Request-Id"] = request_id
+        return response
+
+    def _handle(self, request: httpx.Request, *, request_id: str) -> httpx.Response:
         if not self.policy_api_on:
             return httpx.Response(404, json={"detail": "Not Found"})
         path = request.url.path.removeprefix("/public/v1/policy")
@@ -238,6 +250,29 @@ class FakePolicyApi:
                     "policies": {"items": []},
                 },
             )
+        if path == "/changes":
+            return httpx.Response(
+                200, json={"items": self.changes, "next_cursor": None}
+            )
+        if path.endswith("/versions") and request.method == "GET":
+            name = path.split("/")[2]
+            if name not in self.versions:
+                return httpx.Response(
+                    404, json={"error": "not_found", "message": "No such object"}
+                )
+            items = [
+                {
+                    "version": version,
+                    "active": version == self.versions[name],
+                    "widening": "widening" if version == 1 else "narrowing",
+                    "by": str(ADMIN["email"]),
+                    "via": "api",
+                    "at": "2026-12-27T10:00:00Z",
+                    "change_note": None,
+                }
+                for version in range(self.versions[name], 0, -1)
+            ]
+            return httpx.Response(200, json={"items": items})
         if path == "/calls":
             self.reads.append(request)
             return CALLS.get(frozenset(request.url.params.items()), NO_CALLS)
@@ -247,12 +282,12 @@ class FakePolicyApi:
             return EFFECTIVE_ACCESS[(kind, principal)]
         if path.startswith("/principals/"):
             _, _, kind, principal, _, policy = path.split("/")
-            if ("deny-policies", policy) in self.saved:
+            if self._role(policy) == "backstop":
                 return httpx.Response(
                     422,
                     json={
                         "error": "wrong_target_kind",
-                        "message": f"{policy} is a deny policy; a grant attaches to "
+                        "message": f"{policy} is a backstop; a grant attaches to "
                         "a user, group, agent identity, service or PrincipalSet",
                     },
                 )
@@ -263,10 +298,37 @@ class FakePolicyApi:
             )
         if path.startswith("/backstops/"):
             _, _, target, _, policy = path.split("/")
+            if self._role(policy) == "grant":
+                return httpx.Response(
+                    422,
+                    json={
+                        "error": "wrong_target_kind",
+                        "message": f"{policy} is a grant; a backstop attaches to "
+                        "the organization or a connector",
+                    },
+                )
             return self._attached(request, policy=policy, target=target)
         segment, _, name = path.removeprefix("/").partition("/")
+        if self.kinds_served is not None and segment not in self.kinds_served:
+            # FastAPI's answer to a path value outside the route's enum.
+            return httpx.Response(
+                422,
+                headers={"X-Request-Id": "req-kind"},
+                json={
+                    "detail": [
+                        {
+                            "type": "enum",
+                            "loc": ["path", "kind"],
+                            "msg": "Input should be 'permission-policies' or 'agents'",
+                        }
+                    ]
+                },
+            )
         if segment in SAVED_KINDS:
             return self._saved_kind(request, segment=segment, name=name)
+        if request.method == "GET" and not name:
+            items = [self._stored(stored) for stored in self.versions]
+            return httpx.Response(200, json={"items": items, "next_cursor": None})
         if request.method == "GET":
             if name not in self.versions:
                 return httpx.Response(
@@ -274,8 +336,28 @@ class FakePolicyApi:
                 )
             return httpx.Response(200, json=self._stored(name))
         if request.method == "PUT":
-            return self._put(request, name=name)
+            return self._put(request, name=name, request_id=request_id)
+        if request.method == "DELETE" and name not in self.versions:
+            return httpx.Response(
+                404, json={"error": "not_found", "message": "No such object"}
+            )
+        if request.method == "DELETE":
+            del self.versions[name]
+            gone = self.documents.pop(name, POLICY)
+            return httpx.Response(
+                200, json={"kind": gone["kind"], "name": name, "deleted": True}
+            )
         return httpx.Response(405)
+
+    def _role(self, policy: str) -> str | None:
+        """A saved permission policy's ``spec.role``; None for a name never written."""
+        document = self.documents.get(policy)
+        if document is None:
+            return None
+        spec = document["spec"]
+        assert isinstance(spec, dict)
+        role = spec.get("role")
+        return role if isinstance(role, str) else None
 
     def _attached(
         self, request: httpx.Request, *, policy: str, target: str
@@ -334,25 +416,11 @@ class FakePolicyApi:
             )
         return httpx.Response(200, json=self.saved[key])
 
-    def _put(self, request: httpx.Request, *, name: str) -> httpx.Response:
+    def _put(
+        self, request: httpx.Request, *, name: str, request_id: str
+    ) -> httpx.Response:
         self.writes.append(request)
         sent = json.loads(request.content)
-        if sent["kind"] == "PermissionPolicy" and self.refuses_permission_policy_writes:
-            return httpx.Response(
-                422,
-                json={
-                    "error": "validation_failed",
-                    "message": "The object is invalid",
-                    "errors": [
-                        {
-                            "path": "/kind",
-                            "code": "value_not_allowed",
-                            "message": OLD_KIND_REFUSAL,
-                            "suggestions": [],
-                        }
-                    ],
-                },
-            )
         latest = self.versions.get(name)
         if sent["metadata"].get("version") != latest:
             return _stale(latest)
@@ -377,6 +445,19 @@ class FakePolicyApi:
                     ],
                 },
             )
+        if request.url.params.get("dry_run") == "true":
+            # PolicyDryRunResponse: the verdict, and nothing written.
+            return httpx.Response(
+                200,
+                json={
+                    "valid": True,
+                    "errors": [],
+                    "warnings": [],
+                    "normalized": sent,
+                    "diff": [],
+                    "widening": "narrowing",
+                },
+            )
         if sent["kind"] == "Agent":
             self.versions[name] = (latest or 0) + 1
             return httpx.Response(201, json={**sent, "status": {"active": True}})
@@ -397,6 +478,23 @@ class FakePolicyApi:
                 },
             )
         self.versions[name] = (latest or 0) + 1
+        self.documents[name] = sent
+        self.changes.insert(
+            0,
+            {
+                "change_id": f"0190a1b2-0000-7000-8000-{len(self.changes):012d}",
+                "change": "version_written",
+                "kind": sent["kind"],
+                "name": name,
+                "version": self.versions[name],
+                "by": ADMIN["email"],
+                "via": "api",
+                "at": "2026-12-27T10:00:00Z",
+                "request_id": request_id,
+                "self_approved": False,
+                "diff": [],
+            },
+        )
         return httpx.Response(201 if latest is None else 200, json=self._stored(name))
 
     def _simulate(self, body: dict[str, JsonValue]) -> httpx.Response:
@@ -448,15 +546,18 @@ class FakePolicyApi:
         )
 
     def _stored(self, name: str) -> dict[str, JsonValue]:
+        written = self.documents.get(name, POLICY)
+        written_metadata = written["metadata"]
+        assert isinstance(written_metadata, dict)
         metadata = {
             "name": name,
-            "description": "Board decks",
+            "description": written_metadata.get("description", "Board decks"),
             "version": self.versions[name],
         }
         return {
-            **POLICY,
+            **written,
             "metadata": metadata,
-            "status": {"active": True},
+            "status": written.get("status", {"active": True}),
             "enforcement_scope": COVERAGE,
             "statement_enforcement": [],
         }
@@ -522,6 +623,9 @@ def test_a_file_that_is_not_a_policy_is_refused_before_sending(tmp_path: Path) -
         json.dumps({**POLICY, "kind": "Spaceship"}), encoding="utf-8"
     )
 
+    with pytest.raises(PacificCliError, match="is a Spaceship, which the server API"):
+        PacificCliPolicyService.read_document(tmp_path / "p.json")
+    (tmp_path / "p.json").write_text(json.dumps({"kind": 7}), encoding="utf-8")
     with pytest.raises(PacificCliError, match="is not a policy object"):
         PacificCliPolicyService.read_document(tmp_path / "p.json")
 
@@ -537,8 +641,8 @@ def test_apply_sends_the_file_as_written_to_its_kinds_route(
         accepts_mcp_tos=False,
     )
 
-    assert isinstance(written, dict)
-    assert written["metadata"] == {
+    assert isinstance(written.body, dict)
+    assert written.body["metadata"] == {
         "name": "board-readers",
         "description": "Board decks",
         "version": 1,
@@ -572,7 +676,7 @@ def test_a_stale_write_explains_the_conflict_and_overwrite_writes_on_top(
     written = policies.apply(
         document, activate=True, dry_run=False, overwrite=True, accepts_mcp_tos=False
     )
-    assert isinstance(written, dict)
+    assert isinstance(written.body, dict)
     assert json.loads(api.writes[-1].content)["metadata"]["version"] == 3
     assert api.versions["board-readers"] == 4
 
@@ -638,8 +742,8 @@ def test_accepting_the_terms_creates_the_agent(
         accepts_mcp_tos=True,
     )
 
-    assert isinstance(created, dict)
-    assert created["kind"] == "Agent"
+    assert isinstance(created.body, dict)
+    assert created.body["kind"] == "Agent"
     (write,) = api.writes
     assert write.url.path == "/public/v1/policy/agents/deal-brief-agent"
     assert write.url.params["accepts_mcp_tos"] == "true"
@@ -648,13 +752,13 @@ def test_accepting_the_terms_creates_the_agent(
 @pytest.mark.parametrize(
     ("document", "route"),
     [
-        (GRANT, "grant-policies"),
-        (DENY, "deny-policies"),
+        (GRANT, "permission-policies"),
+        (BACKSTOP, "permission-policies"),
         (PRINCIPAL_SET, "principal-sets"),
     ],
-    ids=["GrantPolicy", "DenyPolicy", "PrincipalSet"],
+    ids=["grant", "backstop", "PrincipalSet"],
 )
-def test_each_new_kind_is_applied_listed_read_and_deleted_on_its_route(
+def test_each_kind_is_applied_listed_read_and_deleted_on_its_route(
     policies: PacificCliPolicyService,
     api: FakePolicyApi,
     tmp_path: Path,
@@ -679,12 +783,12 @@ def test_each_new_kind_is_applied_listed_read_and_deleted_on_its_route(
     assert (
         fetched.model_dump(mode="json", exclude_none=True)["spec"] == (document["spec"])
     )
-    deleted = policies.delete(kind, name=name)
+    deleted = policies.delete(kind, name=name).parsed
     assert (deleted.kind, deleted.name) == (document["kind"], name)
     assert list(policies.objects(kind)) == []
 
 
-def test_overwrite_writes_a_grant_policy_on_top_of_its_latest_version(
+def test_overwrite_writes_a_grant_on_top_of_its_latest_version(
     policies: PacificCliPolicyService, api: FakePolicyApi
 ) -> None:
     grant = PacificCliPolicyObject.model_validate(GRANT)
@@ -702,7 +806,7 @@ def test_overwrite_writes_a_grant_policy_on_top_of_its_latest_version(
 
     assert json.loads(api.writes[-1].content)["metadata"]["version"] == 1
     assert api.writes[-1].url.params["activate"] == "false"
-    assert api.saved[("grant-policies", "sales-crm")]["metadata"]["version"] == 2
+    assert api.versions["sales-crm"] == 2
 
 
 def test_a_principal_set_is_read_whole_with_what_its_status_says(
@@ -726,24 +830,38 @@ def test_a_principal_set_is_read_whole_with_what_its_status_says(
     }, "a status field the CLI does not name is still printed"
 
 
-def test_writing_the_old_kind_shows_the_servers_refusal_as_it_is(
+@pytest.mark.parametrize("kind", ["GrantPolicy", "DenyPolicy"])
+def test_a_kind_the_pinned_server_api_lacks_is_refused_before_sending(
+    tmp_path: Path, kind: str
+) -> None:
+    """The GrantPolicy/DenyPolicy split is a later server's: refused here, not sent."""
+    (tmp_path / "p.yaml").write_text(
+        yaml.safe_dump({**GRANT, "kind": kind}), encoding="utf-8"
+    )
+
+    with pytest.raises(PacificCliError) as refused:
+        PacificCliPolicyService.read_document(tmp_path / "p.yaml")
+
+    message = refused.value.message
+    assert f"is a {kind}, which the server API this CLI calls does not have" in message
+    assert PACIFIC_CLI_POLICY_SERVER_API in message
+    assert PACIFIC_CLI_POLICY_API_VERSION in message
+    assert "PermissionPolicy" in message
+
+
+def test_a_server_that_lacks_a_kind_route_is_named_against_the_pinned_api(
     policies: PacificCliPolicyService, api: FakePolicyApi
 ) -> None:
-    api.refuses_permission_policy_writes = True
+    """An older or newer server answers a kind it lacks with FastAPI's 422 on the path."""
+    api.kinds_served = frozenset({"permission-policies", "agents"})
 
     with pytest.raises(PacificCliApiError) as refused:
-        policies.apply(
-            PacificCliPolicyObject.model_validate(POLICY),
-            activate=True,
-            dry_run=False,
-            overwrite=False,
-            accepts_mcp_tos=False,
-        )
+        list(policies.objects(PacificCliPolicyKind.PRINCIPAL_SETS))
 
-    assert refused.value.message == (
-        "422 validation_failed: The object is invalid\n"
-        f"  error at /kind: {OLD_KIND_REFUSAL} [value_not_allowed]"
-    )
+    message = refused.value.format_message()
+    assert "The server does not take this policy kind" in message
+    assert PACIFIC_CLI_POLICY_SERVER_API in message
+    assert re.search(r"\nrequest id: req-\d+$", message)
 
 
 def test_a_name_missing_under_one_kind_says_how_to_look_under_another(
@@ -752,13 +870,13 @@ def test_a_name_missing_under_one_kind_says_how_to_look_under_another(
     for call in (policies.object, policies.delete):
         with pytest.raises(PacificCliApiError) as missing:
             call(
-                PacificCliPolicyKind.GRANT_POLICIES,
+                PacificCliPolicyKind.PERMISSION_POLICIES,
                 name=PacificCliPolicyName("board-readers"),
             )
 
         assert missing.value.status_code == 404
-        assert "No grant-policies object has that name" in missing.value.message
-        assert "--kind permission-policies" in missing.value.message
+        assert "No permission-policies object has that name" in missing.value.message
+        assert "pass --kind" in missing.value.message
 
 
 def test_a_status_read_back_from_the_server_is_not_sent_on_write_or_simulate(
@@ -784,20 +902,6 @@ def test_a_status_read_back_from_the_server_is_not_sent_on_write_or_simulate(
     assert api.simulations[0]["candidate_policies"] == [PRINCIPAL_SET]
 
 
-def test_the_old_kind_is_still_read(
-    policies: PacificCliPolicyService, api: FakePolicyApi
-) -> None:
-    api.refuses_permission_policy_writes = True
-    api.versions["board-readers"] = 4
-
-    fetched = policies.object(
-        PacificCliPolicyKind.PERMISSION_POLICIES,
-        name=PacificCliPolicyName("board-readers"),
-    )
-
-    assert (fetched.kind.value, fetched.metadata.version) == ("PermissionPolicy", 4)
-
-
 def test_a_principal_set_is_named_by_its_name(
     policies: PacificCliPolicyService,
 ) -> None:
@@ -807,11 +911,11 @@ def test_a_principal_set_is_named_by_its_name(
 
     attached = policies.attach(
         PacificCliPolicyName("sales-crm"),
-        kind=PacificCliPolicyKind.GRANT_POLICIES,
+        kind=PacificCliPolicyKind.PERMISSION_POLICIES,
         principal=PacificCliPrincipalRef(
             kind=PacificCliPrincipalKind.PRINCIPAL_SET, id=principal
         ),
-    )
+    ).parsed
 
     assert principal == "sales-team"
     assert attached.target == "prn:principal-set:sales-team"
@@ -862,140 +966,86 @@ def test_an_agent_is_named_by_its_agent_id(policies: PacificCliPolicyService) ->
 def test_attach_targets_the_principal(policies: PacificCliPolicyService) -> None:
     attached = policies.attach(
         PacificCliPolicyName("board-readers"),
-        kind=PacificCliPolicyKind.GRANT_POLICIES,
+        kind=PacificCliPolicyKind.PERMISSION_POLICIES,
         principal=PacificCliPrincipalRef(
             kind=PacificCliPrincipalKind.USER,
             id=PacificCliPrincipalId(str(ALICE["id"])),
         ),
-    )
+    ).parsed
 
     assert attached.policy == "prn:policy:board-readers"
     assert attached.target == ALICE["prn"]
     assert not attached.enforcement_scope.document_statements_enforced
 
 
-#: Each principal kind, the id the routes take, and its PRN on the backstop route.
+#: Each principal kind and the id the routes take.
 PRINCIPALS = [
-    (PacificCliPrincipalKind.USER, str(ALICE["id"]), ALICE["prn"]),
-    (PacificCliPrincipalKind.GROUP, "g-1", "prn:group:g-1"),
-    (PacificCliPrincipalKind.AGENT, "deal-bot", "prn:agent:deal-bot"),
-    (PacificCliPrincipalKind.SERVICE, "billing", "prn:service:billing"),
-    (
-        PacificCliPrincipalKind.PRINCIPAL_SET,
-        "sales-team",
-        "prn:principal-set:sales-team",
-    ),
+    (PacificCliPrincipalKind.USER, str(ALICE["id"])),
+    (PacificCliPrincipalKind.GROUP, "g-1"),
+    (PacificCliPrincipalKind.AGENT, "deal-bot"),
+    (PacificCliPrincipalKind.SERVICE, "billing"),
+    (PacificCliPrincipalKind.PRINCIPAL_SET, "sales-team"),
 ]
 
 
-@pytest.mark.parametrize(("kind", "ident", "prn"), PRINCIPALS)
-@pytest.mark.parametrize(
-    ("policy_kind", "route", "sent"),
-    [
-        (PacificCliPolicyKind.GRANT_POLICIES, "/principals/{kind}/{ident}", None),
-        (PacificCliPolicyKind.PERMISSION_POLICIES, "/principals/{kind}/{ident}", None),
-        (PacificCliPolicyKind.DENY_POLICIES, "/backstops/{prn}", "DenyPolicy"),
-    ],
-)
+@pytest.mark.parametrize(("kind", "ident"), PRINCIPALS)
 @pytest.mark.parametrize("detach", [False, True])
-def test_a_grant_takes_the_principals_route_and_a_deny_the_backstop_route(
+def test_a_principal_takes_the_principals_route(
     policies: PacificCliPolicyService,
     api: FakePolicyApi,
     kind: PacificCliPrincipalKind,
     ident: str,
-    prn: str,
-    policy_kind: PacificCliPolicyKind,
-    route: str,
-    sent: str | None,
     detach: bool,
 ) -> None:
     call = policies.detach if detach else policies.attach
 
     call(
         PacificCliPolicyName("p"),
-        kind=policy_kind,
+        kind=PacificCliPolicyKind.PERMISSION_POLICIES,
         principal=PacificCliPrincipalRef(kind=kind, id=PacificCliPrincipalId(ident)),
     )
 
-    target = route.format(kind=kind.value, ident=ident, prn=prn)
     assert api.attachments == [
-        ("DELETE" if detach else "PUT", f"/public/v1/policy{target}/policies/p", sent)
+        (
+            "DELETE" if detach else "PUT",
+            f"/public/v1/policy/principals/{kind.value}/{ident}/policies/p",
+            None,
+        )
     ]
 
 
-@pytest.mark.parametrize(
-    ("kind", "sent"),
-    [
-        (PacificCliPolicyKind.GRANT_POLICIES, "GrantPolicy"),
-        (PacificCliPolicyKind.DENY_POLICIES, "DenyPolicy"),
-        (PacificCliPolicyKind.PERMISSION_POLICIES, "PermissionPolicy"),
-    ],
-)
 @pytest.mark.parametrize("detach", [False, True])
 def test_the_organization_takes_the_backstop_route_with_the_policys_kind(
-    policies: PacificCliPolicyService,
-    api: FakePolicyApi,
-    kind: PacificCliPolicyKind,
-    sent: str,
-    detach: bool,
+    policies: PacificCliPolicyService, api: FakePolicyApi, detach: bool
 ) -> None:
     call = policies.detach if detach else policies.attach
 
-    done = call(PacificCliPolicyName("default-access"), kind=kind, principal=None)
+    done = call(
+        PacificCliPolicyName("default-access"),
+        kind=PacificCliPolicyKind.PERMISSION_POLICIES,
+        principal=None,
+    )
 
-    assert done.target == "organization"
+    assert done.parsed.target == "organization"
     assert api.attachments == [
         (
             "DELETE" if detach else "PUT",
             "/public/v1/policy/backstops/organization/policies/default-access",
-            sent,
+            "PermissionPolicy",
         )
     ]
 
 
-@pytest.mark.parametrize(
-    ("detach", "principal", "hinted"),
-    [
-        (False, None, True),
-        (True, None, False),
-        (
-            False,
-            PacificCliPrincipalRef(
-                kind=PacificCliPrincipalKind.AGENT, id=PacificCliPrincipalId("deal-bot")
-            ),
-            False,
-        ),
-    ],
-)
-def test_a_missing_policy_names_kind_only_where_kind_picks_the_policy(
-    policies: PacificCliPolicyService,
-    api: FakePolicyApi,
-    detach: bool,
-    principal: PacificCliPrincipalRef | None,
-    hinted: bool,
-) -> None:
-    api.attach_missing = True
-    call = policies.detach if detach else policies.attach
-
-    with pytest.raises(PacificCliApiError) as refused:
-        call(
-            PacificCliPolicyName("gone"),
-            kind=PacificCliPolicyKind.GRANT_POLICIES,
-            principal=principal,
-        )
-
-    assert (PACIFIC_CLI_POLICY_ATTACH_KIND_HINT in str(refused.value)) is hinted
-
-
-def test_a_deny_policy_sent_as_a_grant_shows_the_servers_refusal(
+def test_a_backstop_sent_to_a_principal_shows_the_servers_refusal(
     policies: PacificCliPolicyService, api: FakePolicyApi
 ) -> None:
-    api.saved[("deny-policies", "block-exports")] = DENY
+    api.versions["block-exports"] = 1
+    api.documents["block-exports"] = BACKSTOP
 
     with pytest.raises(PacificCliApiError) as refused:
         policies.attach(
             PacificCliPolicyName("block-exports"),
-            kind=PacificCliPolicyKind.GRANT_POLICIES,
+            kind=PacificCliPolicyKind.PERMISSION_POLICIES,
             principal=PacificCliPrincipalRef(
                 kind=PacificCliPrincipalKind.AGENT,
                 id=PacificCliPrincipalId("deal-bot"),
@@ -1003,9 +1053,29 @@ def test_a_deny_policy_sent_as_a_grant_shows_the_servers_refusal(
         )
 
     assert str(refused.value).splitlines() == [
-        "422 wrong_target_kind: block-exports is a deny policy; a grant attaches "
+        "422 wrong_target_kind: block-exports is a backstop; a grant attaches "
         "to a user, group, agent identity, service or PrincipalSet",
-        f"  {PACIFIC_CLI_POLICY_DENY_ATTACH_HINT}",
+        f"  {PACIFIC_CLI_POLICY_BACKSTOP_ATTACH_HINT}",
+    ]
+
+
+def test_a_grant_sent_to_the_organization_shows_the_servers_refusal(
+    policies: PacificCliPolicyService, api: FakePolicyApi
+) -> None:
+    api.versions["sales-crm"] = 1
+    api.documents["sales-crm"] = GRANT
+
+    with pytest.raises(PacificCliApiError) as refused:
+        policies.attach(
+            PacificCliPolicyName("sales-crm"),
+            kind=PacificCliPolicyKind.PERMISSION_POLICIES,
+            principal=None,
+        )
+
+    assert str(refused.value).splitlines() == [
+        "422 wrong_target_kind: sales-crm is a grant; a backstop attaches to the "
+        "organization or a connector",
+        f"  {PACIFIC_CLI_POLICY_GRANT_ATTACH_HINT}",
     ]
 
 

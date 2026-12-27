@@ -88,6 +88,15 @@ PACIFIC_CLI_OAUTH_TOKEN_ENDPOINT_AUTH_METHOD = "none"
 PACIFIC_CLI_OAUTH_STATE_ENTROPY_BYTES = 32
 PACIFIC_CLI_OAUTH_INVALID_GRANT = "invalid_grant"
 
+#: The answer header carrying the server's id for a request: the id its call
+#: history, change history and Observe entries are keyed on.
+PACIFIC_CLI_REQUEST_ID_HEADER = "X-Request-Id"
+#: What stands in for a credential an answer repeated back.
+PACIFIC_CLI_REDACTED = "[credential]"
+#: Shorter than this, a "bearer" is no credential worth blanking (and would
+#: blank ordinary words).
+PACIFIC_CLI_REDACT_MIN_CHARS = 8
+
 #: The root command's help: what the CLI is for. Click lists the commands under it.
 PACIFIC_CLI_HELP = (
     "Use Pacific to manage access and context for your team and their AI agents "

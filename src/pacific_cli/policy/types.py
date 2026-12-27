@@ -13,7 +13,7 @@ from enum import StrEnum
 from typing import Annotated, Literal, NewType
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, JsonValue, Tag
 
 #: A policy object's name; an agent's is its agent_id.
 PacificCliPolicyName = NewType("PacificCliPolicyName", str)
@@ -25,8 +25,6 @@ PacificCliPrincipalId = NewType("PacificCliPrincipalId", str)
 class PacificCliPolicyKind(StrEnum):
     """``PolicyKindSegment``: a kind as it appears in a route."""
 
-    GRANT_POLICIES = "grant-policies"
-    DENY_POLICIES = "deny-policies"
     PERMISSION_POLICIES = "permission-policies"
     AGENTS = "agents"
     SERVICES = "services"
@@ -44,8 +42,6 @@ class PacificCliPolicyKind(StrEnum):
 class PacificCliPolicyObjectKind(StrEnum):
     """``PolicyObjectKind``: an object's ``kind`` as a document writes it; the server reads it in any case."""
 
-    GRANT_POLICY = "GrantPolicy"
-    DENY_POLICY = "DenyPolicy"
     PERMISSION_POLICY = "PermissionPolicy"
     AGENT = "Agent"
     SERVICE = "Service"
@@ -64,10 +60,6 @@ class PacificCliPolicyObjectKind(StrEnum):
     def route(self) -> PacificCliPolicyKind:
         """The route segment objects of this kind are written under."""
         match self:
-            case PacificCliPolicyObjectKind.GRANT_POLICY:
-                return PacificCliPolicyKind.GRANT_POLICIES
-            case PacificCliPolicyObjectKind.DENY_POLICY:
-                return PacificCliPolicyKind.DENY_POLICIES
             case PacificCliPolicyObjectKind.PERMISSION_POLICY:
                 return PacificCliPolicyKind.PERMISSION_POLICIES
             case PacificCliPolicyObjectKind.AGENT:
@@ -85,11 +77,7 @@ class PacificCliPolicyObjectKind(StrEnum):
 
 
 #: The kinds ``attach`` and ``detach`` take.
-PACIFIC_CLI_POLICY_ATTACH_KINDS = (
-    PacificCliPolicyKind.GRANT_POLICIES,
-    PacificCliPolicyKind.DENY_POLICIES,
-    PacificCliPolicyKind.PERMISSION_POLICIES,
-)
+PACIFIC_CLI_POLICY_ATTACH_KINDS = (PacificCliPolicyKind.PERMISSION_POLICIES,)
 
 
 class PacificCliPrincipalKind(StrEnum):
@@ -329,6 +317,86 @@ class PacificCliPolicyErrorBody(BaseModel):
     references: list[str] | None = Field(None, description="What still uses the object")
 
 
+class PacificCliPolicyWriteReply(BaseModel):
+    """What ``apply`` answers: the server's body as sent, and the request that wrote it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    body: JsonValue = Field(
+        ..., description="The written object, or the dry run's verdict"
+    )
+    request_id: str | None = Field(None, description="The server's X-Request-Id")
+
+
+class PacificCliPolicyVersion(BaseModel):
+    """``PolicyVersionSummary``: one saved version of an object."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    version: int = Field(..., description="1, 2, 3, ...")
+    active: bool = Field(..., description="Whether it is the version in force")
+    widening: str = Field(..., description="The server's widening label for the write")
+    by: str = Field(..., description="Who wrote it")
+    via: str = Field(..., description="web, api, mcp, ...")
+    at: datetime = Field(..., description="When")
+    change_note: str | None = Field(None, description="Why the author changed it")
+
+
+class PacificCliPolicyVersionList(BaseModel):
+    """``PolicyVersionList``: newest first."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    items: list[PacificCliPolicyVersion] = Field(..., description="Newest first")
+
+
+class PacificCliPolicyChange(BaseModel):
+    """``PolicyChangeView``: one row of the organization's change history.
+
+    ``request_id`` is the ``X-Request-Id`` of the request that made it, so a
+    change is matched to the command that sent it.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    change_id: UUID = Field(..., description="The change's id")
+    change: str = Field(..., description="What happened")
+    kind: PacificCliPolicyObjectKind = Field(..., description="The envelope kind")
+    name: PacificCliPolicyName = Field(..., description="The object's name")
+    version: int | None = Field(None, description="The version written or activated")
+    by: str = Field(..., description="Who made it")
+    via: str = Field(..., description="web, api, mcp, ...")
+    at: datetime = Field(..., description="When")
+    request_id: str | None = Field(None, description="The request that made it")
+    target: str | None = Field(None, description="For attach and detach, the target")
+
+
+class PacificCliPolicyChangePage(BaseModel):
+    """``PolicyChangePage``: newest first."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    items: list[PacificCliPolicyChange] = Field(..., description="Newest first")
+    next_cursor: str | None = Field(None, description="Null at the end")
+
+
+class PacificCliValidationIssue(BaseModel):
+    """``ValidationError``: one item of FastAPI's 422 ``detail``."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    loc: list[str | int] = Field(..., description="Where the value is")
+    msg: str = Field(..., description="What is wrong with it")
+
+
+class PacificCliValidationErrorBody(BaseModel):
+    """``HTTPValidationError``: FastAPI's answer to a request it could not read."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    detail: list[PacificCliValidationIssue] = Field(..., description="Each issue")
+
+
 class PacificCliDocumentAction(StrEnum):
     """``PolicyDocumentAction``: what a person does to a document, as a policy names it."""
 
@@ -361,7 +429,7 @@ class PacificCliSimulateRequest(BaseModel):
     limit: int | None = Field(None, ge=1, description="How many to sample")
     candidate_policies: list[PacificCliPolicyObject] | None = Field(
         None,
-        description="Unsaved GrantPolicy or DenyPolicy objects judged with the active ones",
+        description="Unsaved PermissionPolicy objects judged with the active ones",
     )
 
 

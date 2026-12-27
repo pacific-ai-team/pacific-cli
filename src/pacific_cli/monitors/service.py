@@ -170,8 +170,4 @@ class PacificCliMonitorService:
             else f"{refusal.reason} ({refusal.code})"
         )
         head = f"{exc.status_code} {reason}"
-        return PacificCliApiError(
-            f"{head}: {refusal.message}" if refusal.message else head,
-            status_code=exc.status_code,
-            body=exc.body,
-        )
+        return exc.replaced(f"{head}: {refusal.message}" if refusal.message else head)

@@ -226,6 +226,4 @@ class PacificCliEntitySchemaService:
                 f"  Watched by monitor {watching}. Delete it first "
                 "(`pacific monitors delete ID`), or keep the attribute in the file."
             )
-        return PacificCliApiError(
-            "\n".join(lines), status_code=exc.status_code, body=exc.body
-        )
+        return exc.replaced("\n".join(lines))

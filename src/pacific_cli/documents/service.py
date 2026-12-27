@@ -171,13 +171,11 @@ class PacificCliDocumentService:
         except PacificCliApiError as exc:
             if exc.status_code not in PACIFIC_CLI_GATEWAY_TIMEOUTS:
                 raise
-            raise PacificCliApiError(
+            raise exc.replaced(
                 f"{exc.message}\n--skip-existing reads every document you can read to "
                 "find copies, and the server did not finish listing them. Nothing was "
                 "uploaded. In an organization this large, upload without "
-                "--skip-existing (a rerun then makes copies).",
-                status_code=exc.status_code,
-                body=exc.body,
+                "--skip-existing (a rerun then makes copies)."
             ) from exc
         labels = sorted(set(metadata.labels))
         to_upload: list[Path] = []
