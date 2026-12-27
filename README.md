@@ -647,7 +647,7 @@ aliases: they run the same command but are left out of `--help`.
 ```bash
 uv sync
 uv run pytest                           # tests sit beside the code as *_test.py
-uv run ruff format src && uv run ruff check src
+uv run ruff format src e2e && uv run ruff check src e2e
 uv run pyrefly check
 ```
 
@@ -656,7 +656,24 @@ with to that route's schema in `openapi/public_api_openapi.json`: the part of
 the server's published public API document this CLI calls. Refresh it from the
 full document with `python scripts/trim_openapi.py <public_api_openapi.json>`.
 A server change that renames a field, adds an enum member or wraps a response
-then fails it.
+then fails it. The server API this copy came from is named in
+`src/pacific_cli/policy/config.py` (`PACIFIC_CLI_POLICY_SERVER_API`); update it
+with the copy. Each demo's policy and agent files are run through
+`apply --dry-run` against those shapes (`policy/demo_manifests_test.py`).
+
+`e2e/policy_journey_test.py` runs the installed CLI against a live server:
+list, dry-run, apply, reapply, attach and read back an Agent and a
+PrincipalSet, change one of the agent's inline grants, a stale write, and each
+write found in `policy changes` under the request id the CLI printed. It is
+skipped unless `PACIFIC_CLI_E2E_BASE_URL` and `PACIFIC_CLI_E2E_API_KEY` (an
+administrator's personal key in an organization made for the run) are set:
+
+```bash
+PACIFIC_CLI_E2E_BASE_URL=https://... PACIFIC_CLI_E2E_API_KEY=... uv run pytest e2e
+```
+
+The `E2E` workflow runs it when started by hand, or on a pull request when the
+repository holds those two secrets.
 
 ## Releasing
 

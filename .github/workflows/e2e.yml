@@ -1,0 +1,46 @@
+name: E2E
+
+# The real CLI against a live server (e2e/policy_journey_test.py). Opt-in: it
+# runs when started by hand, and on a pull request only when the repository
+# holds the fixture secrets, so a fork's pull request never sees them. The
+# server and key belong to a disposable organization on a review stack of the
+# paired pacific-server build; the journey deletes what it writes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: "Server to run against (default: the PACIFIC_CLI_E2E_BASE_URL secret)"
+        required: false
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  journey:
+    name: Policy journey
+    runs-on: ubuntu-latest
+    env:
+      PACIFIC_CLI_E2E_BASE_URL: ${{ inputs.base_url || secrets.PACIFIC_CLI_E2E_BASE_URL }}
+      PACIFIC_CLI_E2E_API_KEY: ${{ secrets.PACIFIC_CLI_E2E_API_KEY }}
+    steps:
+      - name: Check the fixture is configured
+        id: fixture
+        run: |
+          if [ -n "$PACIFIC_CLI_E2E_BASE_URL" ] && [ -n "$PACIFIC_CLI_E2E_API_KEY" ]; then
+            echo "::add-mask::$PACIFIC_CLI_E2E_API_KEY"
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No fixture secrets: the live journey is skipped."
+          fi
+      - if: steps.fixture.outputs.configured == 'true'
+        uses: actions/checkout@v5
+      - if: steps.fixture.outputs.configured == 'true'
+        uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - if: steps.fixture.outputs.configured == 'true'
+        run: uv sync --locked
+      - if: steps.fixture.outputs.configured == 'true'
+        run: uv run pytest e2e -v
