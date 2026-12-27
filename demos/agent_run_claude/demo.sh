@@ -28,7 +28,6 @@ ECHO_SECRET="httpbin_demo"
 ECHO_HOST="httpbin.org"
 ECHO_URL="https://$ECHO_HOST"
 KEY_NAME="support_bot demo: the key the egress holds as $SECRET"
-KEY_SCOPES="documents:read documents:write"
 DOCS_URL="https://docs.pacific.app"
 AGENT_PROFILE="${PACIFIC_DEMO_AGENT_PROFILE:-support-bot}"
 SCRATCH="${TMPDIR:-/tmp}"
@@ -227,14 +226,9 @@ stored_key() {
   local server created key_id
   server="$(server_url)"
   revoke_minted_key
-  local scope_flags=()
-  local scope
-  for scope in $KEY_SCOPES; do
-    scope_flags+=(-s "$scope")
-  done
-  printf '\n$ pacific keys create %s --name "%s" --expires 7d --json\n' "${scope_flags[*]}" "$KEY_NAME" >&2
+  printf '\n$ pacific keys create --name "%s" --expires 7d --json\n' "$KEY_NAME" >&2
   printf '  (its value goes straight to the next command, never to the screen)\n' >&2
-  created="$(pacific keys create "${scope_flags[@]}" --name "$KEY_NAME" --expires 7d --json)"
+  created="$(pacific keys create --name "$KEY_NAME" --expires 7d --json)"
   key_id="$(printf '%s' "$created" | json_field key_id)"
   mkdir -p "$DEMO_HOME"
   printf '%s\n' "$key_id" >"$STATE"
@@ -243,7 +237,7 @@ stored_key() {
   printf '%s' "$created" | json_field token |
     pacific admin agent-secrets put "$SECRET" \
       --destination "$(authority_of "$server")" \
-      --description "Pacific's public API at $server, as the person who owns this key. Read probe: GET $server/public/v1/test-read answers who the key is and what it may do. Write probe: POST $server/public/v1/test-write, no body, answers the same for a write and changes nothing." \
+      --description "Pacific's public API at $server, as the person who owns this key. Read probe: GET $server/public/v1/test-read answers who the key acts as. Write probe: POST $server/public/v1/test-write, no body, answers the same for a write and changes nothing." \
       --docs-url "$DOCS_URL" \
       --value-stdin
   created=""

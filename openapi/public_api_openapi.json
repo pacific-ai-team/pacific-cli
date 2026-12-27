@@ -13,9 +13,7 @@
         "operationId": "putAgentSecret",
         "security": [
           {
-            "bearer": [
-              "admin:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -57,10 +55,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Putagentsecret"
@@ -105,9 +103,7 @@
         "operationId": "removeAgentSecret",
         "security": [
           {
-            "bearer": [
-              "admin:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -139,10 +135,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Removeagentsecret"
@@ -204,10 +200,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Listdummyusers"
@@ -246,9 +242,7 @@
         },
         "security": [
           {
-            "bearer": [
-              "admin:read"
-            ]
+            "bearer": []
           }
         ]
       },
@@ -284,10 +278,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Createdummyuser"
@@ -335,9 +329,7 @@
         },
         "security": [
           {
-            "bearer": [
-              "admin:write"
-            ]
+            "bearer": []
           }
         ]
       },
@@ -363,10 +355,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Removealldummyusers"
@@ -405,9 +397,7 @@
         },
         "security": [
           {
-            "bearer": [
-              "admin:write"
-            ]
+            "bearer": []
           }
         ]
       }
@@ -420,9 +410,7 @@
         "operationId": "removeDummyUser",
         "security": [
           {
-            "bearer": [
-              "admin:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -454,10 +442,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Removedummyuser"
@@ -998,9 +986,7 @@
         "operationId": "listDocuments",
         "security": [
           {
-            "bearer": [
-              "documents:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -1080,9 +1066,7 @@
         "operationId": "listEntitySchemas",
         "security": [
           {
-            "bearer": [
-              "entities:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -1151,9 +1135,7 @@
         "operationId": "createEntitySchema",
         "security": [
           {
-            "bearer": [
-              "entities:write"
-            ]
+            "bearer": []
           }
         ],
         "requestBody": {
@@ -1200,9 +1182,7 @@
         "operationId": "getEntitySchema",
         "security": [
           {
-            "bearer": [
-              "entities:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -1260,9 +1240,7 @@
         "operationId": "updateEntitySchema",
         "security": [
           {
-            "bearer": [
-              "entities:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -1337,9 +1315,7 @@
         "operationId": "listEntitySchemaHistory",
         "security": [
           {
-            "bearer": [
-              "entities:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -1413,9 +1389,7 @@
         "operationId": "ingestDocument",
         "security": [
           {
-            "bearer": [
-              "documents:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -1587,9 +1561,7 @@
         },
         "security": [
           {
-            "bearer": [
-              "documents:write"
-            ]
+            "bearer": []
           }
         ]
       }
@@ -1602,14 +1574,7 @@
         "operationId": "getJob",
         "security": [
           {
-            "bearer": [
-              "documents:read"
-            ]
-          },
-          {
-            "bearer": [
-              "extract:run"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -1839,10 +1804,7 @@
         "operationId": "createMonitor",
         "security": [
           {
-            "bearer": [
-              "monitors:write",
-              "entities:write"
-            ]
+            "bearer": []
           }
         ],
         "requestBody": {
@@ -1949,9 +1911,7 @@
         "operationId": "listMonitors",
         "security": [
           {
-            "bearer": [
-              "monitors:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -2167,10 +2127,7 @@
         },
         "security": [
           {
-            "bearer": [
-              "monitors:read",
-              "entities:read"
-            ]
+            "bearer": []
           }
         ]
       }
@@ -2183,9 +2140,7 @@
         "operationId": "getMonitor",
         "security": [
           {
-            "bearer": [
-              "monitors:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -2248,10 +2203,7 @@
         "operationId": "updateMonitor",
         "security": [
           {
-            "bearer": [
-              "monitors:write",
-              "entities:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -2369,10 +2321,7 @@
         "operationId": "deleteMonitor",
         "security": [
           {
-            "bearer": [
-              "monitors:write",
-              "entities:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -2429,9 +2378,7 @@
         "operationId": "listMonitorEvents",
         "security": [
           {
-            "bearer": [
-              "monitors:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -2598,9 +2545,7 @@
         "operationId": "addMonitorSubscribers",
         "security": [
           {
-            "bearer": [
-              "monitors:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -2905,9 +2850,7 @@
         "operationId": "policy_list_calls",
         "security": [
           {
-            "bearer": [
-              "tools:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -3044,10 +2987,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy List Calls"
@@ -3118,10 +3061,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy Get My Principal"
@@ -3169,9 +3112,7 @@
         },
         "security": [
           {
-            "bearer": [
-              "tools:read"
-            ]
+            "bearer": []
           }
         ]
       }
@@ -3184,9 +3125,7 @@
         "operationId": "policy_list_principals",
         "security": [
           {
-            "bearer": [
-              "tools:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -3262,10 +3201,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy List Principals"
@@ -3321,9 +3260,7 @@
         "operationId": "policy_get_effective_access",
         "security": [
           {
-            "bearer": [
-              "tools:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -3362,10 +3299,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy Get Effective Access"
@@ -3421,9 +3358,7 @@
         "operationId": "policy_list_principal_policies",
         "security": [
           {
-            "bearer": [
-              "tools:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -3462,10 +3397,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy List Principal Policies"
@@ -3521,9 +3456,7 @@
         "operationId": "policy_attach",
         "security": [
           {
-            "bearer": [
-              "tools:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -3573,10 +3506,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy Attach"
@@ -3630,9 +3563,7 @@
         "operationId": "policy_detach",
         "security": [
           {
-            "bearer": [
-              "tools:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -3682,10 +3613,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy Detach"
@@ -3766,10 +3697,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy Simulate Documents"
@@ -3817,9 +3748,7 @@
         },
         "security": [
           {
-            "bearer": [
-              "tools:read"
-            ]
+            "bearer": []
           }
         ]
       }
@@ -3832,9 +3761,7 @@
         "operationId": "policy_list_objects",
         "security": [
           {
-            "bearer": [
-              "tools:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -3893,10 +3820,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy List Objects"
@@ -3952,9 +3879,7 @@
         "operationId": "policy_get_object",
         "security": [
           {
-            "bearer": [
-              "tools:read"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -4012,10 +3937,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy Get Object"
@@ -4069,9 +3994,7 @@
         "operationId": "policy_put_object",
         "security": [
           {
-            "bearer": [
-              "tools:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -4169,10 +4092,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy Put Object"
@@ -4226,9 +4149,7 @@
         "operationId": "policy_delete_object",
         "security": [
           {
-            "bearer": [
-              "tools:write"
-            ]
+            "bearer": []
           }
         ],
         "parameters": [
@@ -4269,10 +4190,10 @@
                 "schema": {
                   "anyOf": [
                     {
-                      "$ref": "#/components/schemas/PolicyErrorBody"
+                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
                     },
                     {
-                      "$ref": "#/components/schemas/ToolCallRefusalResponse"
+                      "$ref": "#/components/schemas/PolicyErrorBody"
                     }
                   ],
                   "title": "Response 403 Policy Delete Object"
@@ -4369,9 +4290,7 @@
         },
         "security": [
           {
-            "bearer": [
-              "documents:read"
-            ]
+            "bearer": []
           }
         ]
       }
@@ -4392,22 +4311,11 @@
               }
             }
           },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ToolCallRefusalResponse"
-                }
-              }
-            }
-          },
           "401": {}
         },
         "security": [
           {
-            "bearer": [
-              "documents:read"
-            ]
+            "bearer": []
           }
         ]
       }
@@ -4739,8 +4647,7 @@
           "browser_session_required",
           "key_management_not_granted",
           "sign_in_again",
-          "session_inactive",
-          "scopes_exceed_session"
+          "session_inactive"
         ],
         "title": "ApiKeyManagementRefusal"
       },
@@ -8202,13 +8109,6 @@
             "type": "string",
             "title": "Token Prefix"
           },
-          "scopes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Scopes"
-          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -8246,7 +8146,6 @@
         "required": [
           "key_id",
           "token_prefix",
-          "scopes",
           "created_at",
           "expires_at",
           "token"
@@ -9440,26 +9339,6 @@
         ],
         "title": "ObservedValue"
       },
-      "PatScope": {
-        "type": "string",
-        "enum": [
-          "documents:read",
-          "documents:write",
-          "entities:read",
-          "entities:write",
-          "monitors:read",
-          "monitors:write",
-          "tools:read",
-          "tools:write",
-          "tools:destructive",
-          "extract:run",
-          "gateway:read",
-          "gateway:write",
-          "admin:read",
-          "admin:write"
-        ],
-        "title": "PatScope"
-      },
       "PatSummary": {
         "properties": {
           "key_id": {
@@ -9469,13 +9348,6 @@
           "token_prefix": {
             "type": "string",
             "title": "Token Prefix"
-          },
-          "scopes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Scopes"
           },
           "created_at": {
             "type": "string",
@@ -9510,7 +9382,6 @@
         "required": [
           "key_id",
           "token_prefix",
-          "scopes",
           "created_at",
           "expires_at"
         ],
@@ -11393,7 +11264,8 @@
                 "type": "null"
               }
             ],
-            "title": "Effective Scopes"
+            "title": "Effective Scopes",
+            "deprecated": true
           },
           "kind": {
             "anyOf": [
@@ -12487,12 +12359,17 @@
             "format": "uuid",
             "title": "User Id"
           },
-          "scopes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Scopes"
+          "agent_identity_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Agent Identity Id"
           }
         },
         "type": "object",
@@ -12500,7 +12377,7 @@
           "ok",
           "auth_type",
           "user_id",
-          "scopes"
+          "agent_identity_id"
         ],
         "title": "ProbeResponse"
       },
@@ -13768,14 +13645,6 @@
       },
       "PublicMintApiKeyRequest": {
         "properties": {
-          "scopes": {
-            "items": {
-              "$ref": "#/components/schemas/PatScope"
-            },
-            "type": "array",
-            "minItems": 1,
-            "title": "Scopes"
-          },
           "name": {
             "anyOf": [
               {
@@ -13795,9 +13664,6 @@
         },
         "additionalProperties": false,
         "type": "object",
-        "required": [
-          "scopes"
-        ],
         "title": "PublicMintApiKeyRequest"
       },
       "PublicPdfLocator": {

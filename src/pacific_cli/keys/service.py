@@ -4,13 +4,16 @@ The server lets nothing else manage keys: never an API key, and never a session
 that did not ask, or one approved too long ago to create a key. So each command
 first tries the profile's own browser session, if it has one; when the server
 refuses it for one of those reasons, it signs in once in the browser asking for
-``keys:manage`` alone (the member's full access), sends the request again with
-that session, and revokes the session as soon as the command is done.
+``keys:manage``, sends the request again with that session, and revokes the
+session as soon as the command is done.
+
+A key acts as its owner and carries no scopes: the server refuses a mint that
+names any. A credential that may do less is an agent identity's key.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from http import HTTPMethod
 from urllib.parse import quote
 
@@ -28,10 +31,7 @@ from pacific_cli.auth.types import (
     PacificCliResolvedProfile,
     PacificCliSessionEndedError,
 )
-from pacific_cli.keys.config import (
-    PACIFIC_CLI_KEY_MANAGEMENT_SCOPE,
-    PACIFIC_CLI_KEYS_PATH,
-)
+from pacific_cli.keys.config import PACIFIC_CLI_KEYS_PATH
 from pacific_cli.keys.types import (
     PacificCliApiKeyList,
     PacificCliApiKeyRequest,
@@ -66,15 +66,9 @@ class PacificCliKeyService:
         )
 
     def create_key(
-        self,
-        *,
-        scopes: Sequence[str],
-        name: str | None,
-        lifetime: PacificCliKeyLifetime,
+        self, *, name: str | None, lifetime: PacificCliKeyLifetime
     ) -> PacificCliCreatedApiKey:
-        request = PacificCliApiKeyRequest(
-            scopes=list(scopes), name=name, expires_in=lifetime
-        )
+        request = PacificCliApiKeyRequest(name=name, expires_in=lifetime)
         return self._as_manager(
             lambda client: PacificCliCreatedApiKey.model_validate_json(
                 client.request(
@@ -132,9 +126,7 @@ class PacificCliKeyService:
     ) -> ResultT:
         runtime = self._runtime
         signed_in = runtime.oauth.login(
-            profile.base_url,
-            scopes=(PACIFIC_CLI_KEY_MANAGEMENT_SCOPE,),
-            open_browser=self._open_browser,
+            profile.base_url, manage_keys=True, open_browser=self._open_browser
         )
         client = PacificCliApiClient(
             PacificCliResolvedProfile(

@@ -1,9 +1,8 @@
 """Entity schemas over ``/public/v1/entity-schemas``: list, read, create, edit and their history.
 
-Reads need ``entities:read`` and writes ``entities:write``. A write starts no
-extraction: a create leaves the type inert, and an attribute edit is saved as a
-draft until a FindAll runs it (a description edit applies at once). There is
-no delete; removing a type belongs to the schema editor.
+A write starts no extraction: a create leaves the type inert, and an attribute
+edit is saved as a draft until a FindAll runs it (a description edit applies at
+once). There is no delete; removing a type belongs to the schema editor.
 """
 
 from __future__ import annotations

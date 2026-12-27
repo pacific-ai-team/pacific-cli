@@ -3,7 +3,7 @@
 The fake server answers the way ``/public/v1/connections`` does: an admin lists
 every connector, a member only the ones whose MCP purpose is allowed,
 ``connected_only`` keeps the ones with a usable or expiring grant, a named
-connector is served whoever asks, and refusals carry either the scope gate's
+connector is served whoever asks, and refusals carry either the tool gate's
 ``{"detail": {"reason": ...}}`` or the connection routes' ``{"detail": {"code": ...}}``.
 """
 
@@ -85,12 +85,13 @@ class FakeConnection:
 
 
 class FakeConnectorsApi:
-    """The connection routes. Each bearer is one caller: an admin or a member, and its scopes."""
+    """The connection routes. Each bearer is one caller: an admin or a member, and whether
+    the organization's rules let it make changes here."""
 
-    callers: dict[str, tuple[bool, frozenset[str]]] = {
-        "sk_admin": (True, frozenset({"tools:write"})),
-        "sk_member": (False, frozenset({"tools:write"})),
-        "sk_reader": (False, frozenset({"tools:read"})),
+    callers: dict[str, tuple[bool, bool]] = {
+        "sk_admin": (True, True),
+        "sk_member": (False, True),
+        "sk_reader": (False, False),
     }
 
     def __init__(self, *, page_size: int = 100) -> None:
@@ -114,18 +115,18 @@ class FakeConnectorsApi:
         self.bodies: list[JsonValue] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
-        admin, scopes = self.callers[
+        admin, may_change = self.callers[
             request.headers["Authorization"].removeprefix("Bearer ")
         ]
         self.params.append(dict(request.url.params))
-        if request.method != "GET" and "tools:write" not in scopes:
+        if request.method != "GET" and not may_change:
             return httpx.Response(
                 403,
                 json={
                     "detail": {
-                        "reason": "insufficient_scope",
-                        "message": "This credential lacks the tools:write scope.",
-                        "required": "tools:write",
+                        "reason": "policy_not_permitted",
+                        "message": "No policy lets you run cancelConnectionRequest.",
+                        "tool": "cancelConnectionRequest",
                     }
                 },
             )
@@ -409,10 +410,12 @@ def test_an_admin_allows_a_connector_and_a_member_cannot(tmp_path: Path) -> None
     assert api.bodies[-1] == {"connector_id": "linear", "allowed_mode": "MCP"}
 
 
-def test_a_read_only_credential_is_told_which_scope_it_lacks(tmp_path: Path) -> None:
+def test_a_refused_tool_call_is_shown_in_the_servers_words(tmp_path: Path) -> None:
     service = _service(FakeConnectorsApi(), tmp_path, bearer="sk_reader")
 
     with pytest.raises(PacificCliApiError) as raised:
         service.cancel(uuid4())
 
-    assert "pacific login --scope tools:write" in raised.value.message
+    assert raised.value.message == (
+        "403 policy_not_permitted: No policy lets you run cancelConnectionRequest."
+    )

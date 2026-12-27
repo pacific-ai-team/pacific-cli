@@ -59,7 +59,7 @@ case "$1 ${2:-}" in
     ;;
   "agent-run --help") printf 'Commands:\n  curl     Make a request\n  secrets  What this run may use\n' ;;
   "keys create")
-    printf '{"key_id": "%s", "token_prefix": "pk_demo", "name": "x", "scopes": [], "created_at": "2026-12-15T00:00:00Z", "expires_at": null, "token": "%s"}\n' \
+    printf '{"key_id": "%s", "token_prefix": "pk_demo", "name": "x", "created_at": "2026-12-15T00:00:00Z", "expires_at": null, "token": "%s"}\n' \
       "$PACIFIC_FAKE_MINTED_KEY_ID" "$PACIFIC_FAKE_MINTED_KEY"
     ;;
   "admin agent-secrets")
@@ -200,10 +200,8 @@ def test_setup_hands_the_minted_key_to_the_egress_and_shows_it_nowhere(
     calls = _pacific_calls(tmp_path)
     [create] = [call for call in calls if call[:2] == ["keys", "create"]]
     assert create[create.index("--expires") + 1] == "7d"
-    assert {create[index + 1] for index, arg in enumerate(create) if arg == "-s"} == {
-        "documents:read",
-        "documents:write",
-    }
+    # A key acts as its person and carries no scopes, so none is asked for.
+    assert "-s" not in create and "--scope" not in create
     put, echo = [
         call for call in calls if call[:3] == ["admin", "agent-secrets", "put"]
     ]

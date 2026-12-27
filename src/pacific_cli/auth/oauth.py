@@ -25,6 +25,7 @@ from pydantic import SecretStr, ValidationError
 
 from pacific_cli.auth.config import (
     PACIFIC_CLI_CALLBACK_PATH,
+    PACIFIC_CLI_KEY_MANAGEMENT_SCOPE,
     PACIFIC_CLI_LOOPBACK_HOST,
     PACIFIC_CLI_OAUTH_CLIENT_NAME,
     PACIFIC_CLI_OAUTH_DISCOVERY_PATH,
@@ -175,14 +176,14 @@ class PacificCliOAuthService:
         self,
         base_url: str,
         *,
-        scopes: Sequence[str],
+        manage_keys: bool,
         open_browser: PacificCliBrowserOpener,
     ) -> PacificCliSignedIn:
         """Run the browser sign-in, and keep the session only if the public API takes it.
 
-        ``scopes`` are the API scopes the session may use; none asks for the
-        member's full access. The server refuses a scope it does not define, and
-        the refusal comes back through the browser like any other.
+        The session acts as the member who approves it. ``manage_keys`` asks for
+        ``keys:manage`` as well, the one scope the public API takes, which lets
+        the session manage API keys; nothing else can be asked for.
 
         A deployment can run the broker and still not accept its tokens on the
         public API (its kill switch is off). Such a session would 401 on every
@@ -191,7 +192,7 @@ class PacificCliOAuthService:
         credential = self._authorize(
             self.discover(base_url),
             resource=f"{base_url}{PACIFIC_CLI_PUBLIC_API_PREFIX}",
-            scopes=scopes,
+            scopes=(PACIFIC_CLI_KEY_MANAGEMENT_SCOPE,) if manage_keys else (),
             open_browser=open_browser,
         )
         probe = self._http.get(
@@ -207,9 +208,6 @@ class PacificCliOAuthService:
                 "sessions, so the session was revoked. Use an API key instead: "
                 "`pacific auth set-key`"
             )
-        if probe.status_code == httpx.codes.FORBIDDEN:
-            # Accepted, and scoped without documents:read: the probe's scope.
-            return PacificCliSignedIn(credential=credential, probe=None)
         self._raise_for_error(probe, step="check the new session with the API")
         return PacificCliSignedIn(
             credential=credential,
@@ -223,7 +221,7 @@ class PacificCliOAuthService:
 
         The endpoint names its resource and authorization server in its RFC 9728
         document; the token is bound to that resource, never to the public API.
-        It asks for no API scope: what an MCP call may do is decided per tool.
+        It asks for no scope: what an MCP call may do is decided per tool.
         Approving the connection on the consent screen accepts the server's MCP
         terms of service, as connecting any MCP client does.
         """

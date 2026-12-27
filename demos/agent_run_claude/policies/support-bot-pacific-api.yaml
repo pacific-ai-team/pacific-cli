@@ -7,8 +7,8 @@
 # (by the secret's own list of addresses) any other host.
 #
 # The probes are Pacific's own: /public/v1/test-read answers who the API key
-# is and its scopes when it holds documents:read, and /public/v1/test-write
-# answers the same when it holds documents:write, and writes nothing.
+# acts as, and /public/v1/test-write answers the same for a write and writes
+# nothing.
 api_version: policy.pacific.app/v1alpha1
 kind: PermissionPolicy
 metadata:

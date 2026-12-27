@@ -30,7 +30,6 @@ class PacificCliKeyRefusal(StrEnum):
     KEY_MANAGEMENT_NOT_GRANTED = "key_management_not_granted"
     SIGN_IN_AGAIN = "sign_in_again"
     SESSION_INACTIVE = "session_inactive"
-    SCOPES_EXCEED_SESSION = "scopes_exceed_session"
 
 
 class PacificCliKeyRefusalBody(BaseModel):
@@ -51,11 +50,10 @@ class PacificCliKeyRefusalResponse(BaseModel):
 
 
 class PacificCliApiKeyRequest(BaseModel):
-    """``PublicMintApiKeyRequest``: a key for yourself."""
+    """``PublicMintApiKeyRequest``: a key for yourself. It acts as you and carries no scopes."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    scopes: list[str] = Field(..., min_length=1, description="What it may do")
     name: str | None = Field(None, description="A label, shown in the list")
     expires_in: PacificCliKeyLifetime = Field(..., description="How long it lasts")
 
@@ -70,7 +68,6 @@ class PacificCliApiKey(BaseModel):
         ..., description="The start of its value, to recognize it"
     )
     name: str | None = Field(None, description="Its label")
-    scopes: list[str] = Field(..., description="What it may do")
     created_at: datetime = Field(..., description="When it was created")
     expires_at: datetime | None = Field(
         ..., description="When it stops working; null never"

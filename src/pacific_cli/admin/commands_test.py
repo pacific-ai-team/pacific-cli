@@ -119,5 +119,6 @@ def test_a_member_is_told_this_needs_an_administrator(
     assert "403 forbidden: This needs a current organization administrator" in (
         result.output
     )
+    assert "scope" not in result.output
     assert "Traceback" not in result.output
     assert api.dummies == {}

@@ -19,12 +19,6 @@ PACIFIC_CLI_CONNECTION_POLICY_REQUESTS_PATH = (
 PACIFIC_CLI_CONNECTORS_PAGE_SIZE = 100
 PACIFIC_CLI_CONNECTION_REQUESTS_PAGE_SIZE = 100
 
-#: What the connection routes ask of a credential: listing connectors and
-#: requests needs ``tools:read``; connecting, cancelling, asking an admin and
-#: changing a connector's policy need ``tools:write``, which includes the read.
-PACIFIC_CLI_TOOLS_READ_SCOPE = "tools:read"
-PACIFIC_CLI_TOOLS_WRITE_SCOPE = "tools:write"
-
 #: ``ConnectionPermission`` values the CLI names when it shows a connector.
 PACIFIC_CLI_CONNECTION_ALLOWED = "allowed"
 PACIFIC_CLI_CONNECTION_CALLER_CAN_ALLOW = "caller_can_allow"

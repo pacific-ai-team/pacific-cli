@@ -1,9 +1,10 @@
-"""Stored secrets: what an administrator, a member, an agent and an under-scoped key each get back,
+"""Stored secrets: what an administrator, a member, an agent and a refused tool call each get back,
 and that a value goes to the server and nowhere else.
 
 The fake server checks in the order the real ``/public/v1/admin/agent-secrets``
-routes do: an agent credential is refused first, then a credential without
-``admin:write``, then a person who is not a current administrator.
+routes do: an agent credential is refused first, then the tool gate (an
+organization rule that blocks the tool), then a person who is not a current
+administrator. A credential carries no scopes.
 """
 
 import html
@@ -63,14 +64,13 @@ ALSO_TAKEN: dict[str, set[str]] = {"header": {"credential_prefix"}}
 
 
 class FakeAgentSecretsApi:
-    """The agent-secret routes. Each bearer is one caller: (scopes, administrator, agent)."""
+    """The agent-secret routes. Each bearer is one caller: (administrator, agent, blocked)."""
 
-    callers: dict[str, tuple[frozenset[str], bool, bool]] = {
-        "sk_admin": (frozenset({"admin:write"}), True, False),
-        "sk_admin_reader": (frozenset({"admin:read"}), True, False),
-        "pacific_oat_full": (frozenset({"*"}), True, False),
-        "sk_member": (frozenset({"admin:write"}), False, False),
-        "sk_agent": (frozenset({"*"}), True, True),
+    callers: dict[str, tuple[bool, bool, bool]] = {
+        "sk_admin": (True, False, False),
+        "sk_member": (False, False, False),
+        "sk_agent": (True, True, False),
+        "sk_blocked": (True, False, True),
     }
 
     def __init__(self) -> None:
@@ -92,7 +92,7 @@ class FakeAgentSecretsApi:
             return httpx.Response(404, json={"detail": "Not Found"})
         if self.echo is not None:
             return self.echo(request.content)
-        scopes, admin, agent = self.callers[
+        admin, agent, blocked = self.callers[
             request.headers["Authorization"].removeprefix("Bearer ")
         ]
         if agent:
@@ -101,14 +101,13 @@ class FakeAgentSecretsApi:
                 "forbidden",
                 "Agent credentials cannot change policy; switch to yourself and try again",
             )
-        if not scopes & {"*", "admin:write"}:
+        if blocked:
             return httpx.Response(
                 403,
                 json={
                     "detail": {
-                        "reason": "insufficient_scope",
-                        "message": "This credential lacks the admin:write scope.",
-                        "required": "admin:write",
+                        "reason": "policy_not_permitted",
+                        "message": "No policy lets you run putAgentSecret.",
                         "tool": "putAgentSecret",
                     }
                 },
@@ -387,28 +386,16 @@ def test_a_member_and_an_agent_are_each_told_why(
     assert api.stored == {}
 
 
-def test_a_credential_without_the_scope_is_told_how_to_get_it(
+def test_a_refused_tool_call_is_shown_in_the_servers_words(
     api: FakeAgentSecretsApi, tmp_path: Path
 ) -> None:
     with pytest.raises(PacificCliApiError) as refused:
-        _service(api, tmp_path, bearer="sk_admin_reader").put(
-            "crm_key", request=_request()
-        )
+        _service(api, tmp_path, bearer="sk_blocked").put("crm_key", request=_request())
 
-    assert refused.value.message.startswith(
-        "403 insufficient_scope: This credential lacks the admin:write scope."
+    assert refused.value.message == (
+        "403 policy_not_permitted: No policy lets you run putAgentSecret."
     )
-    assert "pacific login --scope admin:write" in refused.value.message
-
-
-def test_a_full_access_sign_in_may_store_one(
-    api: FakeAgentSecretsApi, tmp_path: Path
-) -> None:
-    _service(api, tmp_path, bearer="pacific_oat_full").put(
-        "crm_key", request=_request()
-    )
-
-    assert "crm_key" in api.stored
+    assert api.stored == {}
 
 
 def test_a_secret_the_server_cannot_use_names_the_fields_and_the_options(

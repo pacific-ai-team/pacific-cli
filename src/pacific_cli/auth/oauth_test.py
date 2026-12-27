@@ -2,7 +2,9 @@
 
 The fake checks the exact redirect, the PKCE verifier against its challenge, the
 resource binding and refresh-token rotation, so a CLI that skipped any of them
-would be refused here as it would be by ``McpBrokerService``.
+would be refused here as it would be by ``McpBrokerService``. As the real one
+does, it refuses a public API sign-in that names any scope but the sign-in
+scopes and ``keys:manage``: a token acts as its member and carries no others.
 """
 
 import base64
@@ -26,6 +28,9 @@ RESOURCE = f"{BASE}/public/v1"
 USER_ID = "0190a1b2-0000-7000-8000-000000000001"
 #: The MCP endpoint, on a host of its own as in production; its tokens name it.
 MCP = "http://mcp.pacific.test"
+#: What the broker lets a public API sign-in name (``MCP_BROKER_SCOPES_SUPPORTED``
+#: and ``keys:manage``).
+PUBLIC_API_SCOPES = {"openid", "profile", "email", "offline_access", "keys:manage"}
 
 
 class FakeGrant(BaseModel):
@@ -69,9 +74,7 @@ class FakeBroker:
             bearer = request.headers["Authorization"].removeprefix("Bearer ")
             if not self.public_api_takes_sessions or bearer not in self.live_access:
                 return httpx.Response(401, json={"detail": "Invalid API key"})
-            scope = self.live_access[bearer]
-            if scope is not None and "documents:read" not in scope.split():
-                return httpx.Response(403, json={"detail": "missing documents:read"})
+            # A credential carries no scopes, so the probe answers any accepted one.
             return httpx.Response(
                 200,
                 json={
@@ -80,7 +83,7 @@ class FakeBroker:
                         "ok": True,
                         "auth_type": "oauth",
                         "user_id": USER_ID,
-                        "scopes": ["*"],
+                        "agent_identity_id": None,
                     },
                 },
             )
@@ -131,6 +134,11 @@ class FakeBroker:
         assert self.redirects[query["client_id"]] == query["redirect_uri"], (
             "exact redirect"
         )
+        unknown = set(query.get("scope", "").split()) - PUBLIC_API_SCOPES
+        if query["resource"] == RESOURCE and unknown:
+            # Refused before sign-in, rather than granted the member's full access.
+            params = {"error": "invalid_scope", "state": query["state"], "iss": BASE}
+            return f"{query['redirect_uri']}?{urlencode(params)}"
         code = secrets.token_urlsafe(16)
         self.codes[code] = FakeGrant(
             client_id=query["client_id"],
@@ -229,7 +237,7 @@ def test_login_returns_a_session_bound_to_the_public_api(
 ) -> None:
     browser = FakeBrowser(broker)
 
-    signed_in = oauth.login(BASE, scopes=(), open_browser=browser)
+    signed_in = oauth.login(BASE, manage_keys=False, open_browser=browser)
     credential = signed_in.credential
 
     assert str(signed_in.probe.user_id) == USER_ID, "the API accepted the session"
@@ -268,13 +276,17 @@ def test_login_refuses_a_callback_that_does_not_answer_this_request(
     message: str,
 ) -> None:
     with pytest.raises(PacificCliError, match=message):
-        oauth.login(BASE, scopes=(), open_browser=FakeBrowser(broker, tamper=tamper))
+        oauth.login(
+            BASE, manage_keys=False, open_browser=FakeBrowser(broker, tamper=tamper)
+        )
 
 
 def test_refresh_rotates_and_the_old_session_is_then_refused(
     oauth: PacificCliOAuthService, broker: FakeBroker
 ) -> None:
-    first = oauth.login(BASE, scopes=(), open_browser=FakeBrowser(broker)).credential
+    first = oauth.login(
+        BASE, manage_keys=False, open_browser=FakeBrowser(broker)
+    ).credential
 
     second = oauth.refresh(first)
 
@@ -289,7 +301,7 @@ def test_revoke_revokes_both_tokens(
     oauth: PacificCliOAuthService, broker: FakeBroker
 ) -> None:
     credential = oauth.login(
-        BASE, scopes=(), open_browser=FakeBrowser(broker)
+        BASE, manage_keys=False, open_browser=FakeBrowser(broker)
     ).credential
 
     assert oauth.revoke(credential)
@@ -300,19 +312,18 @@ def test_revoke_revokes_both_tokens(
     ]
 
 
-def test_a_scoped_login_asks_for_exactly_those_api_scopes(
+def test_a_key_management_login_asks_for_keys_manage_beside_the_sign_in_scopes(
     oauth: PacificCliOAuthService, broker: FakeBroker
 ) -> None:
     browser = FakeBrowser(broker)
 
-    signed_in = oauth.login(
-        BASE, scopes=("tools:write", "documents:read"), open_browser=browser
-    )
+    signed_in = oauth.login(BASE, manage_keys=True, open_browser=browser)
 
     (opened,) = browser.opened
     asked = parse_qs(urlsplit(opened).query)["scope"]
-    assert asked == ["openid profile email offline_access tools:write documents:read"]
-    assert signed_in.probe is not None, "documents:read lets the probe answer"
+    assert asked == ["openid profile email offline_access keys:manage"]
+    assert str(signed_in.probe.user_id) == USER_ID
+    assert signed_in.probe.agent_identity_id is None, "a sign-in is a person"
 
 
 def test_a_login_with_no_scope_asks_for_none(
@@ -320,21 +331,9 @@ def test_a_login_with_no_scope_asks_for_none(
 ) -> None:
     browser = FakeBrowser(broker)
 
-    oauth.login(BASE, scopes=(), open_browser=browser)
+    oauth.login(BASE, manage_keys=False, open_browser=browser)
 
     assert "scope" not in parse_qs(urlsplit(browser.opened[0]).query)
-
-
-def test_a_session_that_cannot_read_documents_is_kept_without_a_probe(
-    oauth: PacificCliOAuthService, broker: FakeBroker
-) -> None:
-    """The probe route needs documents:read; a 403 there is an accepted session."""
-    signed_in = oauth.login(
-        BASE, scopes=("tools:write",), open_browser=FakeBrowser(broker)
-    )
-
-    assert signed_in.probe is None
-    assert broker.revoked == []
 
 
 def test_a_session_the_public_api_refuses_is_revoked_not_kept(
@@ -345,7 +344,7 @@ def test_a_session_the_public_api_refuses_is_revoked_not_kept(
     with pytest.raises(
         PacificCliError, match="does not accept browser sessions.*set-key"
     ):
-        oauth.login(BASE, scopes=(), open_browser=FakeBrowser(broker))
+        oauth.login(BASE, manage_keys=False, open_browser=FakeBrowser(broker))
 
     assert len(broker.revoked) == 2, "both tokens of the refused session are revoked"
 
@@ -356,7 +355,7 @@ def test_a_server_without_a_broker_points_at_api_keys(
     broker.discovery_status = 404
 
     with pytest.raises(PacificCliError, match="pacific auth set-key"):
-        oauth.login(BASE, scopes=(), open_browser=FakeBrowser(broker))
+        oauth.login(BASE, manage_keys=False, open_browser=FakeBrowser(broker))
 
 
 def test_a_browser_that_never_returns_times_out(broker: FakeBroker) -> None:
@@ -369,7 +368,7 @@ def test_a_browser_that_never_returns_times_out(broker: FakeBroker) -> None:
         del url
 
     with pytest.raises(PacificCliError, match="Timed out"):
-        oauth.login(BASE, scopes=(), open_browser=ignore)
+        oauth.login(BASE, manage_keys=False, open_browser=ignore)
 
 
 def test_expires_within_counts_the_refresh_window() -> None:

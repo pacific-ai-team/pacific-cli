@@ -123,10 +123,7 @@ def monitors_group() -> None:
 
     Write the condition in plain language; the server compiles it into typed
     conditions on an entity type, adding an attribute when the condition names
-    one the type lacks. Reading needs monitors:read and preview entities:read as
-    well; create and delete need monitors:write and entities:write; subscribe
-    needs monitors:write. A full-access browser sign-in (`pacific login`)
-    holds them all.
+    one the type lacks.
     """
 
 

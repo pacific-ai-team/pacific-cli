@@ -3,9 +3,7 @@
 A monitor watches an entity type's extracted values for a condition written in
 plain language, which the server compiles into typed conditions (adding an
 attribute to the type when the condition names one it lacks), and emails its
-subscribers when a document makes the condition true. Reads need
-``monitors:read`` and preview ``entities:read`` as well; create and delete need
-``monitors:write`` and ``entities:write``; subscribe needs ``monitors:write``.
+subscribers when a document makes the condition true.
 """
 
 from __future__ import annotations

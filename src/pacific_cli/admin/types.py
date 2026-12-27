@@ -76,9 +76,6 @@ class PacificCliToolRefusal(BaseModel):
 
     reason: str = Field(..., description="Why the call was refused")
     message: str | None = Field(None, description="A sentence safe to show")
-    required: str | None = Field(
-        None, description="insufficient_scope: the scope the credential lacks"
-    )
 
 
 class PacificCliToolRefusalResponse(BaseModel):

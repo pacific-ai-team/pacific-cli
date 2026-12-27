@@ -41,8 +41,7 @@ otherwise), and checks every reply for the key before the agent sees it.
    `pacific_api` (and `httpbin_demo`), each with its description and the
    requests the policy allows.
 2. **A read goes through.** It calls the read probe. The API answers who the
-   key it received belongs to and what that key may do; Claude Code never saw
-   the key.
+   key it received acts as; Claude Code never saw the key.
 3. **A write waits for a person.** It calls the write probe and is told the
    request needs approval, with a link. It shows the link and leaves the write
    held: nothing is written until the person who answers for `support_bot`
@@ -68,7 +67,7 @@ otherwise), and checks every reply for the key before the agent sees it.
 | Key | Whose | Where it lives | What it can do |
 |---|---|---|---|
 | `support_bot`'s own key | The agent's, owned by you | The `support-bot` CLI profile | Start runs of `support_bot`, and nothing else |
-| `pacific_api` | Yours, minted for the demo | Pacific's agent egress, never on the machine | Whatever its scopes allow (`documents:read`, `documents:write`), but only through the egress, only to Pacific's API, and only for the requests the policy allows |
+| `pacific_api` | Yours, minted for the demo | Pacific's agent egress, never on the machine | Whatever you may do (the key acts as you and carries no scopes), but only through the egress, only to Pacific's API, and only for the requests the policy allows |
 | `httpbin_demo` | A made-up token, new each `setup` | Pacific's agent egress, never on the machine | Nothing: httpbin accepts any token. It is there to be echoed back |
 
 Neither is ever on the machine, so nothing Claude Code runs can show one:
@@ -101,9 +100,8 @@ can do.
 - [`agent_run_claude_demo_test.py`](agent_run_claude_demo_test.py): runs the
   script against stand-ins for `pacific` and `claude`.
 
-The probes are Pacific's: `GET /public/v1/test-read` answers who the key is
-and its scopes when the key holds `documents:read`, and
-`POST /public/v1/test-write` does the same for `documents:write` and writes
+The probes are Pacific's: `GET /public/v1/test-read` answers who the key acts
+as, and `POST /public/v1/test-write` does the same for a write and writes
 nothing.
 
 ## Before you start
@@ -132,8 +130,8 @@ demos/agent_run_claude/demo.sh setup
 `setup` prints each command before it runs it, and does this:
 
 1. Creates `support_bot` with your user id in it.
-2. Mints an API key of yours (`pacific keys create`, `documents:read` and
-   `documents:write`, lasting 7 days) and hands it straight to
+2. Mints an API key of yours (`pacific keys create`, lasting 7 days; it acts
+   as you and carries no scopes) and hands it straight to
    `pacific admin agent-secrets put pacific_api --value-stdin`, for your
    server's address only. The value is never printed or written to a file;
    only the key's id is kept, so `teardown` can revoke it. If your sign-in

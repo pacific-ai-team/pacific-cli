@@ -46,12 +46,17 @@ attributes:
 """
 
 
-class FakeEntitySchemasApi:
-    """The entity-schema routes. Each bearer is one caller's scopes."""
+#: Where the fake's approval_required refusal sends a person to approve.
+APPROVAL_URL = "http://pacific.test/approvals/0193f6a2-0000-7000-8000-00000000a991"
 
-    callers: dict[str, frozenset[str]] = {
-        "sk_writer": frozenset({"entities:write"}),
-        "sk_reader": frozenset({"entities:read"}),
+
+class FakeEntitySchemasApi:
+    """The entity-schema routes. Each bearer is one caller: whether an organization
+    rule asks for an approval before it writes."""
+
+    callers: dict[str, bool] = {
+        "sk_writer": False,
+        "sk_needs_approval": True,
     }
 
     def __init__(self, *, page_size: int = 50) -> None:
@@ -68,16 +73,19 @@ class FakeEntitySchemasApi:
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.calls.append((request.method, request.url.path))
-        scopes = self.callers[request.headers["Authorization"].removeprefix("Bearer ")]
-        needed = "entities:read" if request.method == "GET" else "entities:write"
-        if needed not in scopes and "entities:write" not in scopes:
+        needs_approval = self.callers[
+            request.headers["Authorization"].removeprefix("Bearer ")
+        ]
+        if needs_approval and request.method != "GET":
             return httpx.Response(
                 403,
                 json={
                     "detail": {
-                        "reason": "insufficient_scope",
-                        "message": f"This credential lacks the {needed} scope.",
-                        "required": needed,
+                        "reason": "approval_required",
+                        "message": "createEntitySchema needs an approval: approve "
+                        f"it at {APPROVAL_URL}, then run it again.",
+                        "tool": "createEntitySchema",
+                        "approval_url": APPROVAL_URL,
                     }
                 },
             )
@@ -395,20 +403,19 @@ def test_removing_a_watched_attribute_names_the_monitor(
     assert "pacific monitors delete" in refused.value.message
 
 
-def test_a_reader_key_is_told_which_scope_a_write_needs(
+def test_a_write_that_needs_an_approval_says_where_to_give_it(
     api: FakeEntitySchemasApi, tmp_path: Path
 ) -> None:
-    schemas = _service(api, tmp_path, bearer="sk_reader")
+    schemas = _service(api, tmp_path, bearer="sk_needs_approval")
 
     with pytest.raises(PacificCliApiError) as refused:
         schemas.apply(schemas.read_document(_file(tmp_path, COMPANY_YAML)))
 
-    assert refused.value.message.splitlines() == [
-        "403 insufficient_scope: This credential lacks the entities:write scope.",
-        "  This credential does not hold entities:write. A full-access browser "
-        "sign-in does (`pacific login`), as does `pacific login --scope "
-        "entities:write` or a key made with `pacific keys create -s entities:write`.",
-    ]
+    assert refused.value.message == (
+        "403 approval_required: createEntitySchema needs an approval: approve it "
+        f"at {APPROVAL_URL}, then run it again."
+    )
+    assert api.schemas == {}
 
 
 @pytest.mark.parametrize(

@@ -31,7 +31,6 @@ from pacific_cli.agent_run.config import (
     PACIFIC_CLI_AGENT_RUN_OUTCOME_UNKNOWN,
     PACIFIC_CLI_AGENT_RUN_PRESENT_PATH,
     PACIFIC_CLI_AGENT_RUN_ROUTE_MISSING,
-    PACIFIC_CLI_AGENT_RUN_SCOPE_HINT,
     PACIFIC_CLI_AGENT_RUN_SECRETS_PATH,
     PACIFIC_CLI_AGENT_RUN_SERVER_ERROR_STATUS,
 )
@@ -551,9 +550,7 @@ class PacificCliAgentRunService:
                 f"{exc.format_message()}\n  This server has no route that issues "
                 "run identity tokens; it may predate agent run identity."
             )
-        return PacificCliRefusalService.rendered(
-            exc, scope_hint=PACIFIC_CLI_AGENT_RUN_SCOPE_HINT
-        )
+        return PacificCliRefusalService.rendered(exc)
 
     @staticmethod
     def _read[ModelT: BaseModel](

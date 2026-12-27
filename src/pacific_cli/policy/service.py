@@ -1,9 +1,8 @@
 """Access policies over ``/public/v1/policy``: write, read, list, and attach to principals or the organization.
 
-Reads need ``tools:read``; writes need ``tools:write``, a person (not an agent
-key) who administers the organization, and the organization's Policy API
-switched on. The server is the validator: ``apply --dry-run`` shows its verdict
-without writing.
+A write needs a person (not an agent key) who is a current administrator of the
+organization, and the organization's Policy API switched on. The server is the
+validator: ``apply --dry-run`` shows its verdict without writing.
 """
 
 from __future__ import annotations
