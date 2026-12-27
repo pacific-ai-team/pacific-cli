@@ -112,6 +112,12 @@ class FakeMcpServer:
                     "description": "Reads the demo documents",
                     "tool_classes": ["READ"],
                 },
+                {
+                    "agent_id": "no_tools",
+                    "name": "No tools",
+                    "acts_as": "admin@brindlecove.example",
+                    "tool_classes": [],
+                },
             ]
             return {
                 "content": [{"type": "text", "text": json.dumps(agents)}],

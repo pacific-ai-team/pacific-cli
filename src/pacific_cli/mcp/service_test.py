@@ -1,5 +1,6 @@
 """Acting as an agent: the argument is always the CLI's to add, and an approval is shown and waited on."""
 
+import json
 import re
 from datetime import timedelta
 from pathlib import Path
@@ -153,10 +154,12 @@ def test_an_agent_you_cannot_act_as_is_refused_in_the_server_s_words(
 def test_agents_lists_who_you_may_act_as(tmp_path: Path, server: FakeMcpServer) -> None:
     agents = _service(tmp_path, server, Recorder()).agents()
 
-    assert [agent.agent_id for agent in agents] == ["self", "demo_reader"]
+    assert [agent.agent_id for agent in agents] == ["self", "demo_reader", "no_tools"]
     assert agents[0].is_self_agent
+    assert agents[0].tool_classes is None
     assert agents[1].acts_as == "admin@brindlecove.example"
     assert agents[1].tool_classes == ["READ"]
+    assert agents[2].tool_classes == []
 
 
 def test_agents_list_shows_each_agent_s_tool_classes(
@@ -171,7 +174,27 @@ def test_agents_list_shows_each_agent_s_tool_classes(
     assert re.search(
         r"demo_reader\s+Demo reader\s+admin@brindlecove\.example\s+read", result.output
     ), result.output
+    # An allowlist that allows no class says so; no allowlist at all is blank.
+    assert re.search(
+        r"no_tools\s+No tools\s+admin@brindlecove\.example\s+none", result.output
+    ), result.output
+    self_row = next(line for line in result.output.splitlines() if "(you)" in line)
+    assert re.fullmatch(r"\s*self\s+You \(you\)\s*", self_row), result.output
     assert "scope" not in result.output
+
+
+def test_agents_list_json_keeps_no_allowlist_apart_from_an_empty_one(
+    tmp_path: Path, server: FakeMcpServer
+) -> None:
+    result = CliRunner().invoke(
+        agents_group, ["list", "--json"], obj=fake_runtime(tmp_path, server)
+    )
+
+    assert result.exit_code == 0, result.output
+    classes = {
+        agent["agent_id"]: agent["tool_classes"] for agent in json.loads(result.output)
+    }
+    assert classes == {"self": None, "demo_reader": ["READ"], "no_tools": []}
 
 
 def test_the_approval_prompt_is_the_cli_s_words_not_the_model_s(
