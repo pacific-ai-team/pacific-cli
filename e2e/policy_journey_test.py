@@ -4,7 +4,7 @@ What it needs is in ``e2e/README.md``. In short, both of:
 
 - ``PACIFIC_CLI_E2E_BASE_URL``: the server's API, e.g. ``http://localhost:5001``
   for a pacific-server on this machine (``make run-all``), or a review stack
-  of the paired pacific-server build.
+  of pacific-server.
 - ``PACIFIC_CLI_E2E_API_KEY``: a personal API key (``pacific_sk_...``, made
   with ``pacific keys create`` or on the Keys page) of a person who is an
   administrator of an organization made for this run, with the Policy API on

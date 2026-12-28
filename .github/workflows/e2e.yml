@@ -4,7 +4,7 @@ name: E2E
 # needs is in e2e/README.md). Opt-in: it runs when started by hand, and on a
 # pull request only when the repository holds the fixture secrets, so a fork's
 # pull request never sees them. The server and key belong to a disposable
-# organization on a review stack of the paired pacific-server build; the
+# organization on the deployed pacific-server that secret names; the
 # journey deletes what it writes.
 
 on:

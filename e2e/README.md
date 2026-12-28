@@ -32,7 +32,7 @@ skipped when neither variable below is set. With only one set it fails.
 
 | Variable | Value |
 | --- | --- |
-| `PACIFIC_CLI_E2E_BASE_URL` | The server's API. `http://localhost:5001` for a pacific-server on this machine (`make run-all`), or a review stack of the paired pacific-server build. |
+| `PACIFIC_CLI_E2E_BASE_URL` | The server's API. `http://localhost:5001` for a pacific-server on this machine (`make run-all`), or a deployed pacific-server (a review stack or staging). |
 | `PACIFIC_CLI_E2E_API_KEY` | A personal API key (`pacific_sk_...`). Not an agent key and not a browser session. |
 
 The key's person, and the organization it belongs to, must be:

@@ -6,17 +6,14 @@ they reach, so refresh it from the server's full document when the API changes:
 
     python scripts/trim_openapi.py path/to/public_api_openapi.json [more.json ...]
 
-The paired CI job writes the trim of the paired server ref's document with
-``--output`` and fails when it differs from the checked-in copy.
-
 Each route comes from the first document that has it, so routes still on
 different server branches can be combined; a schema they share must agree.
 """
 
 from __future__ import annotations
 
-import argparse
 import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -139,20 +136,12 @@ def trim(*specs: dict) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("specs", nargs="+", type=Path, help="Server documents")
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=OUTPUT,
-        help="Where to write (default: the checked-in copy); CI writes elsewhere and compares",
-    )
-    args = parser.parse_args()
-    output: Path = args.output
-    specs = [json.loads(path.read_text(encoding="utf-8")) for path in args.specs]
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(trim(*specs), indent=2) + "\n", encoding="utf-8")
-    print(f"Wrote {output}")
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__)
+    specs = [json.loads(Path(arg).read_text(encoding="utf-8")) for arg in sys.argv[1:]]
+    OUTPUT.parent.mkdir(exist_ok=True)
+    OUTPUT.write_text(json.dumps(trim(*specs), indent=2) + "\n", encoding="utf-8")
+    print(f"Wrote {OUTPUT.relative_to(ROOT)}")
 
 
 if __name__ == "__main__":

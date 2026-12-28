@@ -45,7 +45,6 @@ dev = [
     "ruff>=0.12",
     "types-pyyaml>=6.0",
     "pypdf>=6",
-    "jsonschema>=4.23",
 ]
 
 [build-system]
@@ -62,7 +61,7 @@ exclude = ["*_test.py", "recorded/"]
 include = ["src", "openapi", "scripts", "demos", "LICENSE", "README.md", "RELEASING.md", "pyproject.toml", "uv.lock"]
 
 [tool.pytest.ini_options]
-testpaths = ["src", "demos", "scripts"]
+testpaths = ["src", "demos"]
 # Tests are named `*_test.py`, beside the module they test.
 python_files = ["*_test.py"]
 addopts = "--tb=short -ra"

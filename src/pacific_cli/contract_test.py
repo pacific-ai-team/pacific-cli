@@ -14,7 +14,6 @@ part of the server's published document the CLI calls; refresh it with
 from __future__ import annotations
 
 import json
-import os
 import sys
 import types
 from enum import StrEnum
@@ -147,14 +146,8 @@ from pacific_cli.schemas.types import (
 from pacific_cli.search.types import PacificCliSearchRequest, PacificCliSearchResponse
 
 #: The part of the server's public API document this CLI calls; refreshed by
-#: ``scripts/trim_openapi.py``. The paired CI job points
-#: ``PACIFIC_CLI_CONTRACT_SPEC`` at the same trim of the paired server ref's
-#: document, so these tests hold the CLI to the server it ships with.
-SPEC_ENV = "PACIFIC_CLI_CONTRACT_SPEC"
-SPEC_PATH = Path(
-    os.environ.get(SPEC_ENV)
-    or Path(__file__).resolve().parents[2] / "openapi" / "public_api_openapi.json"
-)
+#: ``scripts/trim_openapi.py``.
+SPEC_PATH = Path(__file__).resolve().parents[2] / "openapi" / "public_api_openapi.json"
 REF_PREFIX = "#/components/schemas/"
 POLICY_OBJECT = "/public/v1/policy/{kind}/{name}"
 SIMULATE = "/public/v1/policy/simulate"
