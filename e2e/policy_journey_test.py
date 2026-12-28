@@ -56,6 +56,7 @@ from pacific_cli.auth.config import (
 )
 from pacific_cli.auth.runtime import PacificCliRuntime
 from pacific_cli.auth.types import PacificCliApiError
+from pacific_cli.policy.commands import policy_group
 
 BASE_URL_ENV = "PACIFIC_CLI_E2E_BASE_URL"
 API_KEY_ENV = "PACIFIC_CLI_E2E_API_KEY"
@@ -86,7 +87,8 @@ POLICY_API_FLAG = "access_policy_api_enabled"
 _CONFIGURED = [name for name in (BASE_URL_ENV, API_KEY_ENV) if os.environ.get(name)]
 _GROUPS = ("read", "write", "destructive", "undeclared")
 
-pytestmark = pytest.mark.skipif(
+#: On each live test, not the module: the cleanup's own test needs no server.
+_LIVE = pytest.mark.skipif(
     not _CONFIGURED,
     reason=f"set {BASE_URL_ENV} and {API_KEY_ENV} to run the live journey",
 )
@@ -150,6 +152,59 @@ class E2eCli(BaseModel):
 
     def json(self, *arguments: str) -> JsonValue:
         return json.loads(self(*arguments).stdout)
+
+
+class E2eObject(BaseModel):
+    """One object the journey wrote."""
+
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(..., description="Its metadata.name")
+    kind: str = Field(..., description="Its --kind segment")
+
+
+class E2eAttachment(BaseModel):
+    """One policy the journey attached, and where."""
+
+    model_config = ConfigDict(frozen=True)
+
+    policy: str = Field(..., description="The attached policy's name")
+    target_kind: str = Field(..., description="e.g. principal_set")
+    target: str = Field(..., description="The principal it is attached to")
+
+
+class E2eCleanup(BaseModel):
+    """What a run wrote, undone in the order the server accepts.
+
+    Attachments go first, because an attached policy cannot be deleted; then
+    each object, newest first. Every delete passes ``--yes``: a prompt with no
+    terminal behind it aborts, and the object would outlive the run.
+    """
+
+    objects: list[E2eObject] = Field(default_factory=list, description="Written")
+    attachments: list[E2eAttachment] = Field(
+        default_factory=list, description="Attached"
+    )
+
+    def commands(self) -> list[list[str]]:
+        detaches = [
+            ["policy", "detach", item.policy, item.target_kind, item.target]
+            for item in reversed(self.attachments)
+        ]
+        deletes = [
+            ["policy", "rm", item.name, "--kind", item.kind, "--yes"]
+            for item in reversed(self.objects)
+        ]
+        return detaches + deletes
+
+    def run(self, cli: E2eCli) -> None:
+        """Every command, each tried even after one fails; then any failure, loudly."""
+        failed = [
+            f"`pacific {' '.join(arguments)}` (exit {done.code}):\n{done.stderr}"
+            for arguments in self.commands()
+            if (done := cli(*arguments, ok=False)).code != 0
+        ]
+        assert not failed, "cleanup left objects behind:\n" + "\n".join(failed)
 
 
 class E2eReply(BaseModel):
@@ -432,13 +487,14 @@ def run_name() -> str:
     return f"e2e-{secrets.token_hex(4)}"
 
 
+@_LIVE
 def test_the_policy_journey(
     cli: E2eCli, api: E2eApi, run_name: str, tmp_path: Path
 ) -> None:
     agent_id = run_name.replace("-", "_")
     set_name = f"{run_name}-set"
     grant_name = f"{run_name}-grant"
-    written: list[tuple[str, str]] = []
+    written = E2eCleanup()
     try:
         _journey(
             cli,
@@ -450,8 +506,7 @@ def test_the_policy_journey(
             written=written,
         )
     finally:
-        for name, kind in reversed(written):
-            cli("policy", "rm", name, "--kind", kind, ok=False)
+        written.run(cli)
 
 
 def _journey(
@@ -462,7 +517,7 @@ def _journey(
     agent_id: str,
     set_name: str,
     grant_name: str,
-    written: list[tuple[str, str]],
+    written: E2eCleanup,
 ) -> None:
     # The fixture is what the journey needs: an administrator, Policy API on.
     me = cli("policy", "me", ok=False)
@@ -493,7 +548,7 @@ def _journey(
 
     # Apply, then read back.
     created = cli("policy", "apply", "-f", agent_file, "--accept-mcp-terms")
-    written.append((agent_id, "agents"))
+    written.objects.append(E2eObject(name=agent_id, kind="agents"))
     create_request = created.request_id
     assert _versions(cli, agent_id, kind="agents") == [1]
 
@@ -509,7 +564,7 @@ def _journey(
         "spec": {"entries": [f"prn:agent:{agent_id}"]},
     }
     cli("policy", "apply", "-f", _write(files, principal_set))
-    written.append((set_name, "principal-sets"))
+    written.objects.append(E2eObject(name=set_name, kind="principal-sets"))
     read_set = cli.json("policy", "get", set_name, "--kind", "principal-sets")
     assert isinstance(read_set, dict) and read_set["spec"] == principal_set["spec"]
 
@@ -531,8 +586,11 @@ def _journey(
         },
     }
     cli("policy", "apply", "-f", _write(files, grant))
-    written.append((grant_name, "permission-policies"))
+    written.objects.append(E2eObject(name=grant_name, kind="permission-policies"))
     attached = cli("policy", "attach", grant_name, "principal_set", set_name)
+    written.attachments.append(
+        E2eAttachment(policy=grant_name, target_kind="principal_set", target=set_name)
+    )
     assert f"Attached prn:policy:{grant_name}" in attached.stdout
     listed = cli("policy", "attached", "principal_set", set_name).stdout
     assert grant_name in listed
@@ -604,6 +662,7 @@ def _journey(
     assert call["policy_revision"] in (None, revision), call
 
 
+@_LIVE
 def test_a_settings_edit_matches_the_policy_edit(
     cli: E2eCli, session_api: E2eApi, run_name: str, tmp_path: Path
 ) -> None:
@@ -613,7 +672,7 @@ def test_a_settings_edit_matches_the_policy_edit(
     user = _whoami_user(cli)
     stem = run_name.replace("-", "_")
     agents = (f"{stem}_policy", f"{stem}_settings")
-    written: list[str] = []
+    written = E2eCleanup()
     try:
         for agent_id in agents:
             cli(
@@ -623,7 +682,7 @@ def test_a_settings_edit_matches_the_policy_edit(
                 _write(tmp_path, _agent_document(agent_id, user=user)),
                 "--accept-mcp-terms",
             )
-            written.append(agent_id)
+            written.objects.append(E2eObject(name=agent_id, kind="agents"))
         _compare_edits(
             cli,
             session_api,
@@ -633,8 +692,7 @@ def test_a_settings_edit_matches_the_policy_edit(
             by_settings=agents[1],
         )
     finally:
-        for agent_id in reversed(written):
-            cli("policy", "rm", agent_id, "--kind", "agents", ok=False)
+        written.run(cli)
 
 
 def _summary(session_api: E2eApi, agent_id: str) -> dict[str, JsonValue]:
@@ -795,3 +853,30 @@ def _compare_edits(
     finally:
         for key in keys.values():
             key.close()
+
+
+def test_the_cleanup_detaches_first_and_deletes_without_a_prompt() -> None:
+    cleanup = E2eCleanup(
+        objects=[
+            E2eObject(name="e2e_run", kind="agents"),
+            E2eObject(name="e2e-run-grant", kind="permission-policies"),
+        ],
+        attachments=[
+            E2eAttachment(
+                policy="e2e-run-grant", target_kind="principal_set", target="e2e-set"
+            )
+        ],
+    )
+
+    commands = cleanup.commands()
+
+    assert [arguments[:3] for arguments in commands] == [
+        ["policy", "detach", "e2e-run-grant"],
+        ["policy", "rm", "e2e-run-grant"],
+        ["policy", "rm", "e2e_run"],
+    ]
+    # Parsing runs the confirmation option: a delete without --yes would stop
+    # here to read a terminal pytest does not give it.
+    for _, name, *rest in commands:
+        with policy_group.commands[name].make_context(name, rest):
+            pass

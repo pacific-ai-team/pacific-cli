@@ -149,7 +149,8 @@ class PacificCliApiClient:
                 headers=headers,
             )
         if response.is_error:
-            message = self._refusal(response, bearer=self._sent_bearer(response))
+            bearer = self._sent_bearer(response)
+            message = self._refusal(response, bearer=bearer)
             if response.status_code == httpx.codes.UNAUTHORIZED and isinstance(
                 self._credential, PacificCliOAuthCredential
             ):
@@ -161,7 +162,9 @@ class PacificCliApiClient:
             raise PacificCliApiError(
                 message,
                 status_code=response.status_code,
-                body=response.content,
+                # Blanked here, at the source: every area re-renders its own
+                # refusal shape from the body, and none of them may print a bearer.
+                body=self._redacted(response.content, bearer=bearer),
                 request_id=response.headers.get(PACIFIC_CLI_REQUEST_ID_HEADER),
             )
         return response
@@ -266,6 +269,13 @@ class PacificCliApiClient:
         if len(bearer) >= PACIFIC_CLI_REDACT_MIN_CHARS and bearer in line:
             line = line.replace(bearer, PACIFIC_CLI_REDACTED)
         return line
+
+    @staticmethod
+    def _redacted(content: bytes, *, bearer: str) -> bytes:
+        """The refusal's body with the credential the request carried blanked."""
+        if len(bearer) < PACIFIC_CLI_REDACT_MIN_CHARS:
+            return content
+        return content.replace(bearer.encode(), PACIFIC_CLI_REDACTED.encode())
 
     @staticmethod
     def _refusal_line(response: httpx.Response) -> str:

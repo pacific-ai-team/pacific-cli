@@ -345,7 +345,7 @@ def whoami_command(runtime: PacificCliRuntime) -> None:
         # Who the credential is still stands on the probe; why the policy
         # engine would not say more is printed, never dropped.
         me = None
-        click.echo(f"policy:  the server would not say: {exc.message}")
+        click.echo(f"policy:  the server would not say: {exc.format_message()}")
     agent = None if me is None else me.session_agent
     if agent is not None:
         click.echo(

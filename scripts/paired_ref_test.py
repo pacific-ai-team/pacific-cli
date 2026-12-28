@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
+import paired_ref as paired_ref_module
+import paired_server_files as paired_server_files_module
 import pytest
-from paired_ref import paired_ref, remote_url
+from paired_ref import PAIRED_TOKEN_ENV, paired_ref, remote_url
 from paired_server_files import (
     SERVER_DIRECTORIES,
     SERVER_FILES,
@@ -17,6 +20,7 @@ from paired_server_files import (
 
 _GIT_TIMEOUT_SECONDS = 30
 _FIXTURE = "mint_api_key.json"
+_TOKEN = "ghs_paired_token_never_printed"
 
 
 def _git(cwd: Path, *args: str) -> None:
@@ -56,11 +60,16 @@ def _server_tree(root: Path) -> None:
 
 @pytest.fixture
 def server(tmp_path: Path) -> Path:
-    """main without the paired files; matt/release-2 with them."""
+    """main without the paired files; matt/release-2 with them.
+
+    Served as GitHub serves it: a blob-less fetch arrives without file
+    contents, and each one read is fetched by its id.
+    """
     repo = tmp_path / "pacific-server"
     repo.mkdir()
     _git(repo, "init", "-q", "-b", "main")
     _git(repo, "config", "uploadpack.allowFilter", "true")
+    _git(repo, "config", "uploadpack.allowAnySHA1InWant", "true")
     _commit(repo, "seed")
     _git(repo, "switch", "-q", "-c", "matt/release-2")
     _server_tree(repo)
@@ -122,3 +131,41 @@ def test_a_checkout_is_copied_as_it_stands(tmp_path: Path) -> None:
     (checkout / SERVER_FILES[1]).unlink()
     with pytest.raises(PairedFilesError, match="policy.v1alpha1"):
         copy_from_checkout(checkout, out=tmp_path / "again")
+
+
+def _timing_out(command: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+    raise subprocess.TimeoutExpired(command, timeout=60)
+
+
+def test_a_timed_out_ls_remote_never_prints_the_token(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv(PAIRED_TOKEN_ENV, _TOKEN)
+    monkeypatch.setattr(paired_ref_module.subprocess, "run", _timing_out)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["paired_ref.py", "--repo", "pacific-server", "--branch", "matt/release-2"],
+    )
+
+    with pytest.raises(SystemExit) as exited:
+        paired_ref_module.main()
+
+    printed = capsys.readouterr()
+    assert exited.value.code == 1
+    assert "did not answer" in printed.err
+    assert _TOKEN not in printed.err + printed.out
+    assert "ls-remote --heads" not in printed.err
+
+
+def test_a_timed_out_fetch_never_names_the_token(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(paired_server_files_module.subprocess, "run", _timing_out)
+    url = remote_url("pacific-server", token=_TOKEN)
+
+    with pytest.raises(PairedFilesError) as refused:
+        fetch_at_ref(url=url, ref="main", out=tmp_path / "out")
+
+    assert _TOKEN not in str(refused.value)
+    assert refused.value.__cause__ is None and refused.value.__suppress_context__

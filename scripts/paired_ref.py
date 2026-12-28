@@ -58,18 +58,29 @@ def paired_ref(*, url: str, branch: str | None) -> str:
 
     A failed ``ls-remote`` raises: reading "unreachable" as "no such branch"
     would check a release against main and pass or fail for the wrong reason.
-    The error never repeats ``url``, which may carry a token.
+    The error never repeats ``url``, which may carry a token, nor the command
+    holding it: a timeout's own exception quotes both, so it is not chained.
     """
     if not branch or branch == PAIRED_DEFAULT_REF:
         return PAIRED_DEFAULT_REF
-    listed = subprocess.run(
-        ["git", "ls-remote", "--heads", url, f"refs/heads/{branch}"],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=PAIRED_GIT_TIMEOUT_SECONDS,
-        env=git_environment(),
-    )
+    try:
+        listed = subprocess.run(
+            ["git", "ls-remote", "--heads", url, f"refs/heads/{branch}"],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=PAIRED_GIT_TIMEOUT_SECONDS,
+            env=git_environment(),
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(
+            "git ls-remote did not answer from the paired repository within "
+            f"{PAIRED_GIT_TIMEOUT_SECONDS}s"
+        ) from None
+    except OSError as error:
+        raise RuntimeError(
+            f"git ls-remote could not be run ({type(error).__name__})"
+        ) from None
     if listed.returncode != 0:
         raise RuntimeError(
             f"git ls-remote could not read the paired repository (exit {listed.returncode})"
@@ -91,6 +102,10 @@ def main() -> None:
         print(paired_ref(url=url, branch=branch))
     except RuntimeError as error:
         print(f"{args.repo}: {error}", file=sys.stderr)
+        sys.exit(1)
+    except (subprocess.SubprocessError, OSError) as error:
+        # Its text quotes the command, which may hold the token-bearing URL.
+        print(f"{args.repo}: git failed ({type(error).__name__})", file=sys.stderr)
         sys.exit(1)
 
 

@@ -54,14 +54,25 @@ def _redacted(text: str) -> str:
 
 
 def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(
-        ["git", *args],
-        cwd=cwd,
-        capture_output=True,
-        check=False,
-        timeout=PAIRED_GIT_TIMEOUT_SECONDS,
-        env=git_environment(),
-    )
+    """One git command; a timeout or a git that cannot run names neither the
+    command nor its URL, which may carry the token."""
+    try:
+        return subprocess.run(
+            ["git", *args],
+            cwd=cwd,
+            capture_output=True,
+            check=False,
+            timeout=PAIRED_GIT_TIMEOUT_SECONDS,
+            env=git_environment(),
+        )
+    except subprocess.TimeoutExpired:
+        raise PairedFilesError(
+            f"git {args[0]} did not finish within {PAIRED_GIT_TIMEOUT_SECONDS}s"
+        ) from None
+    except OSError as error:
+        raise PairedFilesError(
+            f"git {args[0]} could not be run ({type(error).__name__})"
+        ) from None
 
 
 def copy_from_checkout(checkout: Path, *, out: Path) -> list[str]:
@@ -150,6 +161,10 @@ def main() -> None:
             source = f"{SERVER_REPO} at {ref}"
     except (PairedFilesError, RuntimeError) as error:
         print(f"{SERVER_REPO}: {error}", file=sys.stderr)
+        sys.exit(1)
+    except (subprocess.SubprocessError, OSError) as error:
+        # Its text quotes the command, which may hold the token-bearing URL.
+        print(f"{SERVER_REPO}: git failed ({type(error).__name__})", file=sys.stderr)
         sys.exit(1)
     print(f"Copied {len(copied)} files from {source} to {out}")
 

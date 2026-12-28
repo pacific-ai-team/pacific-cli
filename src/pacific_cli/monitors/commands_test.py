@@ -178,3 +178,35 @@ def test_an_id_that_is_not_a_uuid_is_refused_before_anything_is_sent(
 
     assert refused.exit_code == 2
     assert api.calls == []
+
+
+@pytest.mark.parametrize("status", [403, 409])
+def test_a_structured_refusal_echoing_the_key_never_prints_it(
+    tmp_path: Path, status: int
+) -> None:
+    key = "sk_live_echoed_back_by_the_server"
+
+    def echoing(request: httpx.Request) -> httpx.Response:
+        sent = request.headers["Authorization"].removeprefix("Bearer ")
+        detail = {"reason": "policy_not_permitted", "message": f"{sent} may not"}
+        return httpx.Response(
+            status, json={"detail": detail}, headers={"X-Request-Id": "req-1"}
+        )
+
+    runtime = PacificCliRuntime(
+        PacificCliSettings(config_dir=tmp_path),
+        environment=PacificCliEnvironment(profile=None, api_key=None, base_url=None),
+        http=httpx.Client(transport=httpx.MockTransport(echoing)),
+        requested_profile=None,
+    )
+    runtime.profiles.add("local", base_url=BASE, make_current=True)
+    runtime.profiles.save_credential(
+        "local", credential=PacificCliApiKeyCredential(api_key=SecretStr(key))
+    )
+
+    refused = _run(runtime, "list")
+
+    assert refused.exit_code != 0
+    assert "policy_not_permitted" in refused.output
+    assert "[credential] may not" in refused.output
+    assert key not in refused.output

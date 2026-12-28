@@ -145,7 +145,11 @@ class FakePacific:
             )
         if path == "/public/v1/policy/principals/me":
             if self.policy_api_off:
-                return httpx.Response(404, json={"detail": "Not Found"})
+                return httpx.Response(
+                    404,
+                    json={"detail": "Not Found"},
+                    headers={"X-Request-Id": "req-policy-off"},
+                )
             agent: JsonValue = None
             if self.agent_identity_id is not None:
                 agent = {
@@ -395,6 +399,7 @@ def test_whoami_prints_why_the_policy_engine_would_not_answer(
     assert "acting:  you" in status.output
     assert "policy:  the server would not say:" in status.output
     assert "Policy API" in status.output
+    assert "request id: req-policy-off" in status.output
 
 
 @pytest.mark.parametrize(
