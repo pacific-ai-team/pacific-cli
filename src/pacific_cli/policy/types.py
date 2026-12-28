@@ -414,9 +414,15 @@ class PacificCliDocumentAction(StrEnum):
 
 
 class PacificCliSimulateMode(StrEnum):
-    """``PolicySimulateMode``: what a simulation judges; documents only, today."""
+    """``PolicySimulateMode``: what a simulation judges.
+
+    The CLI simulates documents only; the server also judges an agent's
+    invocation of a stored secret and a receipt, which no command sends yet.
+    """
 
     DOCUMENT = "document"
+    INVOCATION = "invocation"
+    RECEIPT = "receipt"
 
 
 class PacificCliSimulateRequest(BaseModel):

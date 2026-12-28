@@ -4641,7 +4641,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PolicySimulateResponse"
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PolicySimulateResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/PolicyAgentActionVerdict"
+                    }
+                  ],
+                  "title": "Response Policy Simulate Documents",
+                  "discriminator": {
+                    "propertyName": "mode",
+                    "mapping": {
+                      "document": "#/components/schemas/PolicySimulateResponse",
+                      "invocation": "#/components/schemas/PolicyAgentActionVerdict",
+                      "receipt": "#/components/schemas/PolicyAgentActionVerdict"
+                    }
+                  }
                 }
               }
             }
@@ -11039,6 +11055,45 @@
         ],
         "title": "PolicyAccessRefusalOutcome"
       },
+      "PolicyAgentActionVerdict": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "invocation",
+              "receipt"
+            ],
+            "title": "Mode"
+          },
+          "allowed": {
+            "type": "boolean",
+            "title": "Allowed"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/PolicyToolOutcome"
+          },
+          "statements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Statements"
+          },
+          "policy_revision": {
+            "type": "integer",
+            "title": "Policy Revision"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "allowed",
+          "outcome",
+          "statements",
+          "policy_revision"
+        ],
+        "title": "PolicyAgentActionVerdict"
+      },
       "PolicyAllOf-Input": {
         "properties": {
           "all_of": {
@@ -12868,6 +12923,13 @@
         ],
         "title": "PolicyInlineDetector"
       },
+      "PolicyInvocationEventType": {
+        "type": "string",
+        "enum": [
+          "request"
+        ],
+        "title": "PolicyInvocationEventType"
+      },
       "PolicyKindSegment": {
         "type": "string",
         "enum": [
@@ -13222,7 +13284,9 @@
       "PolicySimulateMode": {
         "type": "string",
         "enum": [
-          "document"
+          "document",
+          "invocation",
+          "receipt"
         ],
         "title": "PolicySimulateMode"
       },
@@ -13286,6 +13350,26 @@
               }
             ],
             "title": "Candidate Policies"
+          },
+          "invocation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicySimulatedInvocation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicySimulatedReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false,
@@ -13298,7 +13382,9 @@
       "PolicySimulateResponse": {
         "properties": {
           "mode": {
-            "$ref": "#/components/schemas/PolicySimulateMode"
+            "type": "string",
+            "const": "document",
+            "title": "Mode"
           },
           "as_user_id": {
             "type": "string",
@@ -13458,6 +13544,50 @@
           "content"
         ],
         "title": "PolicySimulatedDocument"
+      },
+      "PolicySimulatedInvocation": {
+        "properties": {
+          "agent_id": {
+            "type": "string",
+            "title": "Agent Id"
+          },
+          "provider": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9.-]*$",
+            "title": "Provider"
+          },
+          "event_type": {
+            "$ref": "#/components/schemas/PolicyInvocationEventType",
+            "default": "request"
+          },
+          "resource_url": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Resource Url"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "agent_id",
+          "provider",
+          "resource_url"
+        ],
+        "title": "PolicySimulatedInvocation"
+      },
+      "PolicySimulatedReceipt": {
+        "properties": {
+          "connector_id": {
+            "type": "string",
+            "title": "Connector Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "connector_id"
+        ],
+        "title": "PolicySimulatedReceipt"
       },
       "PolicySimulatedVerdict": {
         "properties": {
@@ -13807,6 +13937,18 @@
           "decision"
         ],
         "title": "PolicyToolCallRecord"
+      },
+      "PolicyToolOutcome": {
+        "type": "string",
+        "enum": [
+          "allow",
+          "deny",
+          "not_granted",
+          "held",
+          "missing_pass",
+          "evaluation_error"
+        ],
+        "title": "PolicyToolOutcome"
       },
       "PolicyUpdatedVia": {
         "type": "string",
@@ -16403,6 +16545,29 @@
             "type": "string",
             "format": "uuid",
             "title": "Session Id"
+          },
+          "search_request_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Request Id"
+          },
+          "content_policy_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content Policy Version"
           },
           "citation_viewer_url_template": {
             "type": "string",

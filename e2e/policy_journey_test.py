@@ -1,12 +1,19 @@
 """The real CLI against a live server: one ordered policy journey in a disposable organization.
 
-Skipped unless both are set:
+What it needs is in ``e2e/README.md``. In short, both of:
 
-- ``PACIFIC_CLI_E2E_BASE_URL``: the server, e.g. a review stack of the paired
-  pacific-server build.
-- ``PACIFIC_CLI_E2E_API_KEY``: a personal API key of an organization
-  administrator in an organization made for this run. The journey writes and
-  then deletes objects named ``e2e-<run>``; it never touches anything else.
+- ``PACIFIC_CLI_E2E_BASE_URL``: the server's API, e.g. ``http://localhost:5001``
+  for a pacific-server on this machine (``make run-all``), or a review stack
+  of the paired pacific-server build.
+- ``PACIFIC_CLI_E2E_API_KEY``: a personal API key (``pacific_sk_...``, made
+  with ``pacific keys create`` or on the Keys page) of a person who is an
+  administrator of an organization made for this run, with the Policy API on
+  (``access_policy_api_enabled``). Not an agent key: a policy write needs a
+  person. The journey writes and then deletes objects named ``e2e-<run>``; it
+  never touches anything else.
+
+With neither set the journey is skipped; with only one it fails, so a
+half-configured run never reads as a pass.
 
 Every command is the installed ``pacific`` entry point in a subprocess, with
 its own empty config directory, so nothing on the machine running it is read
@@ -14,7 +21,7 @@ or written. The key goes in through ``PACIFIC_API_KEY`` only, and every
 command's output is checked never to carry it. A failure prints the output
 with the key blanked.
 
-Run: ``uv run pytest e2e``.
+Run: ``uv run pytest e2e -v``.
 """
 
 from __future__ import annotations
@@ -38,8 +45,14 @@ REQUEST_ID = re.compile(r"^request id: (\S+)$", re.MULTILINE)
 #: How long one command may take against a remote stack.
 COMMAND_TIMEOUT_SECONDS = 120
 
+#: A tool every organization has: Pacific's own search.
+SEARCH_TOOL = "prn:tool:pacific/search_content"
+#: The flag an organization needs on for the policy routes to answer at all.
+POLICY_API_FLAG = "access_policy_api_enabled"
+_CONFIGURED = [name for name in (BASE_URL_ENV, API_KEY_ENV) if os.environ.get(name)]
+
 pytestmark = pytest.mark.skipif(
-    not (os.environ.get(BASE_URL_ENV) and os.environ.get(API_KEY_ENV)),
+    not _CONFIGURED,
     reason=f"set {BASE_URL_ENV} and {API_KEY_ENV} to run the live journey",
 )
 
@@ -123,6 +136,9 @@ def _versions(cli: E2eCli, name: str, *, kind: str) -> list[int]:
 
 @pytest.fixture
 def cli(tmp_path: Path) -> E2eCli:
+    missing = {BASE_URL_ENV, API_KEY_ENV} - set(_CONFIGURED)
+    if missing:
+        pytest.fail(f"set {' and '.join(sorted(missing))} too; see e2e/README.md")
     return E2eCli(
         base_url=os.environ[BASE_URL_ENV].rstrip("/"),
         api_key=SecretStr(os.environ[API_KEY_ENV]),
@@ -164,6 +180,16 @@ def _journey(
     grant_name: str,
     written: list[tuple[str, str]],
 ) -> None:
+    # The fixture is what the journey needs: an administrator, Policy API on.
+    me = cli("policy", "me", ok=False)
+    assert me.code == 0, (
+        "`pacific policy me` failed: is the Policy API on for the organization "
+        f"({POLICY_API_FLAG})?\n{me.stdout}\n{me.stderr}"
+    )
+    assert "admin: yes" in me.stdout, (
+        f"the fixture key's person must administer the organization:\n{me.stdout}"
+    )
+
     # Who the fixture credential is: a person, acting as themselves.
     whoami = cli("whoami").stdout
     assert "acting:  you" in whoami
@@ -238,7 +264,7 @@ def _journey(
                     "sid": "E2eRead",
                     "effect": "allow",
                     "actions": ["tool:Read"],
-                    "resources": [f"prn:tool:{agent_id}/*"],
+                    "resources": [SEARCH_TOOL],
                 }
             ],
         },
@@ -264,7 +290,7 @@ def _journey(
             "sid": "E2eInline",
             "effect": "allow",
             "actions": ["tool:Read"],
-            "resources": [f"prn:tool:{agent_id}/*"],
+            "resources": [SEARCH_TOOL],
         }
     )
     current_metadata = current["metadata"]
