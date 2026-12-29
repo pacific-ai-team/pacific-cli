@@ -406,8 +406,9 @@ def test_a_reader_key_is_told_which_scope_a_write_needs(
     assert refused.value.message.splitlines() == [
         "403 insufficient_scope: This credential lacks the entities:write scope.",
         "  This credential does not hold entities:write. A full-access browser "
-        "sign-in does (`pacific login`), as does `pacific login --scope "
-        "entities:write` or a key made with `pacific keys create -s entities:write`.",
+        "sign-in does (`pacific login`), as do `pacific login --scope "
+        "entities:write` and a key made with `pacific keys create`, which acts "
+        "with all of your access.",
     ]
 
 

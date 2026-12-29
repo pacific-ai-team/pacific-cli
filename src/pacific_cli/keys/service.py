@@ -10,7 +10,7 @@ that session, and revokes the session as soon as the command is done.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from http import HTTPMethod
 from urllib.parse import quote
 
@@ -68,13 +68,10 @@ class PacificCliKeyService:
     def create_key(
         self,
         *,
-        scopes: Sequence[str],
         name: str | None,
         lifetime: PacificCliKeyLifetime,
     ) -> PacificCliCreatedApiKey:
-        request = PacificCliApiKeyRequest(
-            scopes=list(scopes), name=name, expires_in=lifetime
-        )
+        request = PacificCliApiKeyRequest(name=name, expires_in=lifetime)
         return self._as_manager(
             lambda client: PacificCliCreatedApiKey.model_validate_json(
                 client.request(

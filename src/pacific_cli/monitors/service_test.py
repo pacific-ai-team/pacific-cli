@@ -334,7 +334,7 @@ def test_a_create_without_entities_write_names_the_scope(
     assert refused.value.message.splitlines()[0] == (
         "403 insufficient_scope: This credential lacks the entities:write scope."
     )
-    assert "pacific keys create -s entities:write" in refused.value.message
+    assert "pacific login --scope entities:write" in refused.value.message
 
 
 def test_a_refused_create_shows_the_reason_and_message(
@@ -363,4 +363,4 @@ def test_a_preview_without_entities_read_names_that_scope(
     with pytest.raises(PacificCliApiError) as refused:
         _service(api, tmp_path, bearer="sk_monitors_read").preview(_request())
 
-    assert "pacific keys create -s entities:read" in refused.value.message
+    assert "pacific login --scope entities:read" in refused.value.message

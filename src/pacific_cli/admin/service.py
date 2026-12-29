@@ -4,8 +4,8 @@ A dummy user is a real member with no access of its own and no way to sign in,
 made to try access policies on and removed after. Every route needs a person
 (never an agent key) who is a current administrator of the organization, which
 the server checks on each call, and a credential holding ``admin:read`` to list
-or ``admin:write`` to create and remove. A full-access browser sign-in holds
-both; a key or a scoped sign-in only if it named them.
+or ``admin:write`` to create and remove. A full-access browser sign-in and your
+own key hold both; a scoped sign-in only if it named them.
 """
 
 from __future__ import annotations

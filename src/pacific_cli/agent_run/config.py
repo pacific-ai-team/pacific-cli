@@ -168,10 +168,10 @@ PACIFIC_CLI_AGENT_RUN_NOT_STARTED = (
     "There is no saved agent run; run `pacific agent-run start` first"
 )
 #: The second line of the token route's scope refusal. A person gets a scope
-#: by signing in again; an agent's key holds what it was made with.
+#: by signing in again; an agent's key holds what its kind of agent does.
 PACIFIC_CLI_AGENT_RUN_SCOPE_HINT = (
     "This API key does not hold {required}, the scope a run's identity token "
-    "is issued under; the agent needs a key that does."
+    "is issued under."
 )
 #: Said when an egress answers 404 to a route newer than it is.
 PACIFIC_CLI_AGENT_RUN_ROUTE_MISSING = (

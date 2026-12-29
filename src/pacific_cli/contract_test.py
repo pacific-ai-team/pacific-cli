@@ -25,8 +25,6 @@ import pytest
 from pydantic import BaseModel, JsonValue
 
 from pacific_cli.admin.config import (
-    PACIFIC_CLI_ADMIN_READ_SCOPE,
-    PACIFIC_CLI_ADMIN_WRITE_SCOPE,
     PACIFIC_CLI_AGENT_SECRET_NAME_PATTERN,
     PACIFIC_CLI_DUMMY_USER_LIMIT,
     PACIFIC_CLI_INSUFFICIENT_SCOPE,
@@ -52,8 +50,6 @@ from pacific_cli.connectors.config import (
     PACIFIC_CLI_CONNECTION_DENIED,
     PACIFIC_CLI_CONNECTION_REQUESTS_PAGE_SIZE,
     PACIFIC_CLI_CONNECTORS_PAGE_SIZE,
-    PACIFIC_CLI_TOOLS_READ_SCOPE,
-    PACIFIC_CLI_TOOLS_WRITE_SCOPE,
 )
 from pacific_cli.connectors.types import (
     PacificCliConnectionPolicyRequestCreate,
@@ -91,10 +87,6 @@ from pacific_cli.keys.types import (
     PacificCliKeyRefusal,
     PacificCliKeyRefusalResponse,
     PacificCliRevoked,
-)
-from pacific_cli.monitors.config import (
-    PACIFIC_CLI_MONITORS_READ_SCOPE,
-    PACIFIC_CLI_MONITORS_WRITE_SCOPE,
 )
 from pacific_cli.monitors.types import (
     PacificCliAddSubscribersRequest,
@@ -140,10 +132,6 @@ from pacific_cli.policy.types import (
     PacificCliSimulateMode,
     PacificCliSimulateRequest,
     PacificCliSimulation,
-)
-from pacific_cli.schemas.config import (
-    PACIFIC_CLI_ENTITIES_READ_SCOPE,
-    PACIFIC_CLI_ENTITIES_WRITE_SCOPE,
 )
 from pacific_cli.schemas.types import (
     PacificCliEntitySchema,
@@ -405,15 +393,9 @@ ENUMS: list[tuple[type[StrEnum], str]] = [
 #: Single values the CLI names or branches on, each with the server enum that
 #: must still hold it. The CLI keeps these as strings, so a server that adds a
 #: member breaks nothing, but one that renames or drops one would.
+#: The scope names a sign-in asks for are not here: no key carries a scope, so
+#: the public spec no longer publishes the scope vocabulary.
 MEMBERS: list[tuple[str, str]] = [
-    (PACIFIC_CLI_ADMIN_READ_SCOPE, "PatScope"),
-    (PACIFIC_CLI_ADMIN_WRITE_SCOPE, "PatScope"),
-    (PACIFIC_CLI_ENTITIES_READ_SCOPE, "PatScope"),
-    (PACIFIC_CLI_ENTITIES_WRITE_SCOPE, "PatScope"),
-    (PACIFIC_CLI_MONITORS_READ_SCOPE, "PatScope"),
-    (PACIFIC_CLI_MONITORS_WRITE_SCOPE, "PatScope"),
-    (PACIFIC_CLI_TOOLS_READ_SCOPE, "PatScope"),
-    (PACIFIC_CLI_TOOLS_WRITE_SCOPE, "PatScope"),
     (PACIFIC_CLI_CONNECTION_ALLOWED, "ConnectionPermission"),
     (PACIFIC_CLI_CONNECTION_CALLER_CAN_ALLOW, "ConnectionPermission"),
     (PACIFIC_CLI_CONNECTION_DENIED, "ConnectionPermission"),

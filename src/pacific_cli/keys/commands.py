@@ -49,30 +49,18 @@ def keys_ls(runtime: PacificCliRuntime, as_json: bool) -> None:
     if as_json:
         click.echo(keys.model_dump_json(indent=2))
         return
-    table = Table(
-        Column("id", overflow="fold"), "name", "prefix", "scopes", "expires", box=None
-    )
+    table = Table(Column("id", overflow="fold"), "name", "prefix", "expires", box=None)
     for key in keys.data:
         table.add_row(
             key.key_id,
             key.name or "",
             key.token_prefix,
-            ", ".join(key.scopes),
             _expiry(key.expires_at),
         )
     Console().print(table)
 
 
 @keys_group.command("create")
-@click.option(
-    "--scope",
-    "-s",
-    "scopes",
-    multiple=True,
-    required=True,
-    metavar="SCOPE",
-    help="What the key may do, such as documents:write (repeatable)",
-)
 @click.option("--name", help="A label, shown in the list")
 @click.option(
     "--expires",
@@ -85,27 +73,26 @@ def keys_ls(runtime: PacificCliRuntime, as_json: bool) -> None:
 @click.pass_obj
 def keys_create(
     runtime: PacificCliRuntime,
-    scopes: tuple[str, ...],
     name: str | None,
     expires: str,
     as_json: bool,
 ) -> None:
     """Create a key; its value prints once.
 
-    The key is yours, with scopes within the session that creates it.
+    The key is yours and acts with all of your access.
 
     \b
-    pacific keys create -s documents:write -s tools:read --name "CI deploy" --expires 90d
+    pacific keys create --name "CI deploy" --expires 90d
     """
     key = _service(runtime).create_key(
-        scopes=scopes, name=name, lifetime=PacificCliKeyLifetime(expires)
+        name=name, lifetime=PacificCliKeyLifetime(expires)
     )
     if as_json:
         click.echo(key.model_dump_json(indent=2))
         return
     click.echo(key.token)
     click.echo(
-        f"\nKey {key.key_id} ({', '.join(key.scopes)}), expires {_expiry(key.expires_at)}. "
+        f"\nKey {key.key_id}, expires {_expiry(key.expires_at)}. "
         "This is the only time its value is shown. To use it from a profile:\n"
         "  pacific profile add NAME --base-url URL && pacific -p NAME auth set-key --stdin",
         err=True,
