@@ -21,8 +21,8 @@ def admin_group() -> None:
     For a current administrator of the organization. The server checks that
     you administer the organization on every call, and refuses agent keys. It
     also needs a credential holding admin:read to read or admin:write to
-    change: a full-access browser sign-in (`pacific login`) holds both, and a
-    key or a scoped sign-in holds them only if it named them.
+    change: a full-access browser sign-in (`pacific login`) and your own key
+    hold both, and a scoped sign-in holds them only if it named them.
     """
 
 

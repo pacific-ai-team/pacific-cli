@@ -40,7 +40,6 @@ def agents_list(runtime: PacificCliRuntime, as_json: bool) -> None:
         Column("agent_id", overflow="fold"),
         "name",
         "acts as",
-        Column("scopes", overflow="fold"),
         box=None,
     )
     for agent in agents:
@@ -48,6 +47,5 @@ def agents_list(runtime: PacificCliRuntime, as_json: bool) -> None:
             agent.agent_id,
             agent.name + (" (you)" if agent.is_self_agent else ""),
             agent.acts_as or "",
-            ", ".join(agent.scopes) or "none",
         )
     Console().print(table)

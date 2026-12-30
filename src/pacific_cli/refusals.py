@@ -17,8 +17,8 @@ from pacific_cli.auth.types import PacificCliApiError
 #: How a person gets a scope their credential lacks. ``{required}`` is the scope.
 PACIFIC_CLI_SCOPE_HINT = (
     "This credential does not hold {required}. A full-access browser sign-in "
-    "does (`pacific login`), as does `pacific login --scope {required}` or a "
-    "key made with `pacific keys create -s {required}`."
+    "does (`pacific login`), as do `pacific login --scope {required}` and a "
+    "key made with `pacific keys create`, which acts with all of your access."
 )
 
 

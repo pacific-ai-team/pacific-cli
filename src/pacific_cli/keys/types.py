@@ -55,7 +55,6 @@ class PacificCliApiKeyRequest(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    scopes: list[str] = Field(..., min_length=1, description="What it may do")
     name: str | None = Field(None, description="A label, shown in the list")
     expires_in: PacificCliKeyLifetime = Field(..., description="How long it lasts")
 
@@ -70,7 +69,6 @@ class PacificCliApiKey(BaseModel):
         ..., description="The start of its value, to recognize it"
     )
     name: str | None = Field(None, description="Its label")
-    scopes: list[str] = Field(..., description="What it may do")
     created_at: datetime = Field(..., description="When it was created")
     expires_at: datetime | None = Field(
         ..., description="When it stops working; null never"

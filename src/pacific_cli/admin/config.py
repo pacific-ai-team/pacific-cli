@@ -8,8 +8,8 @@ PACIFIC_CLI_ADMIN_PATH = f"{PACIFIC_CLI_PUBLIC_API_PREFIX}/admin"
 PACIFIC_CLI_DUMMY_USERS_PATH = f"{PACIFIC_CLI_ADMIN_PATH}/dummy-users"
 PACIFIC_CLI_AGENT_SECRETS_PATH = f"{PACIFIC_CLI_ADMIN_PATH}/agent-secrets"
 
-#: What the admin routes ask of a credential. A full-access browser sign-in
-#: holds both; an API key or a scoped sign-in holds them only if it named them.
+#: What the admin routes ask of a credential. A full-access browser sign-in and
+#: your own API key hold both; a scoped sign-in holds them only if it named them.
 #: ``admin:write`` includes ``admin:read``. The person behind the credential
 #: must also be a current administrator, which the server checks every time.
 PACIFIC_CLI_ADMIN_READ_SCOPE = "admin:read"

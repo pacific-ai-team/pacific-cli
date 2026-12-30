@@ -5,6 +5,7 @@ an API key is never a key manager, a session that did not ask for keys:manage
 cannot list, and one approved too long ago cannot create.
 """
 
+import json
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -69,6 +70,8 @@ class FakeKeysApi:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, str, str]] = []
+        #: The body of each create, as sent.
+        self.created: list[JsonValue] = []
         self.key_limit_reached = False
         #: What the broker's token endpoint answers a refresh with.
         self.refresh_answer = httpx.Response(400, json={"error": "invalid_grant"})
@@ -100,6 +103,7 @@ class FakeKeysApi:
         if creating and bearer in self.stale:
             return _refusal("sign_in_again")
         if request.url.path == "/public/v1/keys" and creating:
+            self.created.append(json.loads(request.content))
             if self.key_limit_reached:
                 return httpx.Response(
                     409, json={"detail": {"reason": "key_limit_reached"}}
@@ -115,7 +119,6 @@ class FakeKeysApi:
             "key_id": "api_key_1",
             "token_prefix": "pacific_sk_live_n",
             "name": "CI",
-            "scopes": ["documents:write"],
             "created_at": "2026-11-26T10:00:00Z",
             "expires_at": None,
             **extra,
@@ -194,7 +197,6 @@ def test_a_session_that_may_manage_keys_is_used_as_it_is(
     )
 
     created = service.create_key(
-        scopes=["documents:write"],
         name="CI",
         lifetime=PacificCliKeyLifetime.NINETY_DAYS,
     )
@@ -202,6 +204,8 @@ def test_a_session_that_may_manage_keys_is_used_as_it_is(
     assert created.token == "pacific_sk_live_new"
     assert sign_in.asked_for == []
     assert [bearer for _, _, bearer in api.calls] == ["pacific_oat_stored_manager"]
+    # The key acts as its person: nothing narrows it.
+    assert api.created == [{"name": "CI", "expires_in": "90d"}]
 
 
 def test_an_api_key_profile_signs_in_once_and_revokes_it_after(
@@ -232,7 +236,6 @@ def test_a_stale_session_is_retried_with_a_fresh_sign_in(
     )
 
     created = service.create_key(
-        scopes=["documents:write"],
         name=None,
         lifetime=PacificCliKeyLifetime.THIRTY_DAYS,
     )
@@ -292,7 +295,6 @@ def test_a_refusal_that_is_not_about_signing_in_is_not_retried(
 
     with pytest.raises(PacificCliApiError) as refused:
         service.create_key(
-            scopes=["documents:read"],
             name=None,
             lifetime=PacificCliKeyLifetime.SEVEN_DAYS,
         )
@@ -312,7 +314,6 @@ def test_a_failed_revocation_does_not_hide_the_new_key(
     sign_in.revocation_fails = True
 
     created = service.create_key(
-        scopes=["documents:write"],
         name="CI",
         lifetime=PacificCliKeyLifetime.THIRTY_DAYS,
     )

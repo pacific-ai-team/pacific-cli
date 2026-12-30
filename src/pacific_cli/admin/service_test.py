@@ -248,7 +248,6 @@ def test_admin_read_lists_but_cannot_create(
         refused.value.message
     )
     assert "pacific login --scope admin:write" in refused.value.message
-    assert "pacific keys create -s admin:write" in refused.value.message
     assert api.dummies == {}
 
 

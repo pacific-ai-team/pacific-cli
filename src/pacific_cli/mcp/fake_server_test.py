@@ -105,7 +105,6 @@ class FakeMcpServer:
                     "name": "Demo reader",
                     "acts_as": "admin@brindlecove.example",
                     "description": "Reads the demo documents",
-                    "scopes": ["documents:read", "tools:read"],
                 },
             ]
             return {

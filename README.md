@@ -45,18 +45,16 @@ servers and `credentials.json` (mode 0600) the keys and sessions.
 
 ## Signing in
 
-- **API key** — `pacific auth set-key` (or `--stdin`). A key carries the scopes
-  it was minted with (`documents:write` to upload, `tools:read`/`tools:write`
-  for policy, `admin:read`/`admin:write` for dummy users and stored secrets), so
-  it is how to give
-  a profile less than your full access.
+- **API key** — `pacific auth set-key` (or `--stdin`). Your own key acts with
+  all of your access, and an agent's key with what its agent may do. To give a
+  profile less than your full access, sign in with `--scope` instead.
 - **Browser** — `pacific login` opens the server's sign-in page and waits
   on a loopback port, as Claude Code does (RFC 8252: discovery, a client
   registered for that one redirect, PKCE S256, the token bound to the public
   API). The session refreshes itself. `--no-browser` prints the link instead.
 
-  `--scope` (repeatable) limits the session to those API scopes, as a key's
-  scopes limit it; with none it acts with your full access:
+  `--scope` (repeatable) limits the session to those API scopes; with none it
+  acts with your full access:
 
   ```bash
   pacific login --scope documents:write --scope tools:read
@@ -289,7 +287,6 @@ includes its read, so this covers every monitor command:
 
 ```bash
 pacific login --scope monitors:write --scope entities:write
-pacific keys create -s monitors:write -s entities:write --name "demo" --expires 7d
 ```
 
 ## Connectors
@@ -374,11 +371,10 @@ at most 50.
 The server checks that you are a current administrator on every call and
 refuses agent keys. Listing needs `admin:read`, and creating and removing
 `admin:write` (which includes `admin:read`). A full-access browser sign-in
-holds both; a key or a scoped sign-in holds them only if it named them:
+and your own key hold both; a scoped sign-in holds them only if it named them:
 
 ```bash
 pacific login --scope admin:write --scope tools:write
-pacific keys create -s admin:write -s tools:write --name "policy tests" --expires 7d
 ```
 
 ## Secrets for agents
@@ -577,15 +573,15 @@ and a proof is one request for one minute.
 ## API keys
 
 ```bash
-pacific keys create -s documents:write -s tools:read --name "CI deploy" --expires 90d
+pacific keys create --name "CI deploy" --expires 90d
 pacific keys ls                         # without their values
 pacific keys revoke api_key_...
 ```
 
 `create` prints the key's value once, on stdout, so it can be piped straight
-into another profile (`... | pacific -p ci auth set-key --stdin`). A key's
-scopes must be within the session that creates it, and lifetimes are a fixed
-menu: `30m`, `7d`, `30d`, `90d`, `1y`, `never`.
+into another profile (`... | pacific -p ci auth set-key --stdin`). A key acts
+with all of your access, so a sign-in narrowed with `--scope` cannot create one.
+Lifetimes are a fixed menu: `30m`, `7d`, `30d`, `90d`, `1y`, `never`.
 
 Keys are managed only from a browser sign-in that asked for `keys:manage`:
 never with a key (so a leaked key cannot mint its own replacements), never
