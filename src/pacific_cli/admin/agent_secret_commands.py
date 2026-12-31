@@ -45,16 +45,39 @@ def _expiry(
     return when if when.tzinfo is not None else when.replace(tzinfo=UTC)
 
 
-def _value(*, from_stdin: bool) -> SecretStr:
+def _permissions(
+    _ctx: click.Context, _param: click.Parameter, given: tuple[str, ...]
+) -> dict[str, str]:
+    """Each NAME=ACCESS. What either may be is the server's to say."""
+    permissions: dict[str, str] = {}
+    for one in given:
+        name, _, access = one.partition("=")
+        if not name or not access:
+            raise click.BadParameter(
+                "write a permission and how much of it, such as contents=read"
+            )
+        if name in permissions:
+            raise click.BadParameter(f"{name} is given more than once")
+        permissions[name] = access
+    return permissions
+
+
+def _value(kind: PacificCliSecretForm, *, from_stdin: bool) -> SecretStr:
     """The secret, from a hidden prompt typed twice or from standard input.
 
     Never an argument or an option: a command line is kept in shell history
     and shown to every process that lists processes.
     """
+    many_lines = kind is PacificCliSecretForm.GITHUB_APP
+    if many_lines and not from_stdin:
+        raise click.UsageError(
+            "A GitHub App's private key is many lines, and a prompt reads one: "
+            "pipe the file in with --value-stdin. Nothing was sent."
+        )
     if from_stdin:
         # One trailing newline is the pipe's, not the secret's.
         given = sys.stdin.read().removesuffix("\n").removesuffix("\r")
-        if "\n" in given or "\r" in given:
+        if not many_lines and ("\n" in given or "\r" in given):
             raise PacificCliError(
                 "Standard input held more than one line, and a secret is one "
                 "line. Nothing was sent."
@@ -91,7 +114,8 @@ def _value(*, from_stdin: bool) -> SecretStr:
     help="How it is attached. bearer: Authorization: Bearer VALUE. header: in "
     "a header you name. basic: a user name, with VALUE as its password. "
     "client_credentials: VALUE is an OAuth client secret, exchanged at the "
-    "token endpoint for the access token that is sent",
+    "token endpoint for the access token that is sent. github_app: VALUE is a "
+    "GitHub App's private key, used to get the installation token that is sent",
 )
 @click.option("--header", help="header: the header it is sent in, such as X-Api-Key")
 @click.option(
@@ -106,6 +130,29 @@ def _value(*, from_stdin: bool) -> SecretStr:
     "scopes",
     multiple=True,
     help="client_credentials: a scope to ask for. Repeat for more",
+)
+@click.option("--app-id", help="github_app: the App's id, or its client id")
+@click.option(
+    "--installation-id",
+    type=int,
+    help="github_app: the installation of the App a token is for",
+)
+@click.option(
+    "--repository",
+    "repositories",
+    multiple=True,
+    metavar="NAME",
+    help="github_app: a repository a token reaches, by name with no owner. At "
+    "least one; repeat for more",
+)
+@click.option(
+    "--permission",
+    "permissions",
+    multiple=True,
+    metavar="NAME=ACCESS",
+    callback=_permissions,
+    help="github_app: a permission a token has, such as contents=read or "
+    "pull_requests=write. At least one; repeat for more",
 )
 @click.option(
     "--expires-at",
@@ -129,7 +176,8 @@ def _value(*, from_stdin: bool) -> SecretStr:
 @click.option(
     "--value-stdin",
     is_flag=True,
-    help="Read the value from standard input instead of a prompt",
+    help="Read the value from standard input instead of a prompt. A GitHub "
+    "App's key is read no other way",
 )
 @click.option(
     "--replace",
@@ -151,6 +199,10 @@ def agent_secrets_put(
     client_id: str | None,
     token_url: str | None,
     scopes: tuple[str, ...],
+    app_id: str | None,
+    installation_id: int | None,
+    repositories: tuple[str, ...],
+    permissions: dict[str, str],
     expires_at: datetime | None,
     description: str | None,
     docs_url: str | None,
@@ -185,6 +237,10 @@ def agent_secrets_put(
         --form client_credentials --client-id pacific-agents \\
         --token-url https://login.crm.example/oauth/token \\
         --destination api.crm.example --value-stdin
+    pacific admin agent-secrets put github --form github_app \\
+        --app-id 123456 --installation-id 7890123 \\
+        --repository billing-service --permission contents=read \\
+        --destination api.github.com --value-stdin < app.pem
     """
     service = PacificCliAgentSecretService(runtime.client())
     if replace:
@@ -198,7 +254,7 @@ def agent_secrets_put(
         name,
         replace=replace,
         request=PacificCliAgentSecretRequest(
-            value=_value(from_stdin=value_stdin),
+            value=_value(PacificCliSecretForm(kind), from_stdin=value_stdin),
             kind=PacificCliSecretForm(kind),
             destinations=list(destinations),
             header=header,
@@ -207,6 +263,10 @@ def agent_secrets_put(
             client_id=client_id,
             token_url=token_url,
             scopes=list(scopes),
+            app_id=app_id,
+            installation_id=installation_id,
+            repositories=list(repositories),
+            permissions=permissions,
             expires_at=expires_at,
             description=description,
             docs_url=docs_url,

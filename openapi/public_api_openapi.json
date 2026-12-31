@@ -28,6 +28,22 @@
               "pattern": "^[a-z0-9][a-z0-9_.-]*$",
               "title": "Name"
             }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
           }
         ],
         "requestBody": {
@@ -95,7 +111,34 @@
                 }
               }
             }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyErrorBody"
+                }
+              }
+            }
           }
+        },
+        "x-carries-credential": true,
+        "x-pacific-access": {
+          "scope_sets": [
+            [
+              "admin:write"
+            ]
+          ],
+          "credentials": [
+            "api_key",
+            "oauth_token"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "http_only_carries_credential",
+          "delivery": "NONE"
         }
       },
       "delete": {
@@ -178,6 +221,23 @@
               }
             }
           }
+        },
+        "x-pacific-access": {
+          "scope_sets": [
+            [
+              "admin:write"
+            ]
+          ],
+          "credentials": [
+            "api_key",
+            "oauth_token"
+          ],
+          "standing": "organization_admin",
+          "capability": null,
+          "browser_grant": null,
+          "requires_fresh_sign_in": false,
+          "mcp": "http_only",
+          "delivery": "NONE"
         }
       }
     },
@@ -4529,6 +4589,15 @@
         ],
         "title": "AddMonitorSubscribersRequest"
       },
+      "AgentEgressGitHubAccess": {
+        "type": "string",
+        "enum": [
+          "read",
+          "write",
+          "admin"
+        ],
+        "title": "AgentEgressGitHubAccess"
+      },
       "AgentEgressSecretWrite": {
         "type": "string",
         "enum": [
@@ -4601,6 +4670,43 @@
             "type": "array",
             "title": "Scopes",
             "default": []
+          },
+          "app_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Id"
+          },
+          "installation_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Id"
+          },
+          "repositories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Repositories",
+            "default": []
+          },
+          "permissions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AgentEgressGitHubAccess"
+            },
+            "type": "object",
+            "title": "Permissions"
           },
           "destinations": {
             "items": {
@@ -14590,7 +14696,8 @@
           "bearer",
           "header",
           "basic",
-          "client_credentials"
+          "client_credentials",
+          "github_app"
         ],
         "title": "SecretUseCredentialForm"
       },

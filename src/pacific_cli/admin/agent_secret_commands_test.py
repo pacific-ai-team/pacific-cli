@@ -2,6 +2,7 @@
 and the value is typed or piped in, never printed and never an argument."""
 
 import json
+import secrets
 from pathlib import Path
 
 import httpx
@@ -287,6 +288,84 @@ def test_an_oauth_client_is_stored_with_its_token_endpoint_and_scopes(
         "token_url": "https://login.crm.example/oauth/token",
         "scopes": ["contacts.read", "deals.read"],
     }
+
+
+#: The shape of the file GitHub gives, made at run time and no key: the server
+#: is the one that reads it.
+KEY_FILE = "\n".join(
+    [
+        "-----BEGIN RSA PRIVATE KEY-----",
+        *(secrets.token_urlsafe(48) for _ in range(3)),
+        "-----END RSA PRIVATE KEY-----",
+    ]
+)
+GITHUB_APP = (
+    "put",
+    "github",
+    "--form",
+    "github_app",
+    "--app-id",
+    "123456",
+    "--installation-id",
+    "7890123",
+    "--repository",
+    "billing-service",
+    "--permission",
+    "contents=write",
+    "--permission",
+    "pull_requests=write",
+    "--destination",
+    "api.github.com",
+)
+
+
+def test_a_github_app_is_stored_with_its_whole_key_and_what_a_token_reaches(
+    tmp_path: Path, api: FakeAgentSecretsApi
+) -> None:
+    stored = _run(
+        _runtime(tmp_path, api), *GITHUB_APP, "--value-stdin", stdin=f"{KEY_FILE}\n"
+    )
+
+    assert stored.exit_code == 0, stored.output
+    assert api.stored["github"] == {
+        "value": KEY_FILE,
+        "kind": "github_app",
+        "destinations": ["api.github.com"],
+        "app_id": "123456",
+        "installation_id": 7890123,
+        "repositories": ["billing-service"],
+        "permissions": {"contents": "write", "pull_requests": "write"},
+    }
+    assert not any(line in stored.output for line in KEY_FILE.splitlines())
+
+
+def test_a_github_apps_key_is_not_asked_for_at_a_prompt(
+    tmp_path: Path, api: FakeAgentSecretsApi
+) -> None:
+    refused = _run(_runtime(tmp_path, api), *GITHUB_APP, stdin=KEY_FILE)
+
+    assert refused.exit_code == 2
+    assert "--value-stdin" in refused.output
+    assert "Secret value" not in refused.output
+    assert api.calls == []
+
+
+@pytest.mark.parametrize("given", ["contents", "contents=", "=read", "contents=read"])
+def test_a_permission_that_does_not_say_how_much_or_is_said_twice_sends_nothing(
+    tmp_path: Path, api: FakeAgentSecretsApi, given: str
+) -> None:
+    refused = _run(
+        _runtime(tmp_path, api),
+        *GITHUB_APP,
+        "--permission",
+        given,
+        "--value-stdin",
+        stdin=KEY_FILE,
+    )
+
+    assert refused.exit_code == 2
+    assert "--permission" in refused.output
+    assert api.calls == []
 
 
 @pytest.mark.parametrize(

@@ -50,6 +50,10 @@ TAKEN = {
     "client_id",
     "token_url",
     "scopes",
+    "app_id",
+    "installation_id",
+    "repositories",
+    "permissions",
     "expires_at",
 }
 #: What each form needs said of it beyond the value, and what it may also be told.
@@ -58,6 +62,7 @@ NEEDED: dict[str, set[str]] = {
     "header": {"header"},
     "basic": {"username"},
     "client_credentials": {"client_id", "token_url"},
+    "github_app": {"app_id", "installation_id", "repositories", "permissions"},
 }
 ALSO_TAKEN: dict[str, set[str]] = {"header": {"credential_prefix"}}
 
@@ -306,6 +311,15 @@ def test_a_refusal_that_is_not_about_the_name_is_still_the_servers_own(
                 "client_id": "pacific-agents",
                 "token_url": "https://login.crm.example/oauth/token",
                 "scopes": ["contacts.read", "deals.read"],
+            },
+        ),
+        (
+            PacificCliSecretForm.GITHUB_APP,
+            {
+                "app_id": "123456",
+                "installation_id": 7890123,
+                "repositories": ["billing-service"],
+                "permissions": {"contents": "read"},
             },
         ),
     ],
