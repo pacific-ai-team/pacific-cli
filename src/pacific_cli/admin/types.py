@@ -149,12 +149,21 @@ class PacificCliAgentSecretRequest(BaseModel):
         description="An https link to the outside system's documentation, "
         "shown the same way",
     )
+    request_headers: list[str] = Field(
+        default_factory=list,
+        description="Request headers a run may send with it, beyond those any may",
+    )
+    reply_headers: list[str] = Field(
+        default_factory=list,
+        description="Reply headers a run is shown, beyond those every run is",
+    )
 
     def body(self) -> dict[str, JsonValue]:
         """The request as it is sent: only what was given, and the value itself."""
         sent = self.model_dump(mode="json", exclude_none=True, exclude={"value"})
-        if not self.scopes:
-            del sent["scopes"]
+        for field in ("scopes", "request_headers", "reply_headers"):
+            if not sent[field]:
+                del sent[field]
         return {**sent, "value": self.value.get_secret_value()}
 
 

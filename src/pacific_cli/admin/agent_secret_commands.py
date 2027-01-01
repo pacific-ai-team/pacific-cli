@@ -127,6 +127,22 @@ def _value(*, from_stdin: bool) -> SecretStr:
     "the run the same way",
 )
 @click.option(
+    "--request-header",
+    "request_headers",
+    multiple=True,
+    metavar="NAME",
+    help="A request header a run may send with this secret, beyond the few any "
+    "request may carry, such as anthropic-version. Repeat for more",
+)
+@click.option(
+    "--reply-header",
+    "reply_headers",
+    multiple=True,
+    metavar="NAME",
+    help="A reply header a run that uses this secret is shown, beyond the few "
+    "every run is. Repeat for more",
+)
+@click.option(
     "--value-stdin",
     is_flag=True,
     help="Read the value from standard input instead of a prompt",
@@ -154,6 +170,8 @@ def agent_secrets_put(
     expires_at: datetime | None,
     description: str | None,
     docs_url: str | None,
+    request_headers: tuple[str, ...],
+    reply_headers: tuple[str, ...],
     value_stdin: bool,
     replace: bool,
     as_json: bool,
@@ -210,6 +228,8 @@ def agent_secrets_put(
             expires_at=expires_at,
             description=description,
             docs_url=docs_url,
+            request_headers=list(request_headers),
+            reply_headers=list(reply_headers),
         ),
     )
     created = stored.written is PacificCliAgentSecretWrite.CREATED

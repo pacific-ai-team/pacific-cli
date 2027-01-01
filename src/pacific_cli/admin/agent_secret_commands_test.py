@@ -395,3 +395,21 @@ def test_remove_asks_first_and_no_removes_nothing(
         ("DELETE", f"{PATH}/crm_key"),
         ("DELETE", f"{PATH}/crm_key"),
     ]
+
+
+def test_the_headers_an_api_needs_are_stored_with_its_secret(
+    tmp_path: Path, api: FakeAgentSecretsApi
+) -> None:
+    stored = _run(
+        _runtime(tmp_path, api),
+        *("put", "claude", "--destination", "api.anthropic.com"),
+        *("--request-header", "anthropic-version"),
+        *("--request-header", "anthropic-beta"),
+        *("--reply-header", "request-id"),
+        stdin=TYPED,
+    )
+
+    assert stored.exit_code == 0, stored.output
+    sent = api.stored["claude"]
+    assert sent["request_headers"] == ["anthropic-version", "anthropic-beta"]
+    assert sent["reply_headers"] == ["request-id"]
