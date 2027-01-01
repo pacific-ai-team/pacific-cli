@@ -51,6 +51,8 @@ TAKEN = {
     "token_url",
     "scopes",
     "expires_at",
+    "request_headers",
+    "reply_headers",
 }
 #: What each form needs said of it beyond the value, and what it may also be told.
 NEEDED: dict[str, set[str]] = {
@@ -150,7 +152,15 @@ class FakeAgentSecretsApi:
         assert set(body) <= TAKEN, body
         assert {"value", "kind", "destinations"} <= set(body), body
         kind = str(body["kind"])
-        said = set(body) - {"value", "kind", "destinations", "expires_at", "scopes"}
+        said = set(body) - {
+            "value",
+            "kind",
+            "destinations",
+            "expires_at",
+            "scopes",
+            "request_headers",
+            "reply_headers",
+        }
         missing = NEEDED[kind] - said
         another_forms = said - NEEDED[kind] - ALSO_TAKEN.get(kind, set())
         wrong = sorted(f"form.{kind}.{field}" for field in missing | another_forms)

@@ -404,7 +404,9 @@ default) as `Authorization: Bearer`, `header` in a header you name, `basic` as a
 user name's password, `client_credentials` as an OAuth client secret the server
 exchanges for the access token it sends. `--destination` is every address it may
 ever be sent to, whatever a policy allows; `--expires-at` is when it stops being
-usable. `--description` and `--docs-url` are for the agent: a run that may use
+usable. `--request-header` and `--reply-header` name headers an API needs beyond
+the few every request may carry, such as `anthropic-version`. `--description` and
+`--docs-url` are for the agent: a run that may use
 the secret is shown what it is for and where the API's documentation is
 (`pacific agent-run secrets`), and never the value. Say what an agent would
 need to know to call that API.
